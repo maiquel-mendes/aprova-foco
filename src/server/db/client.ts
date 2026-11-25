@@ -5,10 +5,6 @@ import * as schema from './schema.ts';
 let pool: Pool | null = null;
 let dbInstance: NodePgDatabase<typeof schema> | null = null;
 
-export function isPostgresDriver(): boolean {
-  return (process.env.DATA_DRIVER || 'firebase').toLowerCase() === 'postgres';
-}
-
 export function getPgPool(): Pool {
   if (!pool) {
     const connectionString = process.env.DATABASE_URL;

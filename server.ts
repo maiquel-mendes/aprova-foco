@@ -4,10 +4,8 @@ import path from 'node:path';
 import express from 'express';
 import multer from 'multer';
 import { WebSocket, WebSocketServer } from 'ws';
-import { adminAuth } from './src/lib/firebase-admin.ts';
 import { AuthRequest, requireAuth, requireRole } from './src/middleware/auth.ts';
 import { verifyLocalBearerToken } from './src/server/auth/localJwt.ts';
-import { isPostgresDriver } from './src/server/db/client.ts';
 import {
   extractQuestionsFromPdf,
   generateAdaptiveDiagnosis,
@@ -52,7 +50,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'aprovafoco-api',
-    driver: isPostgresDriver() ? 'postgres' : 'firebase',
+    driver: 'postgres',
   });
 });
 
@@ -229,7 +227,7 @@ server.on('upgrade', (request, socket, head) => {
   }
 });
 
-wss.on('connection', async (ws, req) => {
+wss.on('connection', (ws, req) => {
   const url = new URL(req.url || '/ws', 'http://localhost:3000');
   const room = url.searchParams.get('room') || 'geral';
   const token = url.searchParams.get('token');
@@ -240,18 +238,10 @@ wss.on('connection', async (ws, req) => {
 
   if (token) {
     try {
-      if (isPostgresDriver()) {
-        const localPayload = verifyLocalBearerToken(token);
-        if (localPayload) {
-          meta.uid = localPayload.uid;
-          meta.displayName = nameParam?.trim() || localPayload.email.split('@')[0] || 'Estudante';
-          meta.level = Math.max(1, Math.min(1000, levelParam));
-        }
-      } else {
-        const decoded = await adminAuth.verifyIdToken(token);
-        meta.uid = decoded.uid;
-        meta.displayName =
-          nameParam?.trim() || decoded.name || decoded.email?.split('@')[0] || 'Estudante';
+      const localPayload = verifyLocalBearerToken(token);
+      if (localPayload) {
+        meta.uid = localPayload.uid;
+        meta.displayName = nameParam?.trim() || localPayload.email.split('@')[0] || 'Estudante';
         meta.level = Math.max(1, Math.min(1000, levelParam));
       }
     } catch {

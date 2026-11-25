@@ -386,7 +386,6 @@ export class PostgresPdfImportRepository
 }
 
 export class PostgresRepositoryAdapter implements IAppRepositories {
-  readonly driver = 'postgres' as const;
   readonly users: IUserRepository = new PostgresUserRepository();
   readonly questions: IQuestionRepository = new PostgresQuestionRepository();
   readonly pdfImports: IPdfImportRepository = new PostgresPdfImportRepository();

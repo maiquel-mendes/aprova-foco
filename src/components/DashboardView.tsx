@@ -2,7 +2,6 @@ import {
   Award,
   Bell,
   BrainCircuit,
-  Calendar,
   CheckCircle2,
   CloudUpload,
   Flame,
@@ -13,8 +12,7 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../lib/api';
-import { syncScheduleToGoogleCalendar, uploadBackupToGoogleDrive } from '../lib/workspace';
-import { getAuthProvider, getRepositories } from '../repositories';
+import { getRepositories } from '../repositories';
 import type {
   AchievementBadge,
   AdaptiveDiagnosis,
@@ -23,7 +21,6 @@ import type {
   SubjectStat,
   UserProfile,
 } from '../types';
-import { ConfirmDialog } from './ConfirmDialog';
 
 interface DashboardViewProps {
   user: UserProfile;
@@ -49,7 +46,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateQuestions,
 }) => {
   const repos = getRepositories();
-  const authProvider = getAuthProvider();
   const [subjectStats, setSubjectStats] = useState<SubjectStat[]>([]);
   const [schedules, setSchedules] = useState<StudyScheduleItem[]>([]);
   const [diagnosis, setDiagnosis] = useState<AdaptiveDiagnosis | null>(null);
@@ -61,9 +57,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [newSubject, setNewSubject] = useState('Direito Constitucional');
   const [newFocus, setNewFocus] = useState('Questões');
 
-  const [calendarConfirmItem, setCalendarConfirmItem] = useState<StudyScheduleItem | null>(null);
-  const [driveConfirmOpen, setDriveConfirmOpen] = useState(false);
-  const [workspaceBusy, setWorkspaceBusy] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -164,61 +158,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
-  const ensureWorkspaceToken = async (): Promise<string> => {
-    if (!authProvider.supportsGoogleWorkspace) {
-      throw new Error(
-        'A sincronização com Google Workspace está disponível apenas no modo Google/Firebase.',
-      );
-    }
-    const existing = authProvider.getWorkspaceAccessToken();
-    if (existing) return existing;
-    const res = await authProvider.signInWithGoogle();
-    if (!res.workspaceToken) {
-      throw new Error('Permissão do Google Calendar/Drive não retornada. Tente novamente.');
-    }
-    return res.workspaceToken;
-  };
-
-  const handleConfirmCalendarSync = async () => {
-    if (!calendarConfirmItem) return;
-    setWorkspaceBusy(true);
-    setError(null);
-    try {
-      const token = await ensureWorkspaceToken();
-      const { eventId } = await syncScheduleToGoogleCalendar(token, calendarConfirmItem);
-      const updated = await repos.dashboard.updateSchedule(user.uid, calendarConfirmItem.id, {
-        calendarEventId: eventId,
-      });
-      setSchedules((prev) => prev.map((s) => (s.id === calendarConfirmItem.id ? updated : s)));
-      setNotice(
-        `Sessão "${calendarConfirmItem.subject}" criada no seu Google Calendar com lembrete de 15 minutos.`,
-      );
-      setCalendarConfirmItem(null);
-    } catch (err: any) {
-      setError(err?.message || 'Falha ao sincronizar com Google Calendar.');
-    } finally {
-      setWorkspaceBusy(false);
-    }
-  };
-
-  const handleConfirmDriveBackup = async () => {
-    setWorkspaceBusy(true);
-    setError(null);
-    try {
-      const backupPayload = await repos.dashboard.exportBackup(user);
-      const token = await ensureWorkspaceToken();
-      const uploaded = await uploadBackupToGoogleDrive(token, backupPayload);
-      setNotice(`Backup salvo no seu Google Drive: ${uploaded.name}`);
-      setDriveConfirmOpen(false);
-    } catch (err: any) {
-      setError(err?.message || 'Falha ao enviar backup para o Google Drive.');
-    } finally {
-      setWorkspaceBusy(false);
-    }
-  };
-
   const handleDownloadLocalBackup = async () => {
-    setWorkspaceBusy(true);
+    setBackupBusy(true);
     setError(null);
     try {
       const backupPayload = await repos.dashboard.exportBackup(user);
@@ -237,7 +178,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     } catch (err: any) {
       setError(err?.message || 'Falha ao exportar backup JSON.');
     } finally {
-      setWorkspaceBusy(false);
+      setBackupBusy(false);
     }
   };
 
@@ -273,30 +214,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <ConfirmDialog
-        open={Boolean(calendarConfirmItem)}
-        title="Adicionar sessão ao Google Calendar?"
-        description={
-          calendarConfirmItem
-            ? `Isso criará o evento "AprovaFoco: ${calendarConfirmItem.subject}" (${calendarConfirmItem.durationMinutes} min às ${calendarConfirmItem.startTime}) no seu Google Calendar principal com sua permissão.`
-            : ''
-        }
-        confirmLabel="Criar no Google Calendar"
-        isBusy={workspaceBusy}
-        onConfirm={handleConfirmCalendarSync}
-        onCancel={() => setCalendarConfirmItem(null)}
-      />
-
-      <ConfirmDialog
-        open={driveConfirmOpen}
-        title="Salvar backup no Google Drive?"
-        description="Um arquivo JSON com seus perfis de estudo, cronograma semanal, histórico de simulados e cadernos PDF importados será enviado para o seu Google Drive."
-        confirmLabel="Enviar para o Drive"
-        isBusy={workspaceBusy}
-        onConfirm={handleConfirmDriveBackup}
-        onCancel={() => setDriveConfirmOpen(false)}
-      />
-
       {/* Hero Progress & Gamification Banner */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
@@ -590,16 +507,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
       </div>
 
-      {/* Personalized Schedule + Google Calendar + Google Drive + Push */}
+      {/* Personalized Schedule + Local Backup + Push */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Cronograma Semanal, Agenda Google & Backup em Nuvem
+              Cronograma Semanal, Backup JSON e Lembretes
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Organize seus blocos de estudo, envie lembretes para o Google Calendar e proteja seu
-              histórico no Google Drive.
+              Organize seus blocos de estudo, exporte seu histórico em JSON e ative lembretes
+              locais.
             </p>
           </div>
 
@@ -613,26 +530,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {user.pushEnabled ? 'Notificações Ativas' : 'Ativar Lembretes Push'}
             </button>
 
-            {authProvider.supportsGoogleWorkspace ? (
-              <button
-                type="button"
-                onClick={() => setDriveConfirmOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <CloudUpload className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                Backup no Google Drive
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleDownloadLocalBackup}
-                disabled={workspaceBusy}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
-              >
-                <CloudUpload className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                Exportar Backup JSON
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleDownloadLocalBackup}
+              disabled={backupBusy}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+            >
+              <CloudUpload className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              Exportar Backup JSON
+            </button>
           </div>
         </div>
 
@@ -712,20 +618,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
 
               <div className="flex items-center gap-2">
-                {authProvider.supportsGoogleWorkspace && (
-                  <button
-                    type="button"
-                    onClick={() => setCalendarConfirmItem(item)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                      item.calendarEventId
-                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <Calendar className="w-3.5 h-3.5" />
-                    {item.calendarEventId ? 'Sincronizado na Agenda' : 'Enviar ao Calendar'}
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => handleDeleteSchedule(item.id)}
