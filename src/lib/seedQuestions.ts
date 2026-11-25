@@ -50,11 +50,26 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
     statement:
       'Determinado Estado da Federação promulgou lei estadual dispondo sobre normas gerais de licitação e contratação administrativa em sentido diverso do estabelecido pela Lei nº 14.133/2021. À luz da Constituição Federal de 1988, essa lei estadual pode ser objeto de:',
     optionsJson: [
-      { key: 'A', text: 'Ação Direta de Inconstitucionalidade (ADI) perante o STF, por violação à competência privativa da União para legislar sobre normas gerais de licitação.' },
-      { key: 'B', text: 'Arguição de Descumprimento de Preceito Fundamental (ADPF) exclusivamente, por tratar-se de norma pré-constitucional.' },
-      { key: 'C', text: 'Ação Declaratória de Constitucionalidade (ADC) proposta pelo Governador perante o Tribunal de Justiça local.' },
-      { key: 'D', text: 'Controle concentrado apenas perante o Tribunal de Justiça estadual, sem possibilidade de análise pelo STF.' },
-      { key: 'E', text: 'Suspensão automática pelo Senado Federal independentemente de decisão judicial.' },
+      {
+        key: 'A',
+        text: 'Ação Direta de Inconstitucionalidade (ADI) perante o STF, por violação à competência privativa da União para legislar sobre normas gerais de licitação.',
+      },
+      {
+        key: 'B',
+        text: 'Arguição de Descumprimento de Preceito Fundamental (ADPF) exclusivamente, por tratar-se de norma pré-constitucional.',
+      },
+      {
+        key: 'C',
+        text: 'Ação Declaratória de Constitucionalidade (ADC) proposta pelo Governador perante o Tribunal de Justiça local.',
+      },
+      {
+        key: 'D',
+        text: 'Controle concentrado apenas perante o Tribunal de Justiça estadual, sem possibilidade de análise pelo STF.',
+      },
+      {
+        key: 'E',
+        text: 'Suspensão automática pelo Senado Federal independentemente de decisão judicial.',
+      },
     ],
     correctOption: 'A',
     commentary:
@@ -96,11 +111,23 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
     statement:
       'Em novembro de 2024, a União publicou decreto majorando a alíquota do Imposto sobre Produtos Industrializados (IPI) incidente sobre determinado segmento industrial. Considerando as regras constitucionais das anterioridades anual e nonagesimal, a majoração poderá ser exigida:',
     optionsJson: [
-      { key: 'A', text: 'Imediatamente na data da publicação do decreto, por ser imposto extrafiscal.' },
+      {
+        key: 'A',
+        text: 'Imediatamente na data da publicação do decreto, por ser imposto extrafiscal.',
+      },
       { key: 'B', text: 'Apenas no exercício financeiro seguinte e após 90 dias da publicação.' },
-      { key: 'C', text: 'No mesmo exercício financeiro, após decorridos 90 dias da publicação do decreto.' },
-      { key: 'D', text: 'No primeiro dia do exercício financeiro seguinte, independentemente do prazo de 90 dias.' },
-      { key: 'E', text: 'Somente mediante conversão do decreto em lei complementar pelo Congresso Nacional.' },
+      {
+        key: 'C',
+        text: 'No mesmo exercício financeiro, após decorridos 90 dias da publicação do decreto.',
+      },
+      {
+        key: 'D',
+        text: 'No primeiro dia do exercício financeiro seguinte, independentemente do prazo de 90 dias.',
+      },
+      {
+        key: 'E',
+        text: 'Somente mediante conversão do decreto em lei complementar pelo Congresso Nacional.',
+      },
     ],
     correctOption: 'C',
     commentary:
@@ -182,11 +209,26 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
     statement:
       'A respeito do inquérito policial, procedimento administrativo pré-processual previsto no Código de Processo Penal, assinale a afirmativa correta:',
     optionsJson: [
-      { key: 'A', text: 'O delegado de polícia pode determinar o arquivamento direto dos autos quando concluir pela atipicidade da conduta.' },
-      { key: 'B', text: 'Nos crimes de ação penal privada, a autoridade policial pode instaurar o inquérito de ofício independentemente de requerimento.' },
-      { key: 'C', text: 'O inquérito policial é dispensável para o oferecimento da denúncia se o Ministério Público já possuir elementos mínimos de autoria e materialidade.' },
-      { key: 'D', text: 'A incomunicabilidade do indiciado pode ser decretada pelo delegado de polícia por até 5 dias sem intervenção judicial.' },
-      { key: 'E', text: 'O advogado do investigado não tem direito de acesso aos elementos de prova já documentados nos autos do inquérito.' },
+      {
+        key: 'A',
+        text: 'O delegado de polícia pode determinar o arquivamento direto dos autos quando concluir pela atipicidade da conduta.',
+      },
+      {
+        key: 'B',
+        text: 'Nos crimes de ação penal privada, a autoridade policial pode instaurar o inquérito de ofício independentemente de requerimento.',
+      },
+      {
+        key: 'C',
+        text: 'O inquérito policial é dispensável para o oferecimento da denúncia se o Ministério Público já possuir elementos mínimos de autoria e materialidade.',
+      },
+      {
+        key: 'D',
+        text: 'A incomunicabilidade do indiciado pode ser decretada pelo delegado de polícia por até 5 dias sem intervenção judicial.',
+      },
+      {
+        key: 'E',
+        text: 'O advogado do investigado não tem direito de acesso aos elementos de prova já documentados nos autos do inquérito.',
+      },
     ],
     correctOption: 'C',
     commentary:
@@ -248,10 +290,22 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
     statement:
       'No ecossistema de pagamentos instantâneos (Pix) regulado pelo Banco Central do Brasil, o Mecanismo Especial de Devolução (MED) permite:',
     optionsJson: [
-      { key: 'A', text: 'O estorno unilateral imediato pelo pagador por simples arrependimento comercial em até 7 dias.' },
-      { key: 'B', text: 'O bloqueio cautelar e eventual devolução de recursos pela instituição recebedora em casos de fundada suspeita de fraude ou falha operacional.' },
-      { key: 'C', text: 'A transferência automática do prejuízo para a bandeira do cartão de crédito vinculado à conta.' },
-      { key: 'D', text: 'A reversão exclusiva de transações agendadas antes da liquidação no SPI.' },
+      {
+        key: 'A',
+        text: 'O estorno unilateral imediato pelo pagador por simples arrependimento comercial em até 7 dias.',
+      },
+      {
+        key: 'B',
+        text: 'O bloqueio cautelar e eventual devolução de recursos pela instituição recebedora em casos de fundada suspeita de fraude ou falha operacional.',
+      },
+      {
+        key: 'C',
+        text: 'A transferência automática do prejuízo para a bandeira do cartão de crédito vinculado à conta.',
+      },
+      {
+        key: 'D',
+        text: 'A reversão exclusiva de transações agendadas antes da liquidação no SPI.',
+      },
       { key: 'E', text: 'O cancelamento de chaves Pix aleatórias sem consentimento do titular.' },
     ],
     correctOption: 'B',
@@ -341,10 +395,22 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
       'Assinale a alternativa em que o emprego do acento indicativo de crase está integralmente de acordo com a norma-padrão:',
     optionsJson: [
       { key: 'A', text: 'O parecer técnico foi encaminhado à Vossa Excelência na tarde de ontem.' },
-      { key: 'B', text: 'O servidor dedicou-se à revisar todos os processos pendentes antes do recesso.' },
-      { key: 'C', text: 'A resolução entra em vigor daqui à duas semanas, conforme publicado no diário.' },
-      { key: 'D', text: 'As novas diretrizes atendem às recomendações expedidas pelo Conselho Nacional.' },
-      { key: 'E', text: 'O candidato dirigiu-se à Brasília com antecedência para realizar a prova prática.' },
+      {
+        key: 'B',
+        text: 'O servidor dedicou-se à revisar todos os processos pendentes antes do recesso.',
+      },
+      {
+        key: 'C',
+        text: 'A resolução entra em vigor daqui à duas semanas, conforme publicado no diário.',
+      },
+      {
+        key: 'D',
+        text: 'As novas diretrizes atendem às recomendações expedidas pelo Conselho Nacional.',
+      },
+      {
+        key: 'E',
+        text: 'O candidato dirigiu-se à Brasília com antecedência para realizar a prova prática.',
+      },
     ],
     correctOption: 'D',
     commentary:
@@ -363,10 +429,16 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
     statement:
       'Considere a proposição lógica composta: "Se o candidato estuda com revisões espaçadas, então ele fixa o conteúdo". Uma proposição logicamente equivalente a ela é:',
     optionsJson: [
-      { key: 'A', text: 'Se o candidato fixa o conteúdo, então ele estuda com revisões espaçadas.' },
+      {
+        key: 'A',
+        text: 'Se o candidato fixa o conteúdo, então ele estuda com revisões espaçadas.',
+      },
       { key: 'B', text: 'O candidato não estuda com revisões espaçadas ou ele fixa o conteúdo.' },
       { key: 'C', text: 'O candidato estuda com revisões espaçadas e não fixa o conteúdo.' },
-      { key: 'D', text: 'Se o candidato não estuda com revisões espaçadas, então ele não fixa o conteúdo.' },
+      {
+        key: 'D',
+        text: 'Se o candidato não estuda com revisões espaçadas, então ele não fixa o conteúdo.',
+      },
       { key: 'E', text: 'O candidato não estuda com revisões espaçadas e fixa o conteúdo.' },
     ],
     correctOption: 'B',
@@ -407,10 +479,22 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
       'Uma viatura oficial de órgão estadual colidiu com veículo particular em razão de falha mecânica súbita e falta de manutenção preventiva, causando danos materiais ao particular. Quanto à responsabilidade civil do Estado perante o terceiro prejudicado, aplica-se a teoria:',
     optionsJson: [
       { key: 'A', text: 'Subjetiva, devendo o particular comprovar dolo ou culpa do motorista.' },
-      { key: 'B', text: 'Do risco integral, não admitindo nenhuma excludente de responsabilidade.' },
-      { key: 'C', text: 'Objetiva, na modalidade risco administrativo, cabendo ao Estado eventual ação de regresso contra o agente se houver dolo ou culpa.' },
-      { key: 'D', text: 'Da culpa anônima do serviço, excluindo a obrigação de indenizar caso não se identifique o motorista.' },
-      { key: 'E', text: 'Contratual civil, submetida exclusivamente ao Código de Defesa do Consumidor.' },
+      {
+        key: 'B',
+        text: 'Do risco integral, não admitindo nenhuma excludente de responsabilidade.',
+      },
+      {
+        key: 'C',
+        text: 'Objetiva, na modalidade risco administrativo, cabendo ao Estado eventual ação de regresso contra o agente se houver dolo ou culpa.',
+      },
+      {
+        key: 'D',
+        text: 'Da culpa anônima do serviço, excluindo a obrigação de indenizar caso não se identifique o motorista.',
+      },
+      {
+        key: 'E',
+        text: 'Contratual civil, submetida exclusivamente ao Código de Defesa do Consumidor.',
+      },
     ],
     correctOption: 'C',
     commentary:
@@ -497,7 +581,10 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
     optionsJson: [
       { key: 'A', text: 'Modificativo aumentativo, pois amplia o patrimônio líquido.' },
       { key: 'B', text: 'Modificativo diminutivo, pois reduz o saldo de créditos a receber.' },
-      { key: 'C', text: 'Permutativo, pois troca um direito (crédito de dívida ativa) por disponibilidade de caixa.' },
+      {
+        key: 'C',
+        text: 'Permutativo, pois troca um direito (crédito de dívida ativa) por disponibilidade de caixa.',
+      },
       { key: 'D', text: 'Misto aumentativo com impacto negativo no resultado patrimonial.' },
       { key: 'E', text: 'Extraorçamentário sem registro patrimonial.' },
     ],
@@ -519,7 +606,10 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
       'Nos termos do art. 144 da Constituição Federal, às polícias civis, dirigidas por delegados de polícia de carreira, incumbem, ressalvada a competência da União:',
     optionsJson: [
       { key: 'A', text: 'O policiamento ostensivo e a preservação da ordem pública.' },
-      { key: 'B', text: 'As funções de polícia judiciária e a apuração de infrações penais, exceto as militares.' },
+      {
+        key: 'B',
+        text: 'As funções de polícia judiciária e a apuração de infrações penais, exceto as militares.',
+      },
       { key: 'C', text: 'O patrulhamento ostensivo das rodovias federais e estaduais.' },
       { key: 'D', text: 'A segurança dos estabelecimentos penais estaduais exclusivamente.' },
       { key: 'E', text: 'A execução das atividades de defesa civil em casos de calamidade.' },

@@ -27,14 +27,10 @@ export const usersTable = pgTable(
     dailyGoal: integer('daily_goal').notNull().default(20),
     pushEnabled: boolean('push_enabled').notNull().default(false),
     preferredTheme: text('preferred_theme').notNull().default('light'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [uniqueIndex('users_email_idx').on(table.email)]
+  (table) => [uniqueIndex('users_email_idx').on(table.email)],
 );
 
 export const studyProfilesTable = pgTable(
@@ -50,14 +46,10 @@ export const studyProfilesTable = pgTable(
     examDate: text('exam_date'),
     dailyHours: integer('daily_hours').notNull().default(3),
     isActive: boolean('is_active').notNull().default(false),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('study_profiles_user_idx').on(table.userId)]
+  (table) => [index('study_profiles_user_idx').on(table.userId)],
 );
 
 export const pdfImportsTable = pgTable(
@@ -74,11 +66,9 @@ export const pdfImportsTable = pgTable(
     year: integer('year').notNull().default(2025),
     extractedCount: integer('extracted_count').notNull().default(0),
     status: text('status').notNull().default('processed'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('pdf_imports_user_idx').on(table.userId)]
+  (table) => [index('pdf_imports_user_idx').on(table.userId)],
 );
 
 export const questionsTable = pgTable(
@@ -95,31 +85,24 @@ export const questionsTable = pgTable(
     difficulty: text('difficulty').notNull(),
     questionType: text('question_type').notNull().default('multiple_choice'),
     statement: text('statement').notNull(),
-    optionsJson: jsonb('options_json')
-      .$type<{ key: string; text: string }[]>()
-      .notNull(),
+    optionsJson: jsonb('options_json').$type<{ key: string; text: string }[]>().notNull(),
     correctOption: text('correct_option').notNull(),
     commentary: text('commentary').notNull(),
     sourceType: text('source_type').notNull().default('curated'),
     pdfImportId: uuid('pdf_import_id').references(() => pdfImportsTable.id, {
       onDelete: 'cascade',
     }),
-    createdByUserId: uuid('created_by_user_id').references(
-      () => usersTable.id,
-      { onDelete: 'set null' }
-    ),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdByUserId: uuid('created_by_user_id').references(() => usersTable.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index('questions_board_career_idx').on(table.board, table.career),
     index('questions_subject_idx').on(table.subject),
     index('questions_pdf_idx').on(table.pdfImportId),
-  ]
+  ],
 );
 
 export const questionAttemptsTable = pgTable(
@@ -142,14 +125,12 @@ export const questionAttemptsTable = pgTable(
     isCorrect: boolean('is_correct').notNull(),
     timeSpentSec: integer('time_spent_sec').notNull().default(45),
     isBookmarked: boolean('is_bookmarked').notNull().default(false),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index('attempts_user_idx').on(table.userId),
     index('attempts_user_question_idx').on(table.userId, table.questionId),
-  ]
+  ],
 );
 
 export const scrapeJobsTable = pgTable('scrape_jobs', {
@@ -188,11 +169,9 @@ export const mockExamsTable = pgTable(
     breakdownJson: jsonb('breakdown_json')
       .$type<{ subject: string; total: number; correct: number }[]>()
       .notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('mock_exams_user_idx').on(table.userId)]
+  (table) => [index('mock_exams_user_idx').on(table.userId)],
 );
 
 export const studySchedulesTable = pgTable(
@@ -209,14 +188,10 @@ export const studySchedulesTable = pgTable(
     focusType: text('focus_type').notNull().default('Questões'),
     completed: boolean('completed').notNull().default(false),
     calendarEventId: text('calendar_event_id'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('schedules_user_idx').on(table.userId)]
+  (table) => [index('schedules_user_idx').on(table.userId)],
 );
 
 export const achievementsTable = pgTable(
@@ -229,13 +204,9 @@ export const achievementsTable = pgTable(
     badgeKey: text('badge_key').notNull(),
     title: text('title').notNull(),
     description: text('description').notNull(),
-    unlockedAt: timestamp('unlocked_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    unlockedAt: timestamp('unlocked_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [
-    uniqueIndex('achievements_user_badge_idx').on(table.userId, table.badgeKey),
-  ]
+  (table) => [uniqueIndex('achievements_user_badge_idx').on(table.userId, table.badgeKey)],
 );
 
 export const forumPostsTable = pgTable('forum_posts', {
@@ -252,17 +223,11 @@ export const forumPostsTable = pgTable('forum_posts', {
   authorName: text('author_name').notNull(),
   upvotes: integer('upvotes').notNull().default(1),
   repliesJson: jsonb('replies_json')
-    .$type<
-      { id: string; author: string; text: string; createdAt: string }[]
-    >()
+    .$type<{ id: string; author: string; text: string; createdAt: string }[]>()
     .notNull()
     .default([]),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .defaultNow()
-    .notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true })
-    .defaultNow()
-    .notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const chatMessagesTable = pgTable(
@@ -276,9 +241,7 @@ export const chatMessagesTable = pgTable(
     authorName: text('author_name').notNull(),
     authorLevel: integer('author_level').notNull().default(1),
     message: text('message').notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('chat_room_created_idx').on(table.room, table.createdAt)]
+  (table) => [index('chat_room_created_idx').on(table.room, table.createdAt)],
 );

@@ -1,9 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import fs from 'fs';
-import path from 'path';
-import {VitePWA} from 'vite-plugin-pwa';
-import {defineConfig} from 'vite';
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
@@ -17,7 +17,8 @@ export default defineConfig(() => {
           id: '/',
           name: 'AprovaFoco Concursos',
           short_name: 'AprovaFoco',
-          description: 'Plataforma profissional de estudos para concursos públicos com questões comentadas, extração de PDFs e IA adaptativa.',
+          description:
+            'Plataforma profissional de estudos para concursos públicos com questões comentadas, extração de PDFs e IA adaptativa.',
           theme_color: '#2563EB',
           background_color: '#F8FAFC',
           display: 'standalone',
@@ -97,7 +98,7 @@ export default defineConfig(() => {
           const srcAssets = path.resolve(__dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
         },
       },

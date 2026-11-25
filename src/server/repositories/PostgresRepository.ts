@@ -1,16 +1,4 @@
-import type {
-  BaseRepository,
-  RepositoryContext,
-} from '../../repositories/BaseRepository.ts';
-import type {
-  AdminUserItem,
-  MockExamRecord,
-  PdfImportHistory,
-  QuestionItem,
-  RankingEntry,
-  UserProfile,
-  UserRole,
-} from '../../types.ts';
+import type { BaseRepository, RepositoryContext } from '../../repositories/BaseRepository.ts';
 import type {
   AuthSessionUser,
   MockExamSubmitResult,
@@ -20,6 +8,15 @@ import type {
   UserPreferencesUpdate,
   WorkspaceSyncResult,
 } from '../../repositories/contracts.ts';
+import type {
+  AdminUserItem,
+  MockExamRecord,
+  PdfImportHistory,
+  QuestionItem,
+  RankingEntry,
+  UserProfile,
+  UserRole,
+} from '../../types.ts';
 import { getPgDb } from '../db/client.ts';
 import {
   pgActivateStudyProfile,
@@ -43,8 +40,8 @@ import {
   pgListForumPosts,
   pgListMockExamsAndRankings,
   pgListPdfImports,
-  pgListScrapeHistory,
   pgListSchedules,
+  pgListScrapeHistory,
   pgQueryQuestions,
   pgReplyForumPost,
   pgSaveChatMessage,
@@ -65,8 +62,7 @@ export abstract class PostgresRepository<
   TUpdateInput = Partial<TEntity>,
   TFilter = Record<string, unknown>,
   TListResult = TEntity[],
-> implements
-    BaseRepository<TEntity, TCreateInput, TUpdateInput, TFilter, TListResult>
+> implements BaseRepository<TEntity, TCreateInput, TUpdateInput, TFilter, TListResult>
 {
   abstract readonly entityName: string;
 
@@ -76,30 +72,15 @@ export abstract class PostgresRepository<
 
   protected requireUid(context?: RepositoryContext): string {
     if (!context?.uid) {
-      throw new Error(
-        `Usuário autenticado obrigatório para ${this.entityName}.`
-      );
+      throw new Error(`Usuário autenticado obrigatório para ${this.entityName}.`);
     }
     return context.uid;
   }
 
-  abstract findById(
-    id: string,
-    context?: RepositoryContext
-  ): Promise<TEntity | null>;
-  abstract findAll(
-    filters?: TFilter,
-    context?: RepositoryContext
-  ): Promise<TListResult>;
-  abstract create(
-    data: TCreateInput,
-    context?: RepositoryContext
-  ): Promise<TEntity>;
-  abstract update(
-    id: string,
-    data: TUpdateInput,
-    context?: RepositoryContext
-  ): Promise<TEntity>;
+  abstract findById(id: string, context?: RepositoryContext): Promise<TEntity | null>;
+  abstract findAll(filters?: TFilter, context?: RepositoryContext): Promise<TListResult>;
+  abstract create(data: TCreateInput, context?: RepositoryContext): Promise<TEntity>;
+  abstract update(id: string, data: TUpdateInput, context?: RepositoryContext): Promise<TEntity>;
   abstract delete(id: string, context?: RepositoryContext): Promise<void>;
 }
 
@@ -149,7 +130,7 @@ export class PostgresUserRepository extends PostgresRepository<
       targetBoard: string;
       examDate?: string | null;
       dailyHours?: number;
-    }
+    },
   ) {
     return pgCreateStudyProfile(uid, payload);
   }
@@ -176,31 +157,22 @@ export class PostgresQuestionRepository extends PostgresRepository<
 > {
   readonly entityName = 'questions';
 
-  findById(
-    id: string,
-    context?: RepositoryContext
-  ): Promise<QuestionItem | null> {
+  findById(id: string, context?: RepositoryContext): Promise<QuestionItem | null> {
     return pgFindQuestionById(id, context?.uid);
   }
 
   findAll(
     filters: QuestionFilters = {},
-    context?: RepositoryContext
+    context?: RepositoryContext,
   ): Promise<{ questions: QuestionItem[]; total: number }> {
     return pgQueryQuestions(this.requireUid(context), filters);
   }
 
-  create(
-    data: QuestionMutationPayload,
-    context?: RepositoryContext
-  ): Promise<QuestionItem> {
+  create(data: QuestionMutationPayload, context?: RepositoryContext): Promise<QuestionItem> {
     return pgCreateManualQuestion(this.requireUid(context), data);
   }
 
-  update(
-    id: string,
-    data: QuestionMutationPayload
-  ): Promise<QuestionItem> {
+  update(id: string, data: QuestionMutationPayload): Promise<QuestionItem> {
     return pgUpdateQuestion(id, data);
   }
 
@@ -224,7 +196,7 @@ export class PostgresQuestionRepository extends PostgresRepository<
       timeSpentSec?: number;
       profileId?: string | null;
       isBookmarked?: boolean;
-    }
+    },
   ) {
     return pgSubmitAttempt(uid, payload);
   }
@@ -250,23 +222,20 @@ export class PostgresMockExamRepository extends PostgresRepository<
 > {
   readonly entityName = 'mock_exams';
 
-  findById(
-    id: string,
-    context?: RepositoryContext
-  ): Promise<MockExamRecord | null> {
+  findById(id: string, context?: RepositoryContext): Promise<MockExamRecord | null> {
     return pgFindMockExamById(id, this.requireUid(context));
   }
 
   findAll(
     filters?: RepositoryContext,
-    context?: RepositoryContext
+    context?: RepositoryContext,
   ): Promise<{ myExams: MockExamRecord[]; rankings: RankingEntry[] }> {
     return pgListMockExamsAndRankings(this.requireUid(context || filters));
   }
 
   async create(
     data: ServerMockExamSubmitPayload,
-    context?: RepositoryContext
+    context?: RepositoryContext,
   ): Promise<MockExamRecord> {
     const res = await this.submit(this.requireUid(context), data);
     return res.exam;
@@ -284,10 +253,7 @@ export class PostgresMockExamRepository extends PostgresRepository<
     return pgListMockExamsAndRankings(uid);
   }
 
-  submit(
-    uid: string,
-    payload: ServerMockExamSubmitPayload
-  ): Promise<MockExamSubmitResult> {
+  submit(uid: string, payload: ServerMockExamSubmitPayload): Promise<MockExamSubmitResult> {
     return pgSubmitMockExam(uid, payload);
   }
 }
@@ -311,7 +277,7 @@ export class PostgresPdfImportRepository extends PostgresRepository<
 
   async create(
     data: PdfImportCommitPayload,
-    context?: RepositoryContext
+    context?: RepositoryContext,
   ): Promise<PdfImportHistory> {
     const res = await pgCommitPdfQuestions(this.requireUid(context), data);
     return {

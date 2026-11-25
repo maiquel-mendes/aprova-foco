@@ -17,11 +17,7 @@ export interface AuthRequest extends Request {
   user?: AuthPrincipal;
 }
 
-export const requireAuth = async (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-) => {
+export const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Autenticação necessária.' });
@@ -86,9 +82,7 @@ export const requireRole = (...allowedRoles: UserRole[]) => {
     if (isPostgresDriver()) {
       const role = req.user.role || 'user';
       if (!allowedRoles.includes(role)) {
-        return res
-          .status(403)
-          .json({ error: 'Permissão insuficiente para esta operação.' });
+        return res.status(403).json({ error: 'Permissão insuficiente para esta operação.' });
       }
     }
     next();

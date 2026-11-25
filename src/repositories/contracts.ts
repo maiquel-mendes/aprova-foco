@@ -33,20 +33,17 @@ export interface IAuthProvider {
   readonly supportsGoogleWorkspace: boolean;
   initAuthListener(
     onAuthenticated: (user: AuthSessionUser) => void,
-    onUnauthenticated: () => void
+    onUnauthenticated: () => void,
   ): () => void;
   signInWithGoogle(): Promise<{
     user: AuthSessionUser;
     workspaceToken: string | null;
   }>;
-  signInWithPassword?(
-    email: string,
-    password: string
-  ): Promise<AuthSessionUser>;
+  signInWithPassword?(email: string, password: string): Promise<AuthSessionUser>;
   registerWithPassword?(
     email: string,
     password: string,
-    displayName: string
+    displayName: string,
   ): Promise<AuthSessionUser>;
   getAccessToken(): Promise<string | null>;
   getWorkspaceAccessToken(): string | null;
@@ -81,10 +78,7 @@ export interface IUserRepository
     AdminUserItem[]
   > {
   syncWorkspace(authUser: AuthSessionUser): Promise<WorkspaceSyncResult>;
-  updatePreferences(
-    uid: string,
-    updates: UserPreferencesUpdate
-  ): Promise<UserProfile>;
+  updatePreferences(uid: string, updates: UserPreferencesUpdate): Promise<UserProfile>;
   createStudyProfile(
     uid: string,
     payload: {
@@ -93,14 +87,14 @@ export interface IUserRepository
       targetBoard: string;
       examDate?: string | null;
       dailyHours?: number;
-    }
+    },
   ): Promise<StudyGoalProfile>;
   activateStudyProfile(uid: string, profileId: string): Promise<void>;
   listAdminUsers(uid: string, email?: string | null): Promise<AdminUserItem[]>;
   updateUserRole(
     targetUid: string,
     nextRole: UserRole,
-    currentAdminList: AdminUserItem[]
+    currentAdminList: AdminUserItem[],
   ): Promise<AdminUserItem>;
 }
 
@@ -140,7 +134,7 @@ export interface IQuestionRepository
   > {
   query(
     uid: string,
-    filters: QuestionFilters
+    filters: QuestionFilters,
   ): Promise<{ questions: QuestionItem[]; total: number }>;
   fetchOfflinePack(): Promise<QuestionItem[]>;
   submitAttempt(
@@ -151,7 +145,7 @@ export interface IQuestionRepository
       timeSpentSec?: number;
       profileId?: string | null;
       isBookmarked?: boolean;
-    }
+    },
   ): Promise<{
     isCorrect: boolean;
     correctOption: string;
@@ -191,7 +185,7 @@ export interface IPdfImportRepository
   listImports(uid: string, email?: string | null): Promise<PdfImportHistory[]>;
   commitExtracted(
     uid: string,
-    payload: PdfImportCommitPayload
+    payload: PdfImportCommitPayload,
   ): Promise<{ insertedCount: number; user: UserProfile | null }>;
   deleteImport(pdfId: string): Promise<void>;
 }
@@ -217,7 +211,7 @@ export interface IScraperRepository {
         correctOption: string;
         commentary: string;
       }[];
-    }
+    },
   ): Promise<{
     insertedCount: number;
     questions: QuestionItem[];
@@ -262,10 +256,7 @@ export interface IMockExamRepository
     myExams: MockExamRecord[];
     rankings: RankingEntry[];
   }>;
-  submit(
-    uid: string,
-    payload: MockExamSubmitPayload
-  ): Promise<MockExamSubmitResult>;
+  submit(uid: string, payload: MockExamSubmitPayload): Promise<MockExamSubmitResult>;
 }
 
 export interface IDashboardRepository {
@@ -282,12 +273,12 @@ export interface IDashboardRepository {
       durationMinutes: number;
       subject: string;
       focusType: string;
-    }
+    },
   ): Promise<StudyScheduleItem>;
   updateSchedule(
     uid: string,
     scheduleId: string,
-    updates: { completed?: boolean; calendarEventId?: string }
+    updates: { completed?: boolean; calendarEventId?: string },
   ): Promise<StudyScheduleItem>;
   deleteSchedule(uid: string, scheduleId: string): Promise<void>;
   exportBackup(user: UserProfile): Promise<unknown>;
@@ -302,20 +293,12 @@ export interface ICommunityRepository {
       body: string;
       subject: string;
       questionId?: string | null;
-    }
+    },
   ): Promise<ForumPostItem>;
-  replyForumPost(
-    postId: string,
-    user: UserProfile,
-    text: string
-  ): Promise<ForumPostItem>;
+  replyForumPost(postId: string, user: UserProfile, text: string): Promise<ForumPostItem>;
   upvoteForumPost(postId: string): Promise<ForumPostItem>;
   listChatMessages(room: string): Promise<ChatMessageItem[]>;
-  saveChatMessage(
-    user: UserProfile,
-    room: string,
-    message: string
-  ): Promise<ChatMessageItem>;
+  saveChatMessage(user: UserProfile, room: string, message: string): Promise<ChatMessageItem>;
 }
 
 export interface IAppRepositories {

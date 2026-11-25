@@ -2,23 +2,13 @@ import { eq, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { AuthRequest, requireAuth, requireRole } from '../../middleware/auth.ts';
 import type { UserRole } from '../../types.ts';
-import {
-  hashPassword,
-  signLocalBearerToken,
-  verifyPassword,
-} from '../auth/localJwt.ts';
+import { hashPassword, signLocalBearerToken, verifyPassword } from '../auth/localJwt.ts';
 import { getPgDb, isPostgresDriver } from '../db/client.ts';
 import { usersTable } from '../db/schema.ts';
 import { getPostgresServerRepositories } from '../repositories/PostgresRepository.ts';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const ALLOWED_ROOMS = new Set([
-  'geral',
-  'tribunais',
-  'fiscal',
-  'policial',
-  'bancos-ti',
-]);
+const ALLOWED_ROOMS = new Set(['geral', 'tribunais', 'fiscal', 'policial', 'bancos-ti']);
 
 export function createV1Router(): Router {
   const router = Router();
@@ -27,8 +17,7 @@ export function createV1Router(): Router {
   router.use((_req, res, next) => {
     if (!isPostgresDriver()) {
       return res.status(503).json({
-        error:
-          'A API /api/v1 está disponível apenas quando DATA_DRIVER=postgres está ativo.',
+        error: 'A API /api/v1 está disponível apenas quando DATA_DRIVER=postgres está ativo.',
       });
     }
     next();
@@ -37,7 +26,9 @@ export function createV1Router(): Router {
   // --- Auth Routes (Local/Self-Hosted Postgres Mode) ---
   router.post('/auth/register', async (req, res) => {
     try {
-      const email = String(req.body?.email || '').trim().toLowerCase();
+      const email = String(req.body?.email || '')
+        .trim()
+        .toLowerCase();
       const password = String(req.body?.password || '');
       const displayName = String(req.body?.displayName || '').trim();
 
@@ -45,9 +36,7 @@ export function createV1Router(): Router {
         return res.status(400).json({ error: 'Informe um e-mail válido.' });
       }
       if (password.length < 8 || password.length > 128) {
-        return res
-          .status(400)
-          .json({ error: 'A senha deve ter entre 8 e 128 caracteres.' });
+        return res.status(400).json({ error: 'A senha deve ter entre 8 e 128 caracteres.' });
       }
 
       const db = getPgDb();
@@ -57,9 +46,7 @@ export function createV1Router(): Router {
         .where(eq(usersTable.email, email))
         .limit(1);
       if (existing.length > 0) {
-        return res
-          .status(409)
-          .json({ error: 'Já existe uma conta cadastrada com este e-mail.' });
+        return res.status(409).json({ error: 'Já existe uma conta cadastrada com este e-mail.' });
       }
 
       const [{ userCount }] = await db
@@ -69,8 +56,7 @@ export function createV1Router(): Router {
       const bootstrapEmail = (
         process.env.BOOTSTRAP_ADMIN_EMAIL || 'maiquelbsb@gmail.com'
       ).toLowerCase();
-      const assignedRole: UserRole =
-        userCount === 0 || email === bootstrapEmail ? 'admin' : 'user';
+      const assignedRole: UserRole = userCount === 0 || email === bootstrapEmail ? 'admin' : 'user';
 
       const cleanName =
         displayName.length >= 2 && displayName.length <= 60
@@ -110,7 +96,9 @@ export function createV1Router(): Router {
 
   router.post('/auth/login', async (req, res) => {
     try {
-      const email = String(req.body?.email || '').trim().toLowerCase();
+      const email = String(req.body?.email || '')
+        .trim()
+        .toLowerCase();
       const password = String(req.body?.password || '');
 
       if (!EMAIL_REGEX.test(email) || !password) {
@@ -152,9 +140,7 @@ export function createV1Router(): Router {
   router.get('/me', requireAuth, async (req: AuthRequest, res) => {
     try {
       const targetUid =
-        req.user!.role === 'admin' && req.query.uid
-          ? String(req.query.uid)
-          : req.user!.uid;
+        req.user!.role === 'admin' && req.query.uid ? String(req.query.uid) : req.user!.uid;
       const user = await repos.users.findById(targetUid);
       res.json({ user });
     } catch (err: any) {
@@ -187,71 +173,44 @@ export function createV1Router(): Router {
 
   router.post('/me/profiles', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const profile = await repos.users.createStudyProfile(
-        req.user!.uid,
-        req.body || {}
-      );
+      const profile = await repos.users.createStudyProfile(req.user!.uid, req.body || {});
       res.status(201).json({ profile });
     } catch (err: any) {
       res.status(400).json({ error: err?.message || 'Erro ao criar perfil.' });
     }
   });
 
-  router.post(
-    '/me/profiles/:profileId/activate',
-    requireAuth,
-    async (req: AuthRequest, res) => {
-      try {
-        await repos.users.activateStudyProfile(
-          req.user!.uid,
-          String(req.params.profileId)
-        );
-        res.json({ ok: true });
-      } catch (err: any) {
-        res.status(400).json({ error: err?.message || 'Erro ao ativar perfil.' });
-      }
+  router.post('/me/profiles/:profileId/activate', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await repos.users.activateStudyProfile(req.user!.uid, String(req.params.profileId));
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao ativar perfil.' });
     }
-  );
+  });
 
   // --- Admin User & RBAC Management ---
-  router.get(
-    '/admin/users',
-    requireAuth,
-    requireRole('admin'),
-    async (_req, res) => {
-      try {
-        const users = await repos.users.findAll();
-        res.json({ users });
-      } catch (err: any) {
-        res.status(500).json({ error: err?.message || 'Erro ao listar usuários.' });
-      }
+  router.get('/admin/users', requireAuth, requireRole('admin'), async (_req, res) => {
+    try {
+      const users = await repos.users.findAll();
+      res.json({ users });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Erro ao listar usuários.' });
     }
-  );
+  });
 
-  router.patch(
-    '/admin/users/:userId/role',
-    requireAuth,
-    requireRole('admin'),
-    async (req, res) => {
-      try {
-        const nextRole = req.body?.role;
-        if (
-          nextRole !== 'admin' &&
-          nextRole !== 'editor' &&
-          nextRole !== 'user'
-        ) {
-          return res.status(400).json({ error: 'Permissão inválida.' });
-        }
-        const user = await repos.users.updateUserRole(
-          String(req.params.userId),
-          nextRole
-        );
-        res.json({ user });
-      } catch (err: any) {
-        res.status(400).json({ error: err?.message || 'Erro ao alterar perfil.' });
+  router.patch('/admin/users/:userId/role', requireAuth, requireRole('admin'), async (req, res) => {
+    try {
+      const nextRole = req.body?.role;
+      if (nextRole !== 'admin' && nextRole !== 'editor' && nextRole !== 'user') {
+        return res.status(400).json({ error: 'Permissão inválida.' });
       }
+      const user = await repos.users.updateUserRole(String(req.params.userId), nextRole);
+      res.json({ user });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao alterar perfil.' });
     }
-  );
+  });
 
   // --- Question Bank ---
   router.get('/questions', requireAuth, async (req: AuthRequest, res) => {
@@ -261,17 +220,13 @@ export function createV1Router(): Router {
           board: req.query.board ? String(req.query.board) : undefined,
           career: req.query.career ? String(req.query.career) : undefined,
           subject: req.query.subject ? String(req.query.subject) : undefined,
-          difficulty: req.query.difficulty
-            ? String(req.query.difficulty)
-            : undefined,
-          sourceType: req.query.sourceType
-            ? String(req.query.sourceType)
-            : undefined,
+          difficulty: req.query.difficulty ? String(req.query.difficulty) : undefined,
+          sourceType: req.query.sourceType ? String(req.query.sourceType) : undefined,
           status: req.query.status ? String(req.query.status) : undefined,
           search: req.query.search ? String(req.query.search) : undefined,
           limitCount: req.query.limit ? Number(req.query.limit) : 40,
         },
-        { uid: req.user!.uid }
+        { uid: req.user!.uid },
       );
       res.json(result);
     } catch (err: any) {
@@ -312,89 +267,60 @@ export function createV1Router(): Router {
       } catch (err: any) {
         res.status(400).json({ error: err?.message || 'Erro ao criar questão.' });
       }
-    }
+    },
   );
 
-  router.put(
-    '/questions/:id',
-    requireAuth,
-    requireRole('admin', 'editor'),
-    async (req, res) => {
-      try {
-        const question = await repos.questions.update(
-          String(req.params.id),
-          req.body || {}
-        );
-        res.json({ question });
-      } catch (err: any) {
-        res.status(400).json({ error: err?.message || 'Erro ao editar questão.' });
-      }
+  router.put('/questions/:id', requireAuth, requireRole('admin', 'editor'), async (req, res) => {
+    try {
+      const question = await repos.questions.update(String(req.params.id), req.body || {});
+      res.json({ question });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao editar questão.' });
     }
-  );
+  });
 
-  router.delete(
-    '/questions/:id',
-    requireAuth,
-    requireRole('admin', 'editor'),
-    async (req, res) => {
-      try {
-        await repos.questions.delete(String(req.params.id));
-        res.json({ ok: true });
-      } catch (err: any) {
-        res.status(400).json({ error: err?.message || 'Erro ao excluir.' });
-      }
+  router.delete('/questions/:id', requireAuth, requireRole('admin', 'editor'), async (req, res) => {
+    try {
+      await repos.questions.delete(String(req.params.id));
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao excluir.' });
     }
-  );
+  });
 
-  router.post(
-    '/questions/:id/attempt',
-    requireAuth,
-    async (req: AuthRequest, res) => {
-      try {
-        const result = await repos.questions.submitAttempt(req.user!.uid, {
-          questionId: String(req.params.id),
-          selectedOption: String(req.body?.selectedOption || ''),
-          timeSpentSec: req.body?.timeSpentSec,
-          profileId: req.body?.profileId || null,
-          isBookmarked: Boolean(req.body?.isBookmarked),
-        });
-        res.json(result);
-      } catch (err: any) {
-        res.status(400).json({ error: err?.message || 'Erro ao registrar.' });
-      }
+  router.post('/questions/:id/attempt', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const result = await repos.questions.submitAttempt(req.user!.uid, {
+        questionId: String(req.params.id),
+        selectedOption: String(req.body?.selectedOption || ''),
+        timeSpentSec: req.body?.timeSpentSec,
+        profileId: req.body?.profileId || null,
+        isBookmarked: Boolean(req.body?.isBookmarked),
+      });
+      res.json(result);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao registrar.' });
     }
-  );
+  });
 
   // --- PDF Imports ---
-  router.get(
-    '/pdfs/history',
-    requireAuth,
-    requireRole('admin', 'editor'),
-    async (_req, res) => {
-      try {
-        const imports = await repos.pdfImports.findAll();
-        res.json({ imports });
-      } catch (err: any) {
-        res.status(500).json({ error: err?.message || 'Erro no histórico.' });
-      }
+  router.get('/pdfs/history', requireAuth, requireRole('admin', 'editor'), async (_req, res) => {
+    try {
+      const imports = await repos.pdfImports.findAll();
+      res.json({ imports });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Erro no histórico.' });
     }
-  );
+  });
 
-  router.get(
-    '/pdfs/:id',
-    requireAuth,
-    requireRole('admin', 'editor'),
-    async (req, res) => {
-      try {
-        const pdfImport = await repos.pdfImports.findById(
-          String(req.params.id)
-        );
-        res.json({ pdfImport });
-      } catch (err: any) {
-        res.status(500).json({ error: err?.message || 'Erro ao buscar PDF.' });
-      }
+  router.get('/pdfs/:id', requireAuth, requireRole('admin', 'editor'), async (req, res) => {
+    try {
+      const pdfImport = await repos.pdfImports.findById(String(req.params.id));
+      res.json({ pdfImport });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Erro ao buscar PDF.' });
     }
-  );
+  });
 
   router.post(
     '/pdfs/commit',
@@ -413,37 +339,27 @@ export function createV1Router(): Router {
       } catch (err: any) {
         res.status(400).json({ error: err?.message || 'Erro ao gravar PDF.' });
       }
-    }
+    },
   );
 
-  router.delete(
-    '/pdfs/:id',
-    requireAuth,
-    requireRole('admin', 'editor'),
-    async (req, res) => {
-      try {
-        await repos.pdfImports.delete(String(req.params.id));
-        res.json({ ok: true });
-      } catch (err: any) {
-        res.status(400).json({ error: err?.message || 'Erro ao excluir PDF.' });
-      }
+  router.delete('/pdfs/:id', requireAuth, requireRole('admin', 'editor'), async (req, res) => {
+    try {
+      await repos.pdfImports.delete(String(req.params.id));
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao excluir PDF.' });
     }
-  );
+  });
 
   // --- Scraper History ---
-  router.get(
-    '/scraper/history',
-    requireAuth,
-    requireRole('admin'),
-    async (_req, res) => {
-      try {
-        const jobs = await repos.scraper.listHistory();
-        res.json({ jobs });
-      } catch (err: any) {
-        res.status(500).json({ error: err?.message || 'Erro nas coletas.' });
-      }
+  router.get('/scraper/history', requireAuth, requireRole('admin'), async (_req, res) => {
+    try {
+      const jobs = await repos.scraper.listHistory();
+      res.json({ jobs });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Erro nas coletas.' });
     }
-  );
+  });
 
   router.post(
     '/scraper/commit',
@@ -451,15 +367,12 @@ export function createV1Router(): Router {
     requireRole('admin'),
     async (req: AuthRequest, res) => {
       try {
-        const result = await repos.scraper.saveScraped(
-          req.user!.uid,
-          req.body || {}
-        );
+        const result = await repos.scraper.saveScraped(req.user!.uid, req.body || {});
         res.status(201).json(result);
       } catch (err: any) {
         res.status(400).json({ error: err?.message || 'Erro ao salvar coleta.' });
       }
-    }
+    },
   );
 
   // --- Mock Exams & Rankings ---
@@ -485,29 +398,23 @@ export function createV1Router(): Router {
     }
   });
 
-  router.post(
-    '/mock-exams/submit',
-    requireAuth,
-    async (req: AuthRequest, res) => {
-      try {
-        const result = await repos.mockExams.submit(req.user!.uid, {
-          title: String(req.body?.title || 'Simulado'),
-          board: String(req.body?.board || 'Todas'),
-          career: String(req.body?.career || 'Todas'),
-          durationMinutes: Number(req.body?.durationMinutes) || 20,
-          elapsedSeconds: Number(req.body?.elapsedSeconds) || 0,
-          cebraspePenalty: Boolean(req.body?.cebraspePenalty),
-          questionIds: Array.isArray(req.body?.questionIds)
-            ? req.body.questionIds.map(String)
-            : [],
-          answers: req.body?.answers || {},
-        });
-        res.status(201).json(result);
-      } catch (err: any) {
-        res.status(400).json({ error: err?.message || 'Erro no simulado.' });
-      }
+  router.post('/mock-exams/submit', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const result = await repos.mockExams.submit(req.user!.uid, {
+        title: String(req.body?.title || 'Simulado'),
+        board: String(req.body?.board || 'Todas'),
+        career: String(req.body?.career || 'Todas'),
+        durationMinutes: Number(req.body?.durationMinutes) || 20,
+        elapsedSeconds: Number(req.body?.elapsedSeconds) || 0,
+        cebraspePenalty: Boolean(req.body?.cebraspePenalty),
+        questionIds: Array.isArray(req.body?.questionIds) ? req.body.questionIds.map(String) : [],
+        answers: req.body?.answers || {},
+      });
+      res.status(201).json(result);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro no simulado.' });
     }
-  );
+  });
 
   // --- Analytics, Schedules & Backup ---
   router.get('/analytics', requireAuth, async (req: AuthRequest, res) => {
@@ -530,10 +437,7 @@ export function createV1Router(): Router {
 
   router.post('/schedules', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const schedule = await repos.dashboard.createSchedule(
-        req.user!.uid,
-        req.body || {}
-      );
+      const schedule = await repos.dashboard.createSchedule(req.user!.uid, req.body || {});
       res.status(201).json({ schedule });
     } catch (err: any) {
       res.status(400).json({ error: err?.message || 'Erro ao agendar.' });
@@ -545,7 +449,7 @@ export function createV1Router(): Router {
       const schedule = await repos.dashboard.updateSchedule(
         req.user!.uid,
         String(req.params.id),
-        req.body || {}
+        req.body || {},
       );
       res.json({ schedule });
     } catch (err: any) {
@@ -553,21 +457,14 @@ export function createV1Router(): Router {
     }
   });
 
-  router.delete(
-    '/schedules/:id',
-    requireAuth,
-    async (req: AuthRequest, res) => {
-      try {
-        await repos.dashboard.deleteSchedule(
-          req.user!.uid,
-          String(req.params.id)
-        );
-        res.json({ ok: true });
-      } catch (err: any) {
-        res.status(400).json({ error: err?.message || 'Erro ao remover.' });
-      }
+  router.delete('/schedules/:id', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await repos.dashboard.deleteSchedule(req.user!.uid, String(req.params.id));
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao remover.' });
     }
-  );
+  });
 
   router.get('/backup/export', requireAuth, async (req: AuthRequest, res) => {
     try {
@@ -593,7 +490,7 @@ export function createV1Router(): Router {
       const post = await repos.community.createForumPost(
         req.user!.uid,
         req.body?.authorName || req.user!.name || req.user!.email || 'Estudante',
-        req.body || {}
+        req.body || {},
       );
       res.status(201).json({ post });
     } catch (err: any) {
@@ -601,28 +498,22 @@ export function createV1Router(): Router {
     }
   });
 
-  router.post(
-    '/forum/:postId/reply',
-    requireAuth,
-    async (req: AuthRequest, res) => {
-      try {
-        const post = await repos.community.replyForumPost(
-          String(req.params.postId),
-          req.body?.authorName || req.user!.name || req.user!.email || 'Estudante',
-          String(req.body?.text || '')
-        );
-        res.json({ post });
-      } catch (err: any) {
-        res.status(400).json({ error: err?.message || 'Erro ao responder.' });
-      }
+  router.post('/forum/:postId/reply', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const post = await repos.community.replyForumPost(
+        String(req.params.postId),
+        req.body?.authorName || req.user!.name || req.user!.email || 'Estudante',
+        String(req.body?.text || ''),
+      );
+      res.json({ post });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao responder.' });
     }
-  );
+  });
 
   router.post('/forum/:postId/upvote', requireAuth, async (req, res) => {
     try {
-      const post = await repos.community.upvoteForumPost(
-        String(req.params.postId)
-      );
+      const post = await repos.community.upvoteForumPost(String(req.params.postId));
       res.json({ post });
     } catch (err: any) {
       res.status(400).json({ error: err?.message || 'Erro ao curtir.' });
@@ -653,7 +544,7 @@ export function createV1Router(): Router {
         req.body?.authorName || req.user!.name || req.user!.email || 'Estudante',
         Number(req.body?.authorLevel) || 1,
         room,
-        String(req.body?.message || '')
+        String(req.body?.message || ''),
       );
       res.status(201).json({ message });
     } catch (err: any) {

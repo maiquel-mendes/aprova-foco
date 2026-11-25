@@ -1,11 +1,6 @@
-import {
-  Timestamp,
-  doc,
-  getDoc,
-} from 'firebase/firestore';
+import { doc, getDoc, Timestamp } from 'firebase/firestore';
 import { auth, db } from '../../lib/firebase';
 import {
-  OperationType,
   activateStudyProfile,
   commitPdfQuestionsToFirestore,
   createForumPost,
@@ -26,6 +21,7 @@ import {
   fetchSchedules,
   fetchScrapeHistory,
   handleFirestoreError,
+  OperationType,
   queryQuestions,
   replyForumPost,
   saveChatMessage,
@@ -82,8 +78,7 @@ export abstract class FirebaseRepository<
   TUpdateInput = Partial<TEntity>,
   TFilter = Record<string, unknown>,
   TListResult = TEntity[],
-> implements
-    BaseRepository<TEntity, TCreateInput, TUpdateInput, TFilter, TListResult>
+> implements BaseRepository<TEntity, TCreateInput, TUpdateInput, TFilter, TListResult>
 {
   abstract readonly entityName: string;
   protected readonly firestore = db;
@@ -92,16 +87,14 @@ export abstract class FirebaseRepository<
   protected resolveUid(context?: RepositoryContext): string {
     const uid = context?.uid || this.firebaseAuth.currentUser?.uid;
     if (!uid) {
-      throw new Error(
-        `Contexto de usuário autenticado obrigatório para ${this.entityName}.`
-      );
+      throw new Error(`Contexto de usuário autenticado obrigatório para ${this.entityName}.`);
     }
     return uid;
   }
 
   protected async getDocumentData(
     collectionPath: string,
-    id: string
+    id: string,
   ): Promise<Record<string, unknown> | null> {
     const fullPath = `${collectionPath}/${id}`;
     try {
@@ -112,23 +105,10 @@ export abstract class FirebaseRepository<
     }
   }
 
-  abstract findById(
-    id: string,
-    context?: RepositoryContext
-  ): Promise<TEntity | null>;
-  abstract findAll(
-    filters?: TFilter,
-    context?: RepositoryContext
-  ): Promise<TListResult>;
-  abstract create(
-    data: TCreateInput,
-    context?: RepositoryContext
-  ): Promise<TEntity>;
-  abstract update(
-    id: string,
-    data: TUpdateInput,
-    context?: RepositoryContext
-  ): Promise<TEntity>;
+  abstract findById(id: string, context?: RepositoryContext): Promise<TEntity | null>;
+  abstract findAll(filters?: TFilter, context?: RepositoryContext): Promise<TListResult>;
+  abstract create(data: TCreateInput, context?: RepositoryContext): Promise<TEntity>;
+  abstract update(id: string, data: TUpdateInput, context?: RepositoryContext): Promise<TEntity>;
   abstract delete(id: string, context?: RepositoryContext): Promise<void>;
 }
 
@@ -167,11 +147,10 @@ export class FirebaseUserRepository
 
   async findAll(
     filters?: RepositoryContext,
-    context?: RepositoryContext
+    context?: RepositoryContext,
   ): Promise<AdminUserItem[]> {
     const uid = this.resolveUid(context || filters);
-    const email =
-      context?.email ?? filters?.email ?? this.firebaseAuth.currentUser?.email;
+    const email = context?.email ?? filters?.email ?? this.firebaseAuth.currentUser?.email;
     return this.listAdminUsers(uid, email);
   }
 
@@ -180,16 +159,13 @@ export class FirebaseUserRepository
     return synced.user;
   }
 
-  async update(
-    id: string,
-    data: UserPreferencesUpdate
-  ): Promise<UserProfile> {
+  async update(id: string, data: UserPreferencesUpdate): Promise<UserProfile> {
     return this.updatePreferences(id, data);
   }
 
   async delete(): Promise<void> {
     throw new Error(
-      'Exclusão direta de conta de usuário desabilitada pelas regras de segurança do Firestore.'
+      'Exclusão direta de conta de usuário desabilitada pelas regras de segurança do Firestore.',
     );
   }
 
@@ -213,7 +189,7 @@ export class FirebaseUserRepository
       targetBoard: string;
       examDate?: string | null;
       dailyHours?: number;
-    }
+    },
   ) {
     return createStudyProfile(uid, payload);
   }
@@ -226,11 +202,7 @@ export class FirebaseUserRepository
     return fetchAdminUsers(uid, email);
   }
 
-  updateUserRole(
-    targetUid: string,
-    nextRole: UserRole,
-    currentAdminList: AdminUserItem[]
-  ) {
+  updateUserRole(targetUid: string, nextRole: UserRole, currentAdminList: AdminUserItem[]) {
     return updateUserRoleByAdmin(targetUid, nextRole, currentAdminList);
   }
 }
@@ -275,22 +247,16 @@ export class FirebaseQuestionRepository
 
   findAll(
     filters: QuestionFilters = {},
-    context?: RepositoryContext
+    context?: RepositoryContext,
   ): Promise<{ questions: QuestionItem[]; total: number }> {
     return this.query(this.resolveUid(context), filters);
   }
 
-  create(
-    data: QuestionMutationPayload,
-    context?: RepositoryContext
-  ): Promise<QuestionItem> {
+  create(data: QuestionMutationPayload, context?: RepositoryContext): Promise<QuestionItem> {
     return createManualQuestion(this.resolveUid(context), data);
   }
 
-  update(
-    id: string,
-    data: QuestionMutationPayload
-  ): Promise<QuestionItem> {
+  update(id: string, data: QuestionMutationPayload): Promise<QuestionItem> {
     return updateQuestion(id, data);
   }
 
@@ -314,7 +280,7 @@ export class FirebaseQuestionRepository
       timeSpentSec?: number;
       profileId?: string | null;
       isBookmarked?: boolean;
-    }
+    },
   ) {
     return submitQuestionAttempt(uid, payload);
   }
@@ -332,10 +298,7 @@ export class FirebaseMockExamRepository
 {
   readonly entityName = 'mockExams';
 
-  async findById(
-    id: string,
-    context?: RepositoryContext
-  ): Promise<MockExamRecord | null> {
+  async findById(id: string, context?: RepositoryContext): Promise<MockExamRecord | null> {
     const uid = this.resolveUid(context);
     const data = await this.getDocumentData(`users/${uid}/mockExams`, id);
     if (!data) return null;
@@ -358,28 +321,23 @@ export class FirebaseMockExamRepository
 
   findAll(
     filters?: RepositoryContext,
-    context?: RepositoryContext
+    context?: RepositoryContext,
   ): Promise<{ myExams: MockExamRecord[]; rankings: RankingEntry[] }> {
     return this.listAndRankings(this.resolveUid(context || filters));
   }
 
-  async create(
-    data: MockExamSubmitPayload,
-    context?: RepositoryContext
-  ): Promise<MockExamRecord> {
+  async create(data: MockExamSubmitPayload, context?: RepositoryContext): Promise<MockExamRecord> {
     const res = await this.submit(this.resolveUid(context), data);
     return res.exam;
   }
 
   async update(): Promise<MockExamRecord> {
-    throw new Error(
-      'Simulados finalizados são registros imutáveis nas regras do Firestore.'
-    );
+    throw new Error('Simulados finalizados são registros imutáveis nas regras do Firestore.');
   }
 
   async delete(): Promise<void> {
     throw new Error(
-      'Use o histórico da conta ou remoção direta autorizada para gerenciar simulados.'
+      'Use o histórico da conta ou remoção direta autorizada para gerenciar simulados.',
     );
   }
 
@@ -387,10 +345,7 @@ export class FirebaseMockExamRepository
     return fetchMockExamsAndRankings(uid);
   }
 
-  submit(
-    uid: string,
-    payload: MockExamSubmitPayload
-  ): Promise<MockExamSubmitResult> {
+  submit(uid: string, payload: MockExamSubmitPayload): Promise<MockExamSubmitResult> {
     return submitMockExamToFirestore(uid, payload);
   }
 }
@@ -423,19 +378,15 @@ export class FirebasePdfImportRepository
     };
   }
 
-  findAll(
-    filters?: RepositoryContext,
-    context?: RepositoryContext
-  ): Promise<PdfImportHistory[]> {
+  findAll(filters?: RepositoryContext, context?: RepositoryContext): Promise<PdfImportHistory[]> {
     const uid = this.resolveUid(context || filters);
-    const email =
-      context?.email ?? filters?.email ?? this.firebaseAuth.currentUser?.email;
+    const email = context?.email ?? filters?.email ?? this.firebaseAuth.currentUser?.email;
     return this.listImports(uid, email);
   }
 
   async create(
     data: PdfImportCommitPayload,
-    context?: RepositoryContext
+    context?: RepositoryContext,
   ): Promise<PdfImportHistory> {
     const uid = this.resolveUid(context);
     const res = await this.commitExtracted(uid, data);

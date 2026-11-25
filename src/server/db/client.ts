@@ -14,7 +14,7 @@ export function getPgPool(): Pool {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) {
       throw new Error(
-        'DATABASE_URL não configurada para o driver PostgreSQL. Defina DATABASE_URL no ambiente (ex.: postgres://aprovafoco:aprovafoco@localhost:5432/aprovafoco).'
+        'DATABASE_URL não configurada para o driver PostgreSQL. Defina DATABASE_URL no ambiente (ex.: postgres://aprovafoco:aprovafoco@localhost:5432/aprovafoco).',
       );
     }
     pool = new Pool({

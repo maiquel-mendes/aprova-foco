@@ -1,18 +1,7 @@
+import { MessageCircle, MessageSquare, Send, ThumbsUp, Users } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  MessageCircle,
-  MessageSquare,
-  Send,
-  ThumbsUp,
-  Users,
-} from 'lucide-react';
 import { getAuthProvider, getRepositories } from '../repositories';
-import type {
-  ChatMessageItem,
-  ForumPostItem,
-  QuestionItem,
-  UserProfile,
-} from '../types';
+import type { ChatMessageItem, ForumPostItem, QuestionItem, UserProfile } from '../types';
 
 interface CommunityViewProps {
   user: UserProfile;
@@ -49,9 +38,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [room, setRoom] = useState('geral');
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [chatInput, setChatInput] = useState('');
-  const [onlineUsers, setOnlineUsers] = useState<
-    { name: string; level: number }[]
-  >([]);
+  const [onlineUsers, setOnlineUsers] = useState<{ name: string; level: number }[]>([]);
   const [wsConnected, setWsConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -61,7 +48,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       setSubject(linkedQuestion.subject);
       setTitle(`Dúvida na questão ${linkedQuestion.code} (${linkedQuestion.board})`);
       setBody(
-        `Sobre o enunciado: "${linkedQuestion.statement.slice(0, 140)}..."\nMinha dúvida é: `
+        `Sobre o enunciado: "${linkedQuestion.statement.slice(0, 140)}..."\nMinha dúvida é: `,
       );
     }
   }, [linkedQuestion]);
@@ -88,7 +75,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         // ignore
       }
     },
-    [repos]
+    [repos],
   );
 
   useEffect(() => {
@@ -107,9 +94,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         ? apiBase.replace(/^http/i, 'ws').replace(/\/$/, '')
         : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
       const wsUrl = `${wsBase}/ws?room=${encodeURIComponent(
-        room
+        room,
       )}&token=${encodeURIComponent(token || '')}&name=${encodeURIComponent(
-        displayName
+        displayName,
       )}&level=${encodeURIComponent(String(user.level || 1))}`;
       socket = new WebSocket(wsUrl);
       wsRef.current = socket;
@@ -147,15 +134,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       }
       wsRef.current = null;
     };
-  }, [
-    tab,
-    room,
-    loadChatHistory,
-    authProvider,
-    user.displayName,
-    user.email,
-    user.level,
-  ]);
+  }, [tab, room, loadChatHistory, authProvider, user.displayName, user.email, user.level]);
 
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -210,7 +189,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             authorName: saved.authorName,
             authorLevel: saved.authorLevel,
             createdAt: saved.createdAt,
-          })
+          }),
         );
       }
     } catch {
@@ -226,7 +205,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             Comunidade: Fórum de Dúvidas & Chat
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Discuta questões comentadas no fórum ou troque materiais em tempo real nas salas por carreira.
+            Discuta questões comentadas no fórum ou troque materiais em tempo real nas salas por
+            carreira.
           </p>
         </div>
 
@@ -356,9 +336,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           <span className="font-semibold text-slate-900 dark:text-slate-100">
                             {rep.author}:{' '}
                           </span>
-                          <span className="text-slate-700 dark:text-slate-300">
-                            {rep.text}
-                          </span>
+                          <span className="text-slate-700 dark:text-slate-300">{rep.text}</span>
                         </div>
                       ))}
                     </div>
@@ -460,9 +438,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         })}
                       </span>
                     </div>
-                    <p className="mt-1 text-sm text-slate-800 dark:text-slate-200">
-                      {m.message}
-                    </p>
+                    <p className="mt-1 text-sm text-slate-800 dark:text-slate-200">{m.message}</p>
                   </div>
                 ))
               )}

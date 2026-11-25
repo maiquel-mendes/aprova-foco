@@ -14,10 +14,6 @@ export interface BaseRepository<
   findById(id: string, context?: RepositoryContext): Promise<TEntity | null>;
   findAll(filters?: TFilter, context?: RepositoryContext): Promise<TListResult>;
   create(data: TCreateInput, context?: RepositoryContext): Promise<TEntity>;
-  update(
-    id: string,
-    data: TUpdateInput,
-    context?: RepositoryContext
-  ): Promise<TEntity>;
+  update(id: string, data: TUpdateInput, context?: RepositoryContext): Promise<TEntity>;
   delete(id: string, context?: RepositoryContext): Promise<void>;
 }

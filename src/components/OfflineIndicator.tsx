@@ -1,5 +1,5 @@
+import { RefreshCw, WifiOff } from 'lucide-react';
 import React from 'react';
-import { WifiOff, RefreshCw } from 'lucide-react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 interface OfflineIndicatorProps {
@@ -22,9 +22,7 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({
       {!isOnline ? (
         <>
           <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span>
-            Modo Offline ativo — respostas salvas localmente ({pendingCount} pendentes).
-          </span>
+          <span>Modo Offline ativo — respostas salvas localmente ({pendingCount} pendentes).</span>
         </>
       ) : (
         <>

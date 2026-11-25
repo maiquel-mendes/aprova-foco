@@ -1,4 +1,3 @@
-import React, { useCallback, useEffect, useState } from 'react';
 import {
   Award,
   Bell,
@@ -12,12 +11,10 @@ import {
   Trash2,
   TrendingUp,
 } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../lib/api';
+import { syncScheduleToGoogleCalendar, uploadBackupToGoogleDrive } from '../lib/workspace';
 import { getAuthProvider, getRepositories } from '../repositories';
-import {
-  syncScheduleToGoogleCalendar,
-  uploadBackupToGoogleDrive,
-} from '../lib/workspace';
 import type {
   AchievementBadge,
   AdaptiveDiagnosis,
@@ -64,8 +61,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [newSubject, setNewSubject] = useState('Direito Constitucional');
   const [newFocus, setNewFocus] = useState('Questões');
 
-  const [calendarConfirmItem, setCalendarConfirmItem] =
-    useState<StudyScheduleItem | null>(null);
+  const [calendarConfirmItem, setCalendarConfirmItem] = useState<StudyScheduleItem | null>(null);
   const [driveConfirmOpen, setDriveConfirmOpen] = useState(false);
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -93,24 +89,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setError(null);
     try {
       const analytics = await repos.dashboard.getAnalytics(user.uid);
-      const res = await apiFetch<{ diagnosis: AdaptiveDiagnosis }>(
-        '/api/ai/adaptive-plan',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            profileName: activeProfile?.name || 'Preparação Geral',
-            career: activeProfile?.career || 'Tribunais',
-            targetBoard: activeProfile?.targetBoard || 'FGV',
-            subjectStats: analytics.subjectStats,
-            recentErrors: analytics.recentErrors,
-          }),
-        }
-      );
+      const res = await apiFetch<{ diagnosis: AdaptiveDiagnosis }>('/api/ai/adaptive-plan', {
+        method: 'POST',
+        body: JSON.stringify({
+          profileName: activeProfile?.name || 'Preparação Geral',
+          career: activeProfile?.career || 'Tribunais',
+          targetBoard: activeProfile?.targetBoard || 'FGV',
+          subjectStats: analytics.subjectStats,
+          recentErrors: analytics.recentErrors,
+        }),
+      });
       setDiagnosis(res.diagnosis);
     } catch (err: any) {
-      setError(
-        err?.message || 'Não foi possível gerar o diagnóstico adaptativo.'
-      );
+      setError(err?.message || 'Não foi possível gerar o diagnóstico adaptativo.');
     } finally {
       setLoadingAi(false);
     }
@@ -158,9 +149,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       const updated = await repos.dashboard.updateSchedule(user.uid, item.id, {
         completed: !item.completed,
       });
-      setSchedules((prev) =>
-        prev.map((s) => (s.id === item.id ? updated : s))
-      );
+      setSchedules((prev) => prev.map((s) => (s.id === item.id ? updated : s)));
     } catch (err: any) {
       setError(err?.message || 'Erro ao atualizar bloco.');
     }
@@ -178,16 +167,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const ensureWorkspaceToken = async (): Promise<string> => {
     if (!authProvider.supportsGoogleWorkspace) {
       throw new Error(
-        'A sincronização com Google Workspace está disponível apenas no modo Google/Firebase.'
+        'A sincronização com Google Workspace está disponível apenas no modo Google/Firebase.',
       );
     }
     const existing = authProvider.getWorkspaceAccessToken();
     if (existing) return existing;
     const res = await authProvider.signInWithGoogle();
     if (!res.workspaceToken) {
-      throw new Error(
-        'Permissão do Google Calendar/Drive não retornada. Tente novamente.'
-      );
+      throw new Error('Permissão do Google Calendar/Drive não retornada. Tente novamente.');
     }
     return res.workspaceToken;
   };
@@ -198,20 +185,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setError(null);
     try {
       const token = await ensureWorkspaceToken();
-      const { eventId } = await syncScheduleToGoogleCalendar(
-        token,
-        calendarConfirmItem
-      );
-      const updated = await repos.dashboard.updateSchedule(
-        user.uid,
-        calendarConfirmItem.id,
-        { calendarEventId: eventId }
-      );
-      setSchedules((prev) =>
-        prev.map((s) => (s.id === calendarConfirmItem.id ? updated : s))
-      );
+      const { eventId } = await syncScheduleToGoogleCalendar(token, calendarConfirmItem);
+      const updated = await repos.dashboard.updateSchedule(user.uid, calendarConfirmItem.id, {
+        calendarEventId: eventId,
+      });
+      setSchedules((prev) => prev.map((s) => (s.id === calendarConfirmItem.id ? updated : s)));
       setNotice(
-        `Sessão "${calendarConfirmItem.subject}" criada no seu Google Calendar com lembrete de 15 minutos.`
+        `Sessão "${calendarConfirmItem.subject}" criada no seu Google Calendar com lembrete de 15 minutos.`,
       );
       setCalendarConfirmItem(null);
     } catch (err: any) {
@@ -339,9 +319,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div>
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <span>
-                  Edital ativo: {activeProfile?.name || 'Preparação Geral'}
-                </span>
+                <span>Edital ativo: {activeProfile?.name || 'Preparação Geral'}</span>
                 <span aria-hidden="true">·</span>
                 <span>Banca {activeProfile?.targetBoard || 'Mista'}</span>
               </div>
@@ -387,33 +365,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-4 pt-6 border-t border-slate-100 dark:border-slate-800">
           <div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Questões no Banco
-            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Questões no Banco</p>
             <p className="mt-1 text-2xl font-bold font-mono-num text-slate-900 dark:text-white">
               {summary.totalBankQuestions}
             </p>
           </div>
           <div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Resolvidas por Você
-            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Resolvidas por Você</p>
             <p className="mt-1 text-2xl font-bold font-mono-num text-slate-900 dark:text-white">
               {summary.totalAttempts}
             </p>
           </div>
           <div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Taxa de Acerto Geral
-            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Taxa de Acerto Geral</p>
             <p className="mt-1 text-2xl font-bold font-mono-num text-emerald-600 dark:text-emerald-400">
               {accuracyPct}%
             </p>
           </div>
           <div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Conquistas Desbloqueadas
-            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Conquistas Desbloqueadas</p>
             <p className="mt-1 text-2xl font-bold font-mono-num text-amber-600 dark:text-amber-400">
               {achievements.length}
             </p>
@@ -455,7 +425,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {subjectStats.length === 0 ? (
             <div className="py-8 text-center">
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                Resolva suas primeiras questões no banco para visualizar o gráfico detalhado por matéria.
+                Resolva suas primeiras questões no banco para visualizar o gráfico detalhado por
+                matéria.
               </p>
               <button
                 type="button"
@@ -468,8 +439,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ) : (
             <div className="space-y-4">
               {subjectStats.map((st) => {
-                const pct =
-                  st.total > 0 ? Math.round((st.correct / st.total) * 100) : 0;
+                const pct = st.total > 0 ? Math.round((st.correct / st.total) * 100) : 0;
                 return (
                   <div key={st.subject}>
                     <div className="flex items-center justify-between text-sm mb-1.5">
@@ -483,11 +453,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                       <div
                         className={`h-full rounded-full ${
-                          pct >= 75
-                            ? 'bg-emerald-500'
-                            : pct >= 50
-                            ? 'bg-blue-600'
-                            : 'bg-amber-500'
+                          pct >= 75 ? 'bg-emerald-500' : pct >= 50 ? 'bg-blue-600' : 'bg-amber-500'
                         }`}
                         style={{ width: `${Math.max(5, pct)}%` }}
                       />
@@ -545,8 +511,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           {!diagnosis ? (
             <div className="rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Clique em <strong>Gerar Diagnóstico IA</strong> para cruzar seus acertos, tempo médio e erros recentes do seu histórico com o edital{' '}
-              <strong>{activeProfile?.name || 'ativo'}</strong>, identificando lacunas prioritárias e revisões estratégicas.
+              Clique em <strong>Gerar Diagnóstico IA</strong> para cruzar seus acertos, tempo médio
+              e erros recentes do seu histórico com o edital{' '}
+              <strong>{activeProfile?.name || 'ativo'}</strong>, identificando lacunas prioritárias
+              e revisões estratégicas.
             </div>
           ) : (
             <div className="space-y-4">
@@ -555,9 +523,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {diagnosis.summary}
                 </p>
                 <div className="text-right shrink-0 pl-3 border-l border-blue-200 dark:border-blue-800">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Prontidão
-                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Prontidão</p>
                   <p className="text-2xl font-bold font-mono-num text-blue-600 dark:text-blue-400">
                     {diagnosis.readinessScore}%
                   </p>
@@ -607,9 +573,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <p className="font-semibold text-slate-900 dark:text-slate-100">
                         {b.subject} · {b.focusType} ({b.durationMinutes} min)
                       </p>
-                      <p className="text-slate-500 dark:text-slate-400">
-                        {b.reason}
-                      </p>
+                      <p className="text-slate-500 dark:text-slate-400">{b.reason}</p>
                     </div>
                     <button
                       type="button"
@@ -634,7 +598,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Cronograma Semanal, Agenda Google & Backup em Nuvem
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Organize seus blocos de estudo, envie lembretes para o Google Calendar e proteja seu histórico no Google Drive.
+              Organize seus blocos de estudo, envie lembretes para o Google Calendar e proteja seu
+              histórico no Google Drive.
             </p>
           </div>
 
@@ -671,10 +636,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <form
-          onSubmit={handleAddSchedule}
-          className="grid grid-cols-1 sm:grid-cols-12 gap-2.5"
-        >
+        <form onSubmit={handleAddSchedule} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
           <select
             value={newDay}
             onChange={(e) => setNewDay(Number(e.target.value))}
@@ -719,10 +681,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         <div className="divide-y divide-slate-100 dark:divide-slate-800">
           {schedules.map((item) => (
-            <div
-              key={item.id}
-              className="py-3 flex flex-wrap items-center justify-between gap-3"
-            >
+            <div key={item.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => handleToggleSchedule(item)}
@@ -746,8 +705,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     {item.subject}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 font-mono-num">
-                    {DAYS[item.dayOfWeek]} · {item.startTime} ·{' '}
-                    {item.durationMinutes} min · {item.focusType}
+                    {DAYS[item.dayOfWeek]} · {item.startTime} · {item.durationMinutes} min ·{' '}
+                    {item.focusType}
                   </p>
                 </div>
               </button>
@@ -764,9 +723,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     }`}
                   >
                     <Calendar className="w-3.5 h-3.5" />
-                    {item.calendarEventId
-                      ? 'Sincronizado na Agenda'
-                      : 'Enviar ao Calendar'}
+                    {item.calendarEventId ? 'Sincronizado na Agenda' : 'Enviar ao Calendar'}
                   </button>
                 )}
                 <button

@@ -34,7 +34,8 @@ export class ErrorBoundary extends React.Component<
               Algo interrompeu esta tela
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              Ocorreu uma falha ao processar seus dados na nuvem. Recarregue a página para tentar novamente.
+              Ocorreu uma falha ao processar seus dados na nuvem. Recarregue a página para tentar
+              novamente.
             </p>
             <button
               type="button"

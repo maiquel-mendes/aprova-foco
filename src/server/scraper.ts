@@ -1,5 +1,5 @@
-import * as cheerio from 'cheerio';
 import { GoogleGenAI, Type } from '@google/genai';
+import * as cheerio from 'cheerio';
 import { type ExtractedQuestionItem } from './gemini.ts';
 
 const ai = new GoogleGenAI({
@@ -114,7 +114,7 @@ export function validateOfficialScrapeUrl(rawUrl: string): URL {
 
   if (!ALLOWED_SCRAPE_HOSTS.has(parsed.hostname.toLowerCase())) {
     throw new Error(
-      `Domínio "${parsed.hostname}" não consta na lista de portais oficiais autorizados.`
+      `Domínio "${parsed.hostname}" não consta na lista de portais oficiais autorizados.`,
     );
   }
 
@@ -228,12 +228,8 @@ Com base no contexto coletado do portal e no estilo oficial da banca ${params.bo
     fetchedTextLength: pageText.length,
     questions: parsed.map((q) => ({
       ...q,
-      difficulty:
-        q.difficulty === 'Fácil' || q.difficulty === 'Difícil'
-          ? q.difficulty
-          : 'Média',
-      questionType:
-        q.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+      difficulty: q.difficulty === 'Fácil' || q.difficulty === 'Difícil' ? q.difficulty : 'Média',
+      questionType: q.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
     })),
     summary: `${fetchNote} ${parsed.length} questões estruturadas e comentadas para ${params.board} (${params.career}).`,
   };

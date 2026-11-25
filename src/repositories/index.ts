@@ -1,18 +1,8 @@
 import { LocalApiAuthAdapter } from './api/LocalApiAuthAdapter';
-import type {
-  DataDriver,
-  IAppRepositories,
-  IAuthProvider,
-} from './contracts';
+import type { DataDriver, IAppRepositories, IAuthProvider } from './contracts';
 import { FirebaseAuthAdapter } from './firebase/FirebaseAuthAdapter';
-import {
-  FirebaseRepository,
-  FirebaseRepositoryAdapter,
-} from './firebase/FirebaseRepository';
-import {
-  PostgresRepository,
-  PostgresRepositoryAdapter,
-} from './postgres/PostgresRepository';
+import { FirebaseRepository, FirebaseRepositoryAdapter } from './firebase/FirebaseRepository';
+import { PostgresRepository, PostgresRepositoryAdapter } from './postgres/PostgresRepository';
 
 export type { BaseRepository, RepositoryContext } from './BaseRepository';
 export type {
@@ -28,7 +18,12 @@ export type {
   IScraperRepository,
   IUserRepository,
 } from './contracts';
-export { FirebaseRepository, FirebaseRepositoryAdapter, PostgresRepository, PostgresRepositoryAdapter };
+export {
+  FirebaseRepository,
+  FirebaseRepositoryAdapter,
+  PostgresRepository,
+  PostgresRepositoryAdapter,
+};
 
 let cachedDriver: DataDriver | null = null;
 let cachedAuthProvider: IAuthProvider | null = null;
@@ -36,9 +31,7 @@ let cachedRepositories: IAppRepositories | null = null;
 
 export function getDataDriver(): DataDriver {
   if (!cachedDriver) {
-    const raw = (import.meta.env.VITE_DATA_DRIVER || 'firebase')
-      .trim()
-      .toLowerCase();
+    const raw = (import.meta.env.VITE_DATA_DRIVER || 'firebase').trim().toLowerCase();
     cachedDriver = raw === 'postgres' || raw === 'api' ? 'postgres' : 'firebase';
   }
   return cachedDriver;
@@ -47,9 +40,7 @@ export function getDataDriver(): DataDriver {
 export function getAuthProvider(): IAuthProvider {
   if (!cachedAuthProvider) {
     cachedAuthProvider =
-      getDataDriver() === 'postgres'
-        ? new LocalApiAuthAdapter()
-        : new FirebaseAuthAdapter();
+      getDataDriver() === 'postgres' ? new LocalApiAuthAdapter() : new FirebaseAuthAdapter();
   }
   return cachedAuthProvider;
 }

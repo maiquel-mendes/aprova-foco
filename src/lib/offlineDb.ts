@@ -60,9 +60,7 @@ export async function loadOfflineQuestions(): Promise<QuestionItem[]> {
   });
 }
 
-export async function queueOfflineAttempt(
-  attempt: Omit<PendingAttempt, 'id'>
-): Promise<void> {
+export async function queueOfflineAttempt(attempt: Omit<PendingAttempt, 'id'>): Promise<void> {
   const db = await openOfflineDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_PENDING_ATTEMPTS, 'readwrite');

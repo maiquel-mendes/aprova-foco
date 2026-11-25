@@ -43,10 +43,7 @@ export function signLocalBearerToken(payload: {
     exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
   };
   const encoded = Buffer.from(JSON.stringify(body)).toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', getSigningSecret())
-    .update(encoded)
-    .digest('base64url');
+  const sig = crypto.createHmac('sha256', getSigningSecret()).update(encoded).digest('base64url');
   return `af_v1.${encoded}.${sig}`;
 }
 
@@ -69,7 +66,7 @@ export function verifyLocalBearerToken(token: string): LocalTokenPayload | null 
 
   try {
     const parsed = JSON.parse(
-      Buffer.from(encoded, 'base64url').toString('utf8')
+      Buffer.from(encoded, 'base64url').toString('utf8'),
     ) as LocalTokenPayload;
     if (!parsed.uid || !parsed.email || !parsed.exp || Date.now() > parsed.exp) {
       return null;
