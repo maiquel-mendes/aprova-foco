@@ -15,6 +15,7 @@ Este diretório contém as especificações **canônicas**, em português e inde
 5. **Cobertura integral da revisão.** O revisor revisa **todo o código editado**, não uma amostra. Cada arquivo alterado recebe um veredito explícito.
 6. **Recusa por conflito de interesse.** Se o revisor tiver participado da autoria daquela sessão/branch — mesmo que apenas tenha sugerido um trecho aplicado — ele se recusa e solicita outra instância do revisor.
 7. **Manifesto obrigatório.** Nenhuma entrega é considerada concluída sem o manifesto de mudanças e o parecer do revisor.
+8. **Branch primeiro, merge depois.** Toda alteração é commitada em uma branch de trabalho; a `main` nunca recebe commit direto, somente merge commit após revisão aprovada e gates de verificação verdes.
 
 ---
 

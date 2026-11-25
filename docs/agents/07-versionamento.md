@@ -82,6 +82,7 @@ Regras:
   - `release/<versao>` — estabilização e bump de versão
   - `hotfix/<slug>` — correção urgente em produção (sai de `main`, volta via PR)
 - Nomes em minúsculas, separados por hífen, sem acentos.
+- **Regra absoluta:** todo commit é feito na branch de trabalho. **Nunca se commita diretamente na `main`.** A `main` só recebe merges, e somente depois de revisão aprovada e gates verdes.
 - PR template obrigatório:
 
 ```markdown
@@ -108,8 +109,9 @@ Regras:
 <riscos residuais, plano de reversão>
 ```
 
-- Merge: **squash** para `feature`/`fix` (histórico limpo com Conventional Commits); merge commit para `release`.
-- Nenhum merge sem o gate de revisão descrito em `06-review.md`.
+- Merge: sempre **merge commit** (`git merge --no-ff`), sem squash — a `main` registra o merge explicitamente e o histórico da branch permanece rastreável.
+- Nenhum merge sem o gate de revisão descrito em `06-review.md` e sem os gates de verificação (typecheck, lint real, testes e build) verdes.
+- Ordem obrigatória: branch → commits → manifesto → revisão aprovada → verificações → merge na `main`. Nunca inverter essa ordem.
 
 ### 4.4 CI/CD e hooks
 
@@ -175,7 +177,7 @@ Regras de hooks:
 
 - `git log` após a mudança mostra apenas mensagens no padrão (exceto `Initial commit`, histórico).
 - `git tag -l` mostra tags anotadas versionadas.
-- Nenhum commit direto em `main`; todo PR tem parecer do revisor cobrindo 100% do diff.
+- Nenhum commit direto em `main` — apenas merge commits (`--no-ff`); todo PR tem parecer do revisor cobrindo 100% do diff.
 - CI executa typecheck, lint real, testes e build; tudo verde antes do merge.
 - Nenhum secret em log, CI ou arquivos versionados.
 - Configs alteradas foram revisadas por outra instância, nunca pelo próprio autor.
