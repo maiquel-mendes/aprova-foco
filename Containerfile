@@ -9,10 +9,8 @@ RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
 COPY . .
 
-# Permite sobrescrever VITE_DATA_DRIVER / VITE_API_BASE_URL durante o build da SPA
-ARG VITE_DATA_DRIVER=postgres
+# Permite sobrescrever VITE_API_BASE_URL durante o build da SPA
 ARG VITE_API_BASE_URL=
-ENV VITE_DATA_DRIVER=${VITE_DATA_DRIVER}
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 ENV NODE_ENV=production
 

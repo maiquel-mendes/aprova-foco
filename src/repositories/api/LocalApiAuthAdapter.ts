@@ -7,7 +7,6 @@ function getApiBaseUrl(): string {
 
 export class LocalApiAuthAdapter implements IAuthProvider {
   readonly mode = 'local' as const;
-  readonly supportsGoogleWorkspace = false;
 
   // Kept strictly in JS memory (never localStorage/sessionStorage)
   private memoryToken: string | null = null;
@@ -41,15 +40,6 @@ export class LocalApiAuthAdapter implements IAuthProvider {
     return () => {
       this.listeners.delete(entry);
     };
-  }
-
-  async signInWithGoogle(): Promise<{
-    user: AuthSessionUser;
-    workspaceToken: string | null;
-  }> {
-    throw new Error(
-      'Login Google não está ativo no modo local PostgreSQL. Utilize e-mail e senha.',
-    );
   }
 
   async signInWithPassword(email: string, password: string): Promise<AuthSessionUser> {
@@ -90,10 +80,6 @@ export class LocalApiAuthAdapter implements IAuthProvider {
 
   async getAccessToken(): Promise<string | null> {
     return this.memoryToken;
-  }
-
-  getWorkspaceAccessToken(): string | null {
-    return null;
   }
 
   async signOut(): Promise<void> {

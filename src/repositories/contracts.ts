@@ -19,8 +19,6 @@ import type { BaseRepository, RepositoryContext } from './BaseRepository';
 
 export type { BaseRepository, RepositoryContext } from './BaseRepository';
 
-export type DataDriver = 'firebase' | 'postgres';
-
 export interface AuthSessionUser {
   uid: string;
   email: string;
@@ -29,16 +27,11 @@ export interface AuthSessionUser {
 }
 
 export interface IAuthProvider {
-  readonly mode: 'firebase' | 'local';
-  readonly supportsGoogleWorkspace: boolean;
+  readonly mode: 'local';
   initAuthListener(
     onAuthenticated: (user: AuthSessionUser) => void,
     onUnauthenticated: () => void,
   ): () => void;
-  signInWithGoogle(): Promise<{
-    user: AuthSessionUser;
-    workspaceToken: string | null;
-  }>;
   signInWithPassword?(email: string, password: string): Promise<AuthSessionUser>;
   registerWithPassword?(
     email: string,
@@ -46,7 +39,6 @@ export interface IAuthProvider {
     displayName: string,
   ): Promise<AuthSessionUser>;
   getAccessToken(): Promise<string | null>;
-  getWorkspaceAccessToken(): string | null;
   signOut(): Promise<void>;
 }
 
@@ -302,7 +294,6 @@ export interface ICommunityRepository {
 }
 
 export interface IAppRepositories {
-  readonly driver: DataDriver;
   readonly users: IUserRepository;
   readonly questions: IQuestionRepository;
   readonly pdfImports: IPdfImportRepository;

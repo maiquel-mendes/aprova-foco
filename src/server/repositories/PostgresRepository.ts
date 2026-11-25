@@ -303,7 +303,6 @@ export class PostgresPdfImportRepository extends PostgresRepository<
 }
 
 export class PostgresServerRepositoryAdapter {
-  readonly driver = 'postgres' as const;
   readonly users = new PostgresUserRepository();
   readonly questions = new PostgresQuestionRepository();
   readonly mockExams = new PostgresMockExamRepository();

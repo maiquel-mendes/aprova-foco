@@ -1,9 +1,8 @@
 # Desenvolvimento Local Offline no Debian com Podman + PostgreSQL
 
-O **AprovaFoco** possui uma camada abstrata de **Repositórios de Dados** (`src/repositories/`) e **Provedores de Autenticação** (`IAuthProvider`). Isso permite alternar sem alterar os componentes React entre:
+O **AprovaFoco** tem **um único backend**: Express + Drizzle + PostgreSQL, com API REST em `/api/v1/*` e autenticação própria por e-mail/senha. A camada de **Repositórios de Dados** (`src/repositories/`) e o **Provedor de Autenticação** (`IAuthProvider`) isolam os componentes React do transporte HTTP; não há mais modo Firebase/Firestore nem variável de seleção de driver (ADR-0001).
 
-1. **Modo Google / Firebase (`DATA_DRIVER="firebase"`)** — Ideal para o ambiente de desenvolvimento no AI Studio (Firebase Auth + Firestore + Google Calendar/Drive).
-2. **Modo PostgreSQL Offline / Backend Próprio (`DATA_DRIVER="postgres"`)** — Roda 100% local no seu Debian com container Podman + PostgreSQL + API REST `/api/v1/*` + autenticação por e-mail/senha.
+Todo o stack roda 100% local no Debian com Podman + PostgreSQL.
 
 ---
 
@@ -37,13 +36,11 @@ podman logs aprovafoco-postgres
 
 ---
 
-## 3. Configurar o `.env` para Modo Local Offline
+## 3. Configurar o `.env`
 
 Crie ou edite o arquivo `.env` na raiz do projeto:
 
 ```env
-DATA_DRIVER="postgres"
-VITE_DATA_DRIVER="postgres"
 DATABASE_URL="postgres://aprovafoco:aprovafoco_dev_local@localhost:5432/aprovafoco"
 AUTH_SECRET="gere_um_segredo_aleatorio_com_openssl_rand_hex_32"
 BOOTSTRAP_ADMIN_EMAIL="seu-email@dominio.com"
@@ -93,7 +90,7 @@ podman compose --profile full up --build -d
 
 ---
 
-## 6. Como Migrar para um Backend Próprio Externo (Go, NestJS, FastAPI, Spring etc.)
+## 6. Como apontar o frontend para uma API separada
 
 Toda a interface React consome exclusivamente os contratos em `src/repositories/contracts.ts`:
 - `IAuthProvider` (login, registro, token em memória, signOut)
@@ -104,7 +101,6 @@ Para apontar o frontend para uma API própria hospedada em outro servidor:
 1. Implemente os endpoints esperados em `src/repositories/api/HttpApiRepositories.ts` (prefixo `/api/v1/*`) ou crie um novo adaptador implementando `IAppRepositories` em `src/repositories/`.
 2. Defina no `.env` do frontend:
    ```env
-   VITE_DATA_DRIVER="postgres"
    VITE_API_BASE_URL="https://api.seudominio.com"
    ```
 3. Se servir o backend Node incluído em domínio separado, configure também `CORS_ORIGIN="https://app.seudominio.com"`.

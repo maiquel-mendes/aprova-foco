@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { AuthRequest, requireAuth, requireRole } from '../../middleware/auth.ts';
 import type { UserRole } from '../../types.ts';
 import { hashPassword, signLocalBearerToken, verifyPassword } from '../auth/localJwt.ts';
-import { getPgDb, isPostgresDriver } from '../db/client.ts';
+import { getPgDb } from '../db/client.ts';
 import { usersTable } from '../db/schema.ts';
 import { getPostgresServerRepositories } from '../repositories/PostgresRepository.ts';
 
@@ -13,15 +13,6 @@ const ALLOWED_ROOMS = new Set(['geral', 'tribunais', 'fiscal', 'policial', 'banc
 export function createV1Router(): Router {
   const router = Router();
   const repos = getPostgresServerRepositories();
-
-  router.use((_req, res, next) => {
-    if (!isPostgresDriver()) {
-      return res.status(503).json({
-        error: 'A API /api/v1 está disponível apenas quando DATA_DRIVER=postgres está ativo.',
-      });
-    }
-    next();
-  });
 
   // --- Auth Routes (Local/Self-Hosted Postgres Mode) ---
   router.post('/auth/register', async (req, res) => {

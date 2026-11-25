@@ -301,7 +301,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 <Check className="w-3.5 h-3.5" /> Assinatura Mensal
               </p>
               <p className="text-slate-600 dark:text-slate-300">
-                PDFs ilimitados, IA adaptativa, simulados, offline e backup Drive.
+                PDFs ilimitados, IA adaptativa, simulados, offline e backup JSON.
               </p>
             </div>
           </div>

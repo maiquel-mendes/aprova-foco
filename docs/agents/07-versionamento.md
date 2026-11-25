@@ -54,10 +54,10 @@ Formato: `<tipo>(<escopo opcional>): <descrição>` + corpo opcional + rodapés.
 
 Regras:
 
-- Assunto em **inglês**, minúsculas, sem ponto final — continuidade com `0520b41 feat: add support for PostgreSQL database driver`.
+- Assunto em **inglês**, minúsculas, sem ponto final — padrão observado desde o histórico inicial (`feat: add support for PostgreSQL database driver`).
 - Corpo e comentários de PR em pt-BR, quando descritivos.
 - Breaking change: `feat(api)!: ...` ou rodapé `BREAKING CHANGE: <o que mudou e como migrar>`.
-- Escopo recomendado: `api`, `auth`, `firestore`, `postgres`, `ui`, `pwa`, `ai`, `scraper`, `ci`, `docs`, `deps`.
+- Escopo recomendado: `api`, `auth`, `db`, `ui`, `pwa`, `ai`, `scraper`, `ci`, `docs`, `deps`.
 - Um commit = uma intenção. Commits com arquivos fora do manifesto são rejeitados.
 - **Gate:** nenhum commit é criado diretamente na `main`; commits na branch de trabalho podem preceder a revisão, que incide sobre o diff `main..branch`. O merge só ocorre após parecer `APROVADO` e gates verdes; se houver P0 ou `BLOQUEANTE`, o autor corrige na branch, emite novo manifesto e aguarda nova revisão.
 
@@ -70,7 +70,7 @@ Regras:
   - `MAJOR`: breaking change (sai de `0.x` ou muda contratos públicos).
 - Enquanto `0.x`: `MINOR` pode conter breaking changes, mas devem ser documentados no CHANGELOG.
 - Tags **anotadas**: `git tag -a v0.1.0 -m "Release v0.1.0"`; nunca tags leves.
-- Promoção a `1.0.0` quando: dual-driver estável e paritário, suíte de testes cobrindo módulos críticos, CI verde, lint real sobre `src/**`, secrets documentados e threat model P0/P1 resolvidos.
+- Promoção a `1.0.0` quando: backend único estável, suíte de testes cobrindo módulos críticos, CI verde, Biome sobre todo o repositório, secrets documentados e threat model P0/P1 resolvidos.
 - CHANGELOG em `CHANGELOG.md` no formato *Keep a Changelog*: `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`, com link para a tag.
 
 ### 4.3 Estratégia de branches e PR
@@ -103,7 +103,7 @@ Regras:
 - [ ] npm run check (Biome sobre src/** e demais arquivos)
 - [ ] npm test (vitest run)
 - [ ] npm run build
-- [ ] Paridade firebase/postgres verificada quando aplicável
+- [ ] Coerência contrato → rota `/api/v1` → adaptador Postgres verificada
 
 ## Riscos e rollout
 <riscos residuais, plano de reversão>

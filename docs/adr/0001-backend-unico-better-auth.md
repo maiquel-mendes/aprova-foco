@@ -22,9 +22,9 @@ O projeto está em MVP de custo zero e não há dados reais no Firestore. A manu
    - plugin `admin` para papéis `user`/`editor`/`admin`, substituindo o bootstrap por e-mail fixo.
 3. **Apple adiado.** O Apple Developer Program custa US$ 99 por ano de assinatura ao programa (fonte: página oficial de inscrição da Apple), o que é incompatível com o MVP de custo zero. Reavaliar se houver receita ou publicação de app nativo iOS (onde o Sign in with Apple pode ser exigido).
 4. **Verificação de e-mail desligada no MVP.** Não há provedor SMTP e `requireEmailVerification` exige `sendVerificationEmail`. Com a verificação desligada, não há e-mails de verificação; o link de **reset de senha** é logado no console em dev (callback `emailAndPassword.sendResetPassword`). Isto é dívida técnica explícita, não esquecimento: antes de qualquer release com usuários reais, adicionar provedor de e-mail ou reverter a decisão em novo ADR.
-5. **Corte limpo do Firestore.** Não existe dado real a migrar. Remover `firebase`, `firebase-admin`, `@firebase/eslint-plugin-security-rules`, `firebase-applet-config.json`, `firebase-blueprint.json`, `firestore.rules`, `src/lib/firebase.ts`, `src/lib/firebase-admin.ts`, `src/lib/firestoreDb.ts`, `src/repositories/firebase/**`, `FirebaseAuthAdapter` e o modo `firebase` de `src/repositories/index.ts` e `server/db/client.ts`.
+5. **Corte limpo do Firestore.** Não existe dado real a migrar. Remover `firebase`, `firebase-admin`, `@firebase/eslint-plugin-security-rules`, `firebase-applet-config.json`, `firebase-blueprint.json`, `firestore.rules`, `src/lib/firebase.ts`, `src/lib/firebase-admin.ts`, `src/lib/firestoreDb.ts`, `src/lib/workspace.ts`, `src/repositories/firebase/**`, `FirebaseAuthAdapter` e o modo `firebase` de `src/repositories/index.ts` e `src/server/db/client.ts`.
 6. **WebSocket sem token na query string:** validar a sessão no `upgrade` com `auth.api.getSession({ headers: fromNodeHeaders(req.headers) })` (fecha o achado S4).
-7. A feature "sincronização com Google Workspace" (`DashboardView.tsx:181`) depende do Firebase e será removida neste corte. Se voltar, será implementada via Google OAuth em ADR próprio.
+7. A feature "sincronização com Google Workspace" (botões de Calendar/Drive em `src/components/DashboardView.tsx`) depende do Firebase e será removida neste corte. O backup local em JSON permanece. Se a integração voltar, será implementada via Google OAuth em ADR próprio.
 
 ## Alternativas consideradas
 
@@ -58,3 +58,10 @@ O projeto está em MVP de custo zero e não há dados reais no Firestore. A manu
 2. Branch B: Better Auth convivendo com o auth atual, schema/migração, e-mail/senha + Google, testes de sessão/RBAC.
 3. Branch C: corte atômico do Firebase e do modo dual-driver.
 4. Apple e verificação de e-mail: ADRs futuros, quando houver custo justificável.
+
+## Estado de implementação (atualizado na Branch C)
+
+- **Concluído na Branch A:** Biome, `package-lock.json`, CI e primeira suíte Vitest (ADR-0002 e ADR-0003).
+- **Concluído na Branch C:** corte atômico do Firebase/Firestore e do dual-driver. Restam apenas Express + Drizzle + Postgres; `DATA_DRIVER`/`VITE_DATA_DRIVER`, `DataDriver`, `IAuthProvider.mode`, `signInWithGoogle`, `getWorkspaceAccessToken`, `supportsGoogleWorkspace` e a integração Google Calendar/Drive foram removidos. `requireRole` passa a valer em todas as rotas.
+- **Ainda pendente (Branch B):** itens 2 e 6 da Decisão — Better Auth com Google, sessões no Postgres e validação da sessão no upgrade WebSocket. Até lá, `localJwt.ts` e `LocalApiAuthAdapter` continuam como auth provisória. O fallback efêmero de `AUTH_SECRET` e o token na query string do WebSocket seguem como dívida registrada em `../agents/05-security.md`.
+- O plano original previa B antes de C; a execução real inverteu a ordem a pedido do operador. Nenhuma decisão arquitetural mudou: o corte preservou a auth local existente até a chegada do Better Auth.

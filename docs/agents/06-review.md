@@ -30,7 +30,7 @@ Após **qualquer** alteração de código ou config executável, incluindo:
 
 - Código de produção em `src/**` e `server.ts`.
 - Testes, fixtures e config de teste.
-- `firestore.rules`, `firebase-blueprint.json`, `schema.ts` e migrações.
+- `schema.ts`, migrações e contratos de rota.
 - Configs que afetam comportamento: `package.json`, `package-lock.json`, `biome.json`, `tsconfig.json`, `vite.config.ts`, `compose.yaml`, `Containerfile`, `.env.example`, CI, hooks.
 - Correções aplicadas após achados anteriores (nova rodada obrigatória).
 - Documentação executável ou contratos (revisão opinativa; código é obrigatório).
@@ -51,7 +51,7 @@ Quando o trabalho já está commitado em uma branch, o diff útil é `main..HEAD
 
 ### Passo 2 — Conferência do manifesto
 
-Para cada arquivo: `path`, `intencao`, `riscos`, `testes_relacionados`, `verificacoes_executadas`, `driver_afetado`, `agente` autor. Verifique:
+Para cada arquivo: `path`, `intencao`, `riscos`, `testes_relacionados`, `verificacoes_executadas`, `backend_afetado`, `agente` autor. Verifique:
 
 - O autor não é você (se for, recuse-se).
 - O autor não emitiu veredito sobre si mesmo.
@@ -66,9 +66,9 @@ Aplique as lentes abaixo a **cada** arquivo do inventário:
 |---|---|
 | Correção | A intenção foi atendida? Há regressão lógica? |
 | Contratos | Não há bypass de `contracts.ts`/`getRepositories()`/`apiFetch`? |
-| Paridade | Firebase e Postgres implementados de forma equivalente? Payloads cliente/servidor idênticos? |
-| Segurança | Autorização independente do driver; validação de entrada; nenhum segredo/token em storage/log; nenhum spoofing de identidade; scraper/redirect; PDF magic bytes; prompt injection |
-| Dados | Schema/regras/blueprint sincronizados; imutabilidade de registros terminais preservada |
+| Coerência | Contrato, rota `/api/v1/*` e adaptador Postgres alinhados? Payloads cliente/servidor idênticos? |
+| Segurança | `requireAuth` + `requireRole` em rotas sensíveis; validação de entrada; nenhum segredo/token em storage/log; nenhum spoofing de identidade; scraper/redirect; PDF magic bytes; prompt injection |
+| Dados | Schema e contratos de rota sincronizados; imutabilidade de registros terminais preservada |
 | Estilo | Imports (`.ts` no servidor, sem extensão no client), `React.FC<Props>`, pt-BR, dark mode, estados de UI |
 | Testes | Mudança coberta? Teste determinístico, sem rede e sem secrets? |
 | Config | `.env.example`, compose, Containerfile e docs coerentes? Lockfile vs gerenciador? |
@@ -86,8 +86,8 @@ Achados usam severidade:
 
 | Severidade | Significado | Exemplo |
 |---|---|---|
-| **P0** | Bloqueante de segurança ou correção | RBAC ausente no modo Firebase, SSRF, secret exposto |
-| **P1** | Defeito funcional relevante | Payload divergente entre drivers, estado de erro ausente |
+| **P0** | Bloqueante de segurança ou correção | Rota sensível sem `requireRole`, SSRF, secret exposto |
+| **P1** | Defeito funcional relevante | Payload divergente cliente/servidor, estado de erro ausente |
 | **P2** | Melhoria/hardening | Nome de variável, doc desatualizada, falta de ADR |
 
 Formato: `P1 — src/server/routes/v1.ts:142 — descrição do achado e correção sugerida.`
