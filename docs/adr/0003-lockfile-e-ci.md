@@ -22,7 +22,7 @@ Um CI que começa com `--legacy-peer-deps` não é gate confiável: a instalaç�
    - `ci/test`: `vitest run` (com testes reais desde o primeiro dia — nunca `--passWithNoTests`);
    - `ci/build`: `vite build`;
    - `ci/diff`: `git diff --check`.
-5. O gate de merge continua **duplo**: CI verde **e** parecer `APROVADO` do revisor cobrindo 100% do diff `main..HEAD`. Um não substitui o outro. Merge na `main` apenas com `--no-ff`, nunca commit direto.
+5. O gate de merge passa a ser **duplo**: CI verde **e** parecer `APROVADO` do revisor cobrindo 100% do diff `main..HEAD`. Um não substitui o outro. Merge na `main` apenas com `--no-ff`, nunca commit direto.
 6. A primeira suíte do `ci/test` será de `validateOfficialScrapeUrl` e do middleware de sessão do Better Auth (ADR-0001). Testes de `localJwt.ts` não serão escritos, pois o módulo será removido.
 
 ## Alternativas consideradas
@@ -39,7 +39,7 @@ Um CI que começa com `--legacy-peer-deps` não é gate confiável: a instalaç�
 - Um lockfile passa a ser a fonte de verdade da instalação; atualizações de dependência viram PRs explícitos e revisáveis.
 - `drizzle-kit` pode manter versão aninhada de `esbuild`; isso é aceitável desde que `npm ci` seja limpo.
 - O CI falha em qualquer gate, e o merge é bloqueado até correção em nova iteração da branch — sem exceções manuais.
-- Nenhum custo monetário: GitHub Actions free, Vitest local, sem cloud de teste.
+- Nenhum custo monetário: GitHub Actions no plano gratuito, Vitest local, sem cloud de teste.
 
 ## Verificação de aceite
 

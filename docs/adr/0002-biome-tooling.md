@@ -24,13 +24,13 @@ Ferramentas separadas de lint e formatação significam duas configurações, du
 | Alternativa | Por que não |
 |---|---|
 | ESLint + Prettier (status quo) | Duas ferramentas, duas configs; ESLint hoje não cobre `src/**`. |
-| Oxc (`oxlint` + `oxfmt`) | Mais rápido, porém separa configurações e hoje foca menos em formatos não-JS; Biome cobre JS/TS/CSS/JSON/Markdown/YAML em um único pacote. |
+| Oxc (`oxlint` + `oxfmt`) | Mais rápido, porém mantém lint e format em ferramentas/configurações separadas; Biome unifica lint, formatação e ações de assist em um único pacote e config. |
 | Nenhum formatter | Diffs de estilo manuais e revisão mais lenta. |
 
 ## Consequências
 
 - Redução de dependências e de configuração; lint passa a enxergar `src/**` e os arquivos de CI/docs.
-- Biome difere do Prettier em ~3% dos casos e usa tabs por padrão: esperar um diff grande e isolado na adoção.
+- A documentação do Biome indica que a formatação é compatível com o Prettier na maioria dos casos, mas com diferenças e tabs por padrão: esperar um diff grande e isolado na adoção.
 - Plugins ESLint em JavaScript não são executáveis; se uma regra específica faltar, escrever plugin GritQL ou manter regra no `tsc`.
 - Versionamento exato evita que uma atualização do Biome mude a formatação de arquivos intocados entre máquinas.
 

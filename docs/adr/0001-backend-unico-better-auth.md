@@ -14,15 +14,15 @@ O projeto está em MVP de custo zero e não há dados reais no Firestore. A manu
 
 ## Decisão
 
-1. **Um único backend:** Express + Drizzle + Postgres. `src/repositories/contracts.ts` permanece como fronteira tipada HTTP entre a UI e o servidor, deixa de ser contrato de dois drivers. Haverá apenas um adaptador de repositório (`ApiRepository`).
+1. **Um único backend:** Express + Drizzle + Postgres. `src/repositories/contracts.ts` permanece como fronteira tipada HTTP entre a UI e o servidor, deixa de ser contrato de dois drivers. Haverá apenas um adaptador sobre a API HTTP (nome-alvo `ApiRepository`; o equivalente hoje é `HttpApiRepositories`, em `src/repositories/api/`).
 2. **Autenticação própria com Better Auth**, usando o adaptador Drizzle (`provider: 'pg'`):
    - e-mail/senha com scrypt nativo do Node;
    - Google OAuth;
    - sessões no Postgres;
    - plugin `admin` para papéis `user`/`editor`/`admin`, substituindo o bootstrap por e-mail fixo.
-3. **Apple adiado.** O Apple Developer Program custa US$ 99 por membro/ano (fonte: página oficial de inscrição da Apple), o que é incompatível com o MVP de custo zero. Reavaliar se houver receita ou publicação de app nativo iOS (onde o Sign in with Apple pode ser exigido).
-4. **Verificação de e-mail desligada no MVP.** Não há provedor SMTP e `requireEmailVerification` exige `sendVerificationEmail`. Em dev, o link de verificação/reset é logado no console. Isto é dívida técnica explícita, não esquecimento: antes de qualquer release com usuários reais, adicionar provedor de e-mail ou reverter a decisão em novo ADR.
-5. **Corte limpo do Firestore.** Não existe dado real a migrar. Remover `firebase`, `firebase-admin`, `@firebase/eslint-plugin-security-rules`, `firebase-applet-config.json`, `firestore.rules`, `src/lib/firebase.ts`, `src/lib/firebase-admin.ts`, `src/lib/firestoreDb.ts`, `src/repositories/firebase/**`, `FirebaseAuthAdapter` e o modo `firebase` de `src/repositories/index.ts` e `server/db/client.ts`.
+3. **Apple adiado.** O Apple Developer Program custa US$ 99 por ano de assinatura ao programa (fonte: página oficial de inscrição da Apple), o que é incompatível com o MVP de custo zero. Reavaliar se houver receita ou publicação de app nativo iOS (onde o Sign in with Apple pode ser exigido).
+4. **Verificação de e-mail desligada no MVP.** Não há provedor SMTP e `requireEmailVerification` exige `sendVerificationEmail`. Com a verificação desligada, não há e-mails de verificação; o link de **reset de senha** é logado no console em dev (callback `emailAndPassword.sendResetPassword`). Isto é dívida técnica explícita, não esquecimento: antes de qualquer release com usuários reais, adicionar provedor de e-mail ou reverter a decisão em novo ADR.
+5. **Corte limpo do Firestore.** Não existe dado real a migrar. Remover `firebase`, `firebase-admin`, `@firebase/eslint-plugin-security-rules`, `firebase-applet-config.json`, `firebase-blueprint.json`, `firestore.rules`, `src/lib/firebase.ts`, `src/lib/firebase-admin.ts`, `src/lib/firestoreDb.ts`, `src/repositories/firebase/**`, `FirebaseAuthAdapter` e o modo `firebase` de `src/repositories/index.ts` e `server/db/client.ts`.
 6. **WebSocket sem token na query string:** validar a sessão no `upgrade` com `auth.api.getSession({ headers: fromNodeHeaders(req.headers) })` (fecha o achado S4).
 7. A feature "sincronização com Google Workspace" (`DashboardView.tsx:181`) depende do Firebase e será removida neste corte. Se voltar, será implementada via Google OAuth em ADR próprio.
 
@@ -41,7 +41,7 @@ O projeto está em MVP de custo zero e não há dados reais no Firestore. A manu
 **Positivas**
 
 - Fim das três divergências conhecidas e dos achados S1/S2 por construção.
-- Redução de ~3,3 mil linhas e de três dependências de runtime; uma única suíte de testes, sem paridade.firebase/postgres.
+- Redução de ~3,3 mil linhas, de duas dependências de runtime (`firebase`, `firebase-admin`) e de uma de desenvolvimento (`@firebase/eslint-plugin-security-rules`); uma única suíte de testes, sem paridade firebase/postgres.
 - Autorização passa a existir em um só lugar (middleware + sessão do Better Auth), auditável de ponta a ponta.
 - Estrutura de autenticação pedida (Google + Apple no futuro + e-mail/senha) fica pronta sem vendor lock-in.
 

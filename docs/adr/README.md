@@ -12,5 +12,5 @@ Decisões de arquitetura e infraestrutura. Cada ADR é curto, imutável após ac
 
 - Nome: `NNNN-slug.md`, em pt-BR.
 - Status: `Proposto` → `Aceito` → `Supersetado por NNNN` (nunca `Rejeitado` sem registrar o motivo).
-- Uma decisão por ADR. Detalhes de implementação ficam nas specs de agente (`../agents/`) e em PRs.
+- Uma decisão por ADR. As specs em `../agents/` descrevem o **estado atual** do repositório; os ADRs descrevem o **estado alvo**. Detalhes de implementação ficam nas specs e em PRs.
 - Todo ADR entra no mesmo PR do código que o implementa, ou em PR documental anterior a ele — nunca depois da implementação.
