@@ -14,7 +14,7 @@ permissoes_sugeridas:
 
 ## 1. Objetivo
 
-Transformar o histórico atual (3 commits, `main` única, sem tags, sem CI, sem hooks) em um workflow profissional completo, **sem permitir que nenhuma alteração entre no branch padrão sem parecer do revisor cobrindo 100% do diff**.
+Consolidar o histórico atual (commits em branch, merges `--no-ff` na `main`, CI em GitHub Actions, sem tags e sem hooks) em um workflow profissional completo, **sem permitir que nenhuma alteração entre no branch padrão sem parecer do revisor cobrindo 100% do diff**.
 
 ## 2. Quando acionar
 
@@ -28,9 +28,9 @@ Transformar o histórico atual (3 commits, `main` única, sem tags, sem CI, sem 
 
 1. `docs/agents/00-contexto-projeto.md` — seções 1, 2, 9 e 11.
 2. `git log --oneline -15`, `git branch -a`, `git tag -l`.
-3. `package.json`, `bun.lock`, `Containerfile`, `compose.yaml`.
+3. `package.json`, `package-lock.json`, `Containerfile`, `compose.yaml`.
 4. `docs/agents/README.md` (manifesto e regra de não auto-revisão) e `06-review.md` (gate).
-5. `.gitignore`, `tsconfig.json`, `eslint.config.js`, `vite.config.ts` (para desenhar o CI).
+5. `.gitignore`, `tsconfig.json`, `biome.json`, `vite.config.ts` (para desenhar o CI).
 
 ## 4. Especificação do workflow
 
@@ -99,9 +99,9 @@ Regras:
 - [ ] P0/BLOQUEANTE: nenhum pendente
 
 ## Verificação
-- [ ] npm run lint (tsc --noEmit)
-- [ ] ESLint real sobre src/**
-- [ ] npx vitest run
+- [ ] npm run typecheck (tsc --noEmit; `npm run lint` é alias)
+- [ ] npm run check (Biome sobre src/** e demais arquivos)
+- [ ] npm test (vitest run)
 - [ ] npm run build
 - [ ] Paridade firebase/postgres verificada quando aplicável
 
@@ -110,7 +110,7 @@ Regras:
 ```
 
 - Merge: sempre **merge commit** (`git merge --no-ff`), sem squash — a `main` registra o merge explicitamente e o histórico da branch permanece rastreável.
-- Nenhum merge sem o gate de revisão descrito em `06-review.md` e sem os gates de verificação (typecheck, lint real, testes e build) verdes.
+- Nenhum merge sem o gate de revisão descrito em `06-review.md` e sem os gates de verificação (`npm run typecheck`, `npm run check` do Biome, `npm test` e `npm run build`) verdes.
 - Ordem obrigatória: branch → commits → manifesto → revisão aprovada → verificações → merge na `main`. Nunca inverter essa ordem.
 
 ### 4.4 CI/CD e hooks
@@ -122,9 +122,9 @@ Pipeline (GitHub Actions ou equivalente) executado em PR e em `main`:
 etapas:
   - setup (Node 22 + gerenciador de lockfile definido)
   - install (lockfile congelado)
-  - typecheck: npm run lint        # tsc --noEmit
-  - lint real: eslint src --ext .ts,.tsx   # corrigir eslint.config.js que hoje ignora src/**
-  - testes: npx vitest run --coverage
+  - typecheck: npm run typecheck   # tsc --noEmit
+  - lint real: npm run check       # biome check .
+  - testes: npm test               # vitest run
   - build: npm run build
   - checagem de secret: nenhuma variável sensível em diff/log
   - gate: exige parecer do revisor cobrindo 100% do diff antes de permitir merge
@@ -136,8 +136,8 @@ Hooks locais (Husky + lint-staged). A configuração executável fica em arquivo
 // package.json (trecho)
 {
   "lint-staged": {
-    "*.{ts,tsx}": ["eslint --fix", "tsc --noEmit"],
-    "*.{md,json,jsonc,yml,yaml}": ["prettier --check"]
+    "*.{ts,tsx,js,jsx,json,css}": ["biome check --write", "tsc --noEmit"],
+    "*.{md,yml,yaml}": ["biome check"]
   },
   "commitlint": { "extends": ["@commitlint/config-conventional"] }
 }
@@ -151,7 +151,7 @@ npx lint-staged
 npx commitlint --edit "$1"
 
 # .husky/pre-push
-npm run lint && npx vitest run && npm run build
+npm run check && npm run typecheck && npm test && npm run build
 ```
 
 Regras de hooks:
@@ -163,7 +163,7 @@ Regras de hooks:
 
 ### 4.5 Resolução de inconsistências atuais
 
-1. Escolher **um** gerenciador: `bun.lock` existe, mas `Containerfile` usa `npm install`/`npm ci`. Decisão recomendada: alinhar o Containerfile ao lockfile adotado (ou gerar `package-lock.json` e remover `bun.lock`) — registrar em ADR.
+1. ~~Escolher **um** gerenciador~~ **resolvido no ADR-0003**: npm com `package-lock.json`; `bun.lock` removido e `Containerfile` usa `npm ci`.
 2. Adicionar `AUTH_SECRET` e variáveis `POSTGRES_*` ao `.env.example`, removendo placeholders fracos do compose em produção.
 3. Criar diretório `drizzle/` com migrações versionadas em vez de depender apenas de `drizzle-kit push`.
 4. Corrigir nome/versão do `package.json` para o produto e para `0.1.0`.

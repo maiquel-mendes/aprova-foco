@@ -6,7 +6,7 @@
 
 ## Contexto
 
-O repositório tem `bun.lock`, mas o `Containerfile` instala com npm. Na máquina de desenvolvimento, `npm install` falha com `ERESOLVE`: a dependência raiz `esbuild@^0.25` conflita com o peer do Vite 8 (`^0.27 || ^0.28`). O install só concluiu com `--legacy-peer-deps`, que esconde o conflito em vez de resolvê-lo.
+Na época desta decisão, o repositório tinha `bun.lock`, mas o `Containerfile` instalava com npm. Na máquina de desenvolvimento, `npm install` falhava com `ERESOLVE`: a dependência raiz `esbuild@^0.25` conflitava com o peer do Vite 8 (`^0.27 || ^0.28`). O install só concluía com `--legacy-peer-deps`, que esconde o conflito em vez de resolvê-lo. A decisão foi implementada na Branch A: `bun.lock` removido, `package-lock.json` gerado e `esbuild` fixado em `^0.28`.
 
 Um CI que começa com `--legacy-peer-deps` não é gate confiável: a instalação não é determinística e pode divergir entre local, CI e container.
 

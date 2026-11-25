@@ -2,7 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
-import React, { useCallback, useEffect, useState } from 'react';
+
 import {
   BookOpen,
   FileText,
@@ -11,6 +11,7 @@ import {
   Timer,
   UserCircle2,
 } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AccountModal } from './components/AccountModal';
 import { CommunityView } from './components/CommunityView';
 import { DashboardView } from './components/DashboardView';
@@ -21,16 +22,8 @@ import { PdfAndScraperView } from './components/PdfAndScraperView';
 import { QuestionBankView } from './components/QuestionBankView';
 import { SignInScreen } from './components/SignInScreen';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
-import {
-  clearPendingAttempts,
-  getPendingAttempts,
-  loadOfflineQuestions,
-} from './lib/offlineDb';
-import {
-  type AuthSessionUser,
-  getAuthProvider,
-  getRepositories,
-} from './repositories';
+import { clearPendingAttempts, getPendingAttempts, loadOfflineQuestions } from './lib/offlineDb';
+import { type AuthSessionUser, getAuthProvider, getRepositories } from './repositories';
 import type {
   AchievementBadge,
   QuestionItem,
@@ -60,8 +53,7 @@ function AppShell() {
   });
 
   const [accountOpen, setAccountOpen] = useState(false);
-  const [linkedForumQuestion, setLinkedForumQuestion] =
-    useState<QuestionItem | null>(null);
+  const [linkedForumQuestion, setLinkedForumQuestion] = useState<QuestionItem | null>(null);
   const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
   const [isSyncingOffline, setIsSyncingOffline] = useState(false);
   const [rankingRefreshSignal, setRankingRefreshSignal] = useState(0);
@@ -80,7 +72,7 @@ function AppShell() {
         setSessionUser(null);
         setUserProfile(null);
         setAuthChecked(true);
-      }
+      },
     );
     return () => unsub();
   }, [authProvider]);
@@ -93,10 +85,7 @@ function AppShell() {
       setProfiles(data.profiles);
       setAchievements(data.achievements);
       setSummary(data.summary);
-      if (
-        data.user.preferredTheme === 'dark' ||
-        data.user.preferredTheme === 'light'
-      ) {
+      if (data.user.preferredTheme === 'dark' || data.user.preferredTheme === 'light') {
         setTheme(data.user.preferredTheme);
       }
     } catch (err) {
@@ -126,9 +115,7 @@ function AppShell() {
     try {
       const cached = await loadOfflineQuestions().catch(() => []);
       const cloudPack =
-        cached.length > 0
-          ? cached
-          : await repos.questions.fetchOfflinePack().catch(() => []);
+        cached.length > 0 ? cached : await repos.questions.fetchOfflinePack().catch(() => []);
       const qMap = new Map(cloudPack.map((q) => [q.id, q]));
 
       for (const att of pending) {
@@ -159,9 +146,7 @@ function AppShell() {
     const nextTheme = theme === 'light' ? 'dark' : 'light';
     setTheme(nextTheme);
     if (sessionUser) {
-      repos.users
-        .updatePreferences(sessionUser.uid, { preferredTheme: nextTheme })
-        .catch(() => {});
+      repos.users.updatePreferences(sessionUser.uid, { preferredTheme: nextTheme }).catch(() => {});
     }
   };
 
@@ -184,11 +169,7 @@ function AppShell() {
 
   if (!sessionUser) {
     return (
-      <SignInScreen
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-        onSuccess={loadAccountState}
-      />
+      <SignInScreen theme={theme} onToggleTheme={handleToggleTheme} onSuccess={loadAccountState} />
     );
   }
 
@@ -200,8 +181,7 @@ function AppShell() {
     );
   }
 
-  const activeProfile =
-    profiles.find((p) => p.isActive) || profiles[0] || null;
+  const activeProfile = profiles.find((p) => p.isActive) || profiles[0] || null;
 
   const navItems: {
     id: ActiveSection;

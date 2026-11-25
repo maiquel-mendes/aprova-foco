@@ -46,7 +46,7 @@ export async function extractQuestionsFromPdf(
     board: string;
     career: string;
     year: number;
-  }
+  },
 ): Promise<ExtractedQuestionItem[]> {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error('Chave de IA não configurada no servidor.');
@@ -129,11 +129,8 @@ Para cada questão, forneça:
   return parsed.map((item) => ({
     ...item,
     difficulty:
-      item.difficulty === 'Fácil' || item.difficulty === 'Difícil'
-        ? item.difficulty
-        : 'Média',
-    questionType:
-      item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+      item.difficulty === 'Fácil' || item.difficulty === 'Difícil' ? item.difficulty : 'Média',
+    questionType: item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
   }));
 }
 
@@ -192,13 +189,7 @@ Retorne um JSON estruturado em português contendo:
                 priority: { type: Type.STRING },
                 recommendation: { type: Type.STRING },
               },
-              required: [
-                'subject',
-                'topic',
-                'accuracy',
-                'priority',
-                'recommendation',
-              ],
+              required: ['subject', 'topic', 'accuracy', 'priority', 'recommendation'],
             },
           },
           recommendedBlocks: {
@@ -215,12 +206,7 @@ Retorne um JSON estruturado em português contendo:
             },
           },
         },
-        required: [
-          'summary',
-          'readinessScore',
-          'weakTopics',
-          'recommendedBlocks',
-        ],
+        required: ['summary', 'readinessScore', 'weakTopics', 'recommendedBlocks'],
       },
     },
   });
@@ -253,8 +239,5 @@ Dúvida do estudante: ${payload.userQuestion}
 Responda de forma clara, didática e direta em português (máximo 180 palavras), citando o fundamento legal, doutrinário ou gramatical aplicável.`,
   });
 
-  return (
-    response.text?.trim() ||
-    'Não foi possível gerar a explicação complementar neste momento.'
-  );
+  return response.text?.trim() || 'Não foi possível gerar a explicação complementar neste momento.';
 }

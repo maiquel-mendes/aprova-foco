@@ -1,4 +1,3 @@
-import React, { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   FileUp,
@@ -9,6 +8,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../lib/api';
 import { getRepositories } from '../repositories';
 import type {
@@ -67,9 +67,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   const [sources, setSources] = useState<ScrapeSourcePreset[]>([]);
   const [scrapeHistory, setScrapeHistory] = useState<ScrapeJobHistory[]>([]);
   const [customSourceName, setCustomSourceName] = useState('Portal Cebraspe Oficial');
-  const [customSourceUrl, setCustomSourceUrl] = useState(
-    'https://www.cebraspe.org.br/concursos'
-  );
+  const [customSourceUrl, setCustomSourceUrl] = useState('https://www.cebraspe.org.br/concursos');
   const [customBoard, setCustomBoard] = useState('Cebraspe');
   const [customCareer, setCustomCareer] = useState('Tribunais');
   const [runningScrapeId, setRunningScrapeId] = useState<string | null>(null);
@@ -79,8 +77,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // PDF deletion + Manual Question modal
-  const [pdfDeleteTarget, setPdfDeleteTarget] =
-    useState<PdfImportHistory | null>(null);
+  const [pdfDeleteTarget, setPdfDeleteTarget] = useState<PdfImportHistory | null>(null);
   const [deletingPdf, setDeletingPdf] = useState(false);
   const [manualModalOpen, setManualModalOpen] = useState(false);
 
@@ -131,10 +128,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     try {
       const formData = new FormData();
       formData.append('file', selectedFile);
-      formData.append(
-        'title',
-        title.trim() || selectedFile.name.replace(/\.pdf$/i, '')
-      );
+      formData.append('title', title.trim() || selectedFile.name.replace(/\.pdf$/i, ''));
       formData.append('board', board);
       formData.append('career', career);
       formData.append('year', String(year));
@@ -149,7 +143,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
       setDrafts(data.extracted);
       setStatusMsg(
-        `${data.extracted.length} questões extraídas e comentadas pela IA. Revise abaixo antes de gravar no banco de questões.`
+        `${data.extracted.length} questões extraídas e comentadas pela IA. Revise abaixo antes de gravar no banco de questões.`,
       );
     } catch (err: any) {
       setErrorMsg(err?.message || 'Erro ao analisar PDF.');
@@ -164,10 +158,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     setErrorMsg(null);
     try {
       const res = await repos.pdfImports.commitExtracted(user.uid, {
-        title:
-          title.trim() ||
-          selectedFile?.name.replace(/\.pdf$/i, '') ||
-          'Prova Importada',
+        title: title.trim() || selectedFile?.name.replace(/\.pdf$/i, '') || 'Prova Importada',
         fileName: selectedFile?.name || 'prova.pdf',
         board,
         career,
@@ -175,9 +166,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         items: drafts,
       });
       if (res.user) onUserUpdated(res.user);
-      setStatusMsg(
-        `${res.insertedCount} questões salvas no banco (+60 XP conquistados).`
-      );
+      setStatusMsg(`${res.insertedCount} questões salvas no banco (+60 XP conquistados).`);
       setDrafts([]);
       setSelectedFile(null);
       setTitle('');
@@ -234,7 +223,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
       setScrapedPreview(saved.questions);
       setStatusMsg(
-        `Coleta finalizada: ${saved.insertedCount} questões incorporadas ao banco a partir de ${payload.sourceName}.`
+        `Coleta finalizada: ${saved.insertedCount} questões incorporadas ao banco a partir de ${payload.sourceName}.`,
       );
       onQuestionsAdded();
       await loadMetadata();
@@ -251,11 +240,9 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     setErrorMsg(null);
     try {
       await repos.pdfImports.deleteImport(pdfDeleteTarget.id);
-      setPdfHistory((prev) =>
-        prev.filter((item) => item.id !== pdfDeleteTarget.id)
-      );
+      setPdfHistory((prev) => prev.filter((item) => item.id !== pdfDeleteTarget.id));
       setStatusMsg(
-        `Caderno "${pdfDeleteTarget.title}" e suas questões vinculadas foram removidos.`
+        `Caderno "${pdfDeleteTarget.title}" e suas questões vinculadas foram removidos.`,
       );
       setPdfDeleteTarget(null);
       onQuestionsAdded();
@@ -271,22 +258,12 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const updated = await repos.users.updateUserRole(
-        userId,
-        nextRole,
-        adminUsers
-      );
-      setAdminUsers((prev) =>
-        prev.map((u) => (u.id === userId ? updated : u))
-      );
+      const updated = await repos.users.updateUserRole(userId, nextRole, adminUsers);
+      setAdminUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
       setStatusMsg(
         `Permissão de ${updated.displayName || updated.email} atualizada para ${
-          nextRole === 'admin'
-            ? 'Administrador'
-            : nextRole === 'editor'
-            ? 'Editor'
-            : 'Estudante'
-        }.`
+          nextRole === 'admin' ? 'Administrador' : nextRole === 'editor' ? 'Editor' : 'Estudante'
+        }.`,
       );
       if (userId === currentUserId) {
         onUserUpdated({ ...user, role: updated.role });
@@ -448,9 +425,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
               <FileUp className="w-8 h-8 text-blue-600 dark:text-blue-400" />
               <span className="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {selectedFile
-                  ? `${selectedFile.name} (${Math.round(
-                      selectedFile.size / 1024
-                    )} KB)`
+                  ? `${selectedFile.name} (${Math.round(selectedFile.size / 1024)} KB)`
                   : 'Clique para selecionar um arquivo PDF (até 15 MB)'}
               </span>
               <span className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -471,9 +446,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors cursor-pointer"
               >
                 {extracting && <Loader2 className="w-4 h-4 animate-spin" />}
-                {extracting
-                  ? 'Extraindo e comentando com IA...'
-                  : 'Extrair Questões do PDF'}
+                {extracting ? 'Extraindo e comentando com IA...' : 'Extrair Questões do PDF'}
               </button>
             </div>
           </form>
@@ -515,9 +488,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() =>
-                          setDrafts((prev) => prev.filter((_, i) => i !== idx))
-                        }
+                        onClick={() => setDrafts((prev) => prev.filter((_, i) => i !== idx))}
                         className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
                         aria-label="Remover questão extraída"
                       >
@@ -529,9 +500,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                       value={item.statement}
                       onChange={(e) =>
                         setDrafts((prev) =>
-                          prev.map((d, i) =>
-                            i === idx ? { ...d, statement: e.target.value } : d
-                          )
+                          prev.map((d, i) => (i === idx ? { ...d, statement: e.target.value } : d)),
                         )
                       }
                       rows={3}
@@ -548,18 +517,14 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                               : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
                           }`}
                         >
-                          <span className="font-mono-num font-bold mr-1.5">
-                            {o.key})
-                          </span>
+                          <span className="font-mono-num font-bold mr-1.5">{o.key})</span>
                           {o.text}
                         </div>
                       ))}
                     </div>
 
                     <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                      <strong className="text-slate-800 dark:text-slate-200">
-                        Comentário:
-                      </strong>{' '}
+                      <strong className="text-slate-800 dark:text-slate-200">Comentário:</strong>{' '}
                       {item.commentary}
                     </p>
                   </div>
@@ -574,7 +539,8 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
             </h2>
             {pdfHistory.length === 0 ? (
               <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
-                Nenhum PDF importado ainda. Envie sua primeira prova acima para alimentar seu banco pessoal.
+                Nenhum PDF importado ainda. Envie sua primeira prova acima para alimentar seu banco
+                pessoal.
               </p>
             ) : (
               <div className="mt-4 overflow-x-auto">
@@ -595,15 +561,9 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                         <td className="py-3 pr-4 font-medium text-slate-900 dark:text-slate-100">
                           {h.title}
                         </td>
-                        <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">
-                          {h.board}
-                        </td>
-                        <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">
-                          {h.career}
-                        </td>
-                        <td className="py-3 pr-4 text-right font-mono-num">
-                          {h.extractedCount}
-                        </td>
+                        <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">{h.board}</td>
+                        <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">{h.career}</td>
+                        <td className="py-3 pr-4 text-right font-mono-num">{h.extractedCount}</td>
                         <td className="py-3 pr-4 text-right font-mono-num text-slate-500 dark:text-slate-400">
                           {new Date(h.createdAt).toLocaleDateString('pt-BR')}
                         </td>
@@ -667,9 +627,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                   ) : (
                     <Globe className="w-3.5 h-3.5" />
                   )}
-                  {runningScrapeId === src.id
-                    ? 'Coletando...'
-                    : 'Executar Coleta Agora'}
+                  {runningScrapeId === src.id ? 'Coletando...' : 'Executar Coleta Agora'}
                 </button>
               </div>
             ))}
@@ -752,9 +710,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {q.code} · {q.board} · {q.subject} · Gabarito {q.correctOption}
                   </p>
-                  <p className="mt-1.5 text-slate-900 dark:text-slate-100">
-                    {q.statement}
-                  </p>
+                  <p className="mt-1.5 text-slate-900 dark:text-slate-100">{q.statement}</p>
                 </div>
               ))}
             </section>
@@ -805,15 +761,15 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                 Administrador
               </p>
               <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                Acesso integral ao sistema: coletas em portais oficiais, envio/exclusão de PDFs, CRUD de questões e controle de permissões.
+                Acesso integral ao sistema: coletas em portais oficiais, envio/exclusão de PDFs,
+                CRUD de questões e controle de permissões.
               </p>
             </div>
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-1">
-              <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                Editor
-              </p>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">Editor</p>
               <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                Pode cadastrar, editar e excluir questões do banco e enviar/gerenciar cadernos em PDF, sem acesso a coletas oficiais ou gestão de contas.
+                Pode cadastrar, editar e excluir questões do banco e enviar/gerenciar cadernos em
+                PDF, sem acesso a coletas oficiais ou gestão de contas.
               </p>
             </div>
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-1">
@@ -821,7 +777,8 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                 Estudante (Usuário)
               </p>
               <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                Acesso exclusivamente à aplicação de estudo (questões, simulados, painel IA e comunidade) e edição do próprio perfil.
+                Acesso exclusivamente à aplicação de estudo (questões, simulados, painel IA e
+                comunidade) e edição do próprio perfil.
               </p>
             </div>
           </div>
@@ -847,9 +804,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                         {u.displayName || u.email.split('@')[0]}
                         {u.id === currentUserId ? ' (Você)' : ''}
                       </td>
-                      <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">
-                        {u.email}
-                      </td>
+                      <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">{u.email}</td>
                       <td className="py-3 pr-4 font-mono-num text-xs text-slate-500 dark:text-slate-400">
                         Nível {u.level} · {u.xp} XP
                       </td>
@@ -857,12 +812,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                         <select
                           value={u.role}
                           disabled={updatingRoleId === u.id}
-                          onChange={(e) =>
-                            handleChangeUserRole(
-                              u.id,
-                              e.target.value as UserRole
-                            )
-                          }
+                          onChange={(e) => handleChangeUserRole(u.id, e.target.value as UserRole)}
                           aria-label={`Alterar permissão de ${u.email}`}
                           className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100"
                         >

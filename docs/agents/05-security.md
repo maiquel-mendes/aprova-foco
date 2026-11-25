@@ -30,7 +30,7 @@ Mapear ameaças concretas do AprovaFoco e produzir um **plano de remediação pr
 2. `firestore.rules` (631 linhas) e `firebase-blueprint.json`.
 3. `src/server/auth/localJwt.ts`, `src/middleware/auth.ts`, `src/repositories/api/LocalApiAuthAdapter.ts`, `src/lib/firebase.ts`.
 4. `server.ts` (upload, IA, CORS, WebSocket), `src/server/routes/v1.ts`, `src/server/scraper.ts`, `src/server/gemini.ts`.
-5. `.env.example`, `compose.yaml`, `Containerfile`, `eslint.config.js`, `tsconfig.json`.
+5. `.env.example`, `compose.yaml`, `Containerfile`, `biome.json`, `tsconfig.json`.
 
 ## 4. Responsabilidades
 
@@ -45,7 +45,7 @@ Mapear ameaças concretas do AprovaFoco e produzir um **plano de remediação pr
 | S5 | PDF: filtro por MIME/extensão sem magic bytes; 15 MB em memória por upload | `server.ts:48-61` | P1 |
 | S6 | Scraper: `fetch` segue redirects e allowlist valida só a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection); resposta `JSON.parse` sem limites | `src/server/scraper.ts:66-149`, `gemini.ts` | P0 |
 | S7 | `correctOption`/`commentary` enviados ao cliente em `GET /api/v1/questions` — decisão de produto a registrar, não necessariamente defeito | `src/server/repositories/postgres.ts:65-93` | P2 |
-| S8 | `strict` desligado e ESLint ignorando `src/**` — pouca garantia estática | `tsconfig.json`, `eslint.config.js` | P1 |
+| S8 | `strict` desligado e regras do Biome temporariamente desligadas (`noExplicitAny`, `noNonNullAssertion` etc.) — garantia estática parcial | `tsconfig.json`, `biome.json` | P1 |
 
 ### 4.2 Metodologia
 

@@ -12,7 +12,7 @@ function nextDateForDayOfWeek(dayOfWeek: number, timeStr: string): Date {
 
 export async function syncScheduleToGoogleCalendar(
   accessToken: string,
-  item: StudyScheduleItem
+  item: StudyScheduleItem,
 ): Promise<{ eventId: string; htmlLink?: string }> {
   const start = nextDateForDayOfWeek(item.dayOfWeek, item.startTime);
   const end = new Date(start.getTime() + item.durationMinutes * 60 * 1000);
@@ -32,23 +32,20 @@ export async function syncScheduleToGoogleCalendar(
     },
   };
 
-  const res = await fetch(
-    'https://www.googleapis.com/calendar/v3/calendars/primary/events',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(eventBody),
-    }
-  );
+  const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(eventBody),
+  });
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(
       err?.error?.message ||
-        'Não foi possível criar evento no Google Calendar. Faça login novamente para renovar a permissão.'
+        'Não foi possível criar evento no Google Calendar. Faça login novamente para renovar a permissão.',
     );
   }
 
@@ -58,7 +55,7 @@ export async function syncScheduleToGoogleCalendar(
 
 export async function uploadBackupToGoogleDrive(
   accessToken: string,
-  backupJson: unknown
+  backupJson: unknown,
 ): Promise<{ fileId: string; name: string }> {
   const fileName = `aprovafoco-backup-${new Date().toISOString().slice(0, 10)}.json`;
   const metadata = {
@@ -79,23 +76,20 @@ export async function uploadBackupToGoogleDrive(
     `--${boundary}--`,
   ].join('\r\n');
 
-  const res = await fetch(
-    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': `multipart/related; boundary=${boundary}`,
-      },
-      body,
-    }
-  );
+  const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body,
+  });
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(
       err?.error?.message ||
-        'Não foi possível salvar backup no Google Drive. Renove o login com o Google.'
+        'Não foi possível salvar backup no Google Drive. Renove o login com o Google.',
     );
   }
 

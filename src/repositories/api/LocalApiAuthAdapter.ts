@@ -29,7 +29,7 @@ export class LocalApiAuthAdapter implements IAuthProvider {
 
   initAuthListener(
     onAuthenticated: (user: AuthSessionUser) => void,
-    onUnauthenticated: () => void
+    onUnauthenticated: () => void,
   ): () => void {
     const entry = { onAuthenticated, onUnauthenticated };
     this.listeners.add(entry);
@@ -48,14 +48,11 @@ export class LocalApiAuthAdapter implements IAuthProvider {
     workspaceToken: string | null;
   }> {
     throw new Error(
-      'Login Google não está ativo no modo local PostgreSQL. Utilize e-mail e senha.'
+      'Login Google não está ativo no modo local PostgreSQL. Utilize e-mail e senha.',
     );
   }
 
-  async signInWithPassword(
-    email: string,
-    password: string
-  ): Promise<AuthSessionUser> {
+  async signInWithPassword(email: string, password: string): Promise<AuthSessionUser> {
     const res = await fetch(`${getApiBaseUrl()}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -74,7 +71,7 @@ export class LocalApiAuthAdapter implements IAuthProvider {
   async registerWithPassword(
     email: string,
     password: string,
-    displayName: string
+    displayName: string,
   ): Promise<AuthSessionUser> {
     const res = await fetch(`${getApiBaseUrl()}/api/v1/auth/register`, {
       method: 'POST',

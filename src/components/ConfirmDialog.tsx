@@ -1,5 +1,5 @@
-import React from 'react';
 import { AlertTriangle, X } from 'lucide-react';
+import React from 'react';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -36,9 +36,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
               <AlertTriangle className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              {title}
-            </h3>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
           </div>
           <button
             type="button"

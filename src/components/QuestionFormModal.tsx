@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
 import { Loader2, Plus, Trash2, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
 import { getRepositories } from '../repositories';
 import type { QuestionItem, QuestionOption } from '../types';
 
@@ -12,14 +12,7 @@ interface QuestionFormModalProps {
 }
 
 const BOARDS = ['FGV', 'Cebraspe', 'FCC', 'Vunesp', 'Cesgranrio'];
-const CAREERS = [
-  'Tribunais',
-  'Fiscal',
-  'Administrativo',
-  'Policial',
-  'Bancos',
-  'TI',
-];
+const CAREERS = ['Tribunais', 'Fiscal', 'Administrativo', 'Policial', 'Bancos', 'TI'];
 const SUBJECTS = [
   'Direito Constitucional',
   'Direito Administrativo',
@@ -63,7 +56,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
   const [year, setYear] = useState(2025);
   const [difficulty, setDifficulty] = useState('Média');
   const [questionType, setQuestionType] = useState<'multiple_choice' | 'true_false'>(
-    'multiple_choice'
+    'multiple_choice',
   );
   const [statement, setStatement] = useState('');
   const [options, setOptions] = useState<QuestionOption[]>(DEFAULT_MC_OPTIONS);
@@ -84,17 +77,15 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
       setYear(initialQuestion.year);
       setDifficulty(initialQuestion.difficulty);
       const qType =
-        initialQuestion.questionType === 'true_false'
-          ? 'true_false'
-          : 'multiple_choice';
+        initialQuestion.questionType === 'true_false' ? 'true_false' : 'multiple_choice';
       setQuestionType(qType);
       setStatement(initialQuestion.statement);
       setOptions(
         initialQuestion.optionsJson.length > 0
           ? initialQuestion.optionsJson.map((o) => ({ ...o }))
           : qType === 'true_false'
-          ? DEFAULT_TF_OPTIONS
-          : DEFAULT_MC_OPTIONS
+            ? DEFAULT_TF_OPTIONS
+            : DEFAULT_MC_OPTIONS,
       );
       setCorrectOption(initialQuestion.correctOption);
       setCommentary(initialQuestion.commentary);
@@ -180,8 +171,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
         statement: statement.trim(),
         optionsJson: cleanedOptions,
         correctOption: correctOption.trim().toUpperCase(),
-        commentary:
-          commentary.trim() || 'Comentário cadastrado pela equipe editorial.',
+        commentary: commentary.trim() || 'Comentário cadastrado pela equipe editorial.',
       };
 
       const repos = getRepositories();
@@ -209,9 +199,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
         <div className="flex items-center justify-between gap-4 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              {isEdit
-                ? `Editar Questão ${initialQuestion?.code}`
-                : 'Nova Questão no Banco'}
+              {isEdit ? `Editar Questão ${initialQuestion?.code}` : 'Nova Questão no Banco'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Preencha os metadados da banca, enunciado, alternativas e comentário oficial.
@@ -340,9 +328,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
               <select
                 value={questionType}
                 onChange={(e) =>
-                  handleTypeChange(
-                    e.target.value as 'multiple_choice' | 'true_false'
-                  )
+                  handleTypeChange(e.target.value as 'multiple_choice' | 'true_false')
                 }
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
               >
@@ -417,9 +403,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
                     value={opt.text}
                     onChange={(e) =>
                       setOptions((prev) =>
-                        prev.map((o, i) =>
-                          i === idx ? { ...o, text: e.target.value } : o
-                        )
+                        prev.map((o, i) => (i === idx ? { ...o, text: e.target.value } : o)),
                       )
                     }
                     placeholder={`Texto da alternativa ${opt.key}`}
@@ -440,9 +424,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Clique na letra à esquerda para definir o gabarito oficial (atual:{' '}
-              <strong className="text-emerald-600 dark:text-emerald-400">
-                {correctOption}
-              </strong>
+              <strong className="text-emerald-600 dark:text-emerald-400">{correctOption}</strong>
               ).
             </p>
           </div>
@@ -476,11 +458,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
               className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {saving
-                ? 'Salvando...'
-                : isEdit
-                ? 'Salvar Alterações'
-                : 'Cadastrar Questão'}
+              {saving ? 'Salvando...' : isEdit ? 'Salvar Alterações' : 'Cadastrar Questão'}
             </button>
           </div>
         </form>

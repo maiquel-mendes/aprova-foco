@@ -41,8 +41,7 @@ export abstract class PostgresRepository<
   TUpdateInput = Partial<TEntity>,
   TFilter = Record<string, unknown>,
   TListResult = TEntity[],
-> implements
-    BaseRepository<TEntity, TCreateInput, TUpdateInput, TFilter, TListResult>
+> implements BaseRepository<TEntity, TCreateInput, TUpdateInput, TFilter, TListResult>
 {
   abstract readonly entityName: string;
 
@@ -50,23 +49,10 @@ export abstract class PostgresRepository<
     return apiFetch<T>(path, options);
   }
 
-  abstract findById(
-    id: string,
-    context?: RepositoryContext
-  ): Promise<TEntity | null>;
-  abstract findAll(
-    filters?: TFilter,
-    context?: RepositoryContext
-  ): Promise<TListResult>;
-  abstract create(
-    data: TCreateInput,
-    context?: RepositoryContext
-  ): Promise<TEntity>;
-  abstract update(
-    id: string,
-    data: TUpdateInput,
-    context?: RepositoryContext
-  ): Promise<TEntity>;
+  abstract findById(id: string, context?: RepositoryContext): Promise<TEntity | null>;
+  abstract findAll(filters?: TFilter, context?: RepositoryContext): Promise<TListResult>;
+  abstract create(data: TCreateInput, context?: RepositoryContext): Promise<TEntity>;
+  abstract update(id: string, data: TUpdateInput, context?: RepositoryContext): Promise<TEntity>;
   abstract delete(id: string, context?: RepositoryContext): Promise<void>;
 }
 
@@ -84,7 +70,7 @@ export class PostgresUserRepository
 
   async findById(id: string): Promise<UserProfile | null> {
     const res = await this.request<{ user: UserProfile | null }>(
-      `/api/v1/me?uid=${encodeURIComponent(id)}`
+      `/api/v1/me?uid=${encodeURIComponent(id)}`,
     );
     return res.user;
   }
@@ -112,17 +98,11 @@ export class PostgresUserRepository
     });
   }
 
-  async updatePreferences(
-    _uid: string,
-    updates: UserPreferencesUpdate
-  ): Promise<UserProfile> {
-    const res = await this.request<{ user: UserProfile }>(
-      '/api/v1/me/preferences',
-      {
-        method: 'PATCH',
-        body: JSON.stringify(updates),
-      }
-    );
+  async updatePreferences(_uid: string, updates: UserPreferencesUpdate): Promise<UserProfile> {
+    const res = await this.request<{ user: UserProfile }>('/api/v1/me/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
     return res.user;
   }
 
@@ -134,42 +114,33 @@ export class PostgresUserRepository
       targetBoard: string;
       examDate?: string | null;
       dailyHours?: number;
-    }
+    },
   ): Promise<StudyGoalProfile> {
-    const res = await this.request<{ profile: StudyGoalProfile }>(
-      '/api/v1/me/profiles',
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      }
-    );
+    const res = await this.request<{ profile: StudyGoalProfile }>('/api/v1/me/profiles', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
     return res.profile;
   }
 
   async activateStudyProfile(_uid: string, profileId: string): Promise<void> {
-    await this.request(
-      `/api/v1/me/profiles/${encodeURIComponent(profileId)}/activate`,
-      { method: 'POST' }
-    );
+    await this.request(`/api/v1/me/profiles/${encodeURIComponent(profileId)}/activate`, {
+      method: 'POST',
+    });
   }
 
   async listAdminUsers(): Promise<AdminUserItem[]> {
-    const res = await this.request<{ users: AdminUserItem[] }>(
-      '/api/v1/admin/users'
-    );
+    const res = await this.request<{ users: AdminUserItem[] }>('/api/v1/admin/users');
     return res.users;
   }
 
-  async updateUserRole(
-    targetUid: string,
-    nextRole: UserRole
-  ): Promise<AdminUserItem> {
+  async updateUserRole(targetUid: string, nextRole: UserRole): Promise<AdminUserItem> {
     const res = await this.request<{ user: AdminUserItem }>(
       `/api/v1/admin/users/${encodeURIComponent(targetUid)}/role`,
       {
         method: 'PATCH',
         body: JSON.stringify({ role: nextRole }),
-      }
+      },
     );
     return res.user;
   }
@@ -189,39 +160,33 @@ export class PostgresQuestionRepository
 
   async findById(id: string): Promise<QuestionItem | null> {
     const res = await this.request<{ question: QuestionItem | null }>(
-      `/api/v1/questions/${encodeURIComponent(id)}`
+      `/api/v1/questions/${encodeURIComponent(id)}`,
     );
     return res.question;
   }
 
   findAll(
     filters: QuestionFilters = {},
-    context?: RepositoryContext
+    context?: RepositoryContext,
   ): Promise<{ questions: QuestionItem[]; total: number }> {
     return this.query(context?.uid || '', filters);
   }
 
   async create(payload: QuestionMutationPayload): Promise<QuestionItem> {
-    const res = await this.request<{ question: QuestionItem }>(
-      '/api/v1/questions',
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      }
-    );
+    const res = await this.request<{ question: QuestionItem }>('/api/v1/questions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
     return res.question;
   }
 
-  async update(
-    questionId: string,
-    payload: QuestionMutationPayload
-  ): Promise<QuestionItem> {
+  async update(questionId: string, payload: QuestionMutationPayload): Promise<QuestionItem> {
     const res = await this.request<{ question: QuestionItem }>(
       `/api/v1/questions/${encodeURIComponent(questionId)}`,
       {
         method: 'PUT',
         body: JSON.stringify(payload),
-      }
+      },
     );
     return res.question;
   }
@@ -234,7 +199,7 @@ export class PostgresQuestionRepository
 
   query(
     _uid: string,
-    filters: QuestionFilters
+    filters: QuestionFilters,
   ): Promise<{ questions: QuestionItem[]; total: number }> {
     const params = new URLSearchParams();
     if (filters.board) params.set('board', filters.board);
@@ -246,14 +211,12 @@ export class PostgresQuestionRepository
     if (filters.search) params.set('search', filters.search);
     if (filters.limitCount) params.set('limit', String(filters.limitCount));
     return this.request<{ questions: QuestionItem[]; total: number }>(
-      `/api/v1/questions?${params.toString()}`
+      `/api/v1/questions?${params.toString()}`,
     );
   }
 
   async fetchOfflinePack(): Promise<QuestionItem[]> {
-    const res = await this.request<{ questions: QuestionItem[] }>(
-      '/api/v1/questions/offline-pack'
-    );
+    const res = await this.request<{ questions: QuestionItem[] }>('/api/v1/questions/offline-pack');
     return res.questions;
   }
 
@@ -265,7 +228,7 @@ export class PostgresQuestionRepository
       timeSpentSec?: number;
       profileId?: string | null;
       isBookmarked?: boolean;
-    }
+    },
   ) {
     return this.request<{
       isCorrect: boolean;
@@ -299,7 +262,7 @@ export class PostgresMockExamRepository
 
   async findById(id: string): Promise<MockExamRecord | null> {
     const res = await this.request<{ exam: MockExamRecord | null }>(
-      `/api/v1/mock-exams/${encodeURIComponent(id)}`
+      `/api/v1/mock-exams/${encodeURIComponent(id)}`,
     );
     return res.exam;
   }
@@ -308,10 +271,7 @@ export class PostgresMockExamRepository
     return this.listAndRankings();
   }
 
-  async create(
-    data: MockExamSubmitPayload,
-    context?: RepositoryContext
-  ): Promise<MockExamRecord> {
+  async create(data: MockExamSubmitPayload, context?: RepositoryContext): Promise<MockExamRecord> {
     const res = await this.submit(context?.uid || '', data);
     return res.exam;
   }
@@ -334,10 +294,7 @@ export class PostgresMockExamRepository
     }>('/api/v1/mock-exams');
   }
 
-  submit(
-    _uid: string,
-    payload: MockExamSubmitPayload
-  ): Promise<MockExamSubmitResult> {
+  submit(_uid: string, payload: MockExamSubmitPayload): Promise<MockExamSubmitResult> {
     return this.request<MockExamSubmitResult>('/api/v1/mock-exams/submit', {
       method: 'POST',
       body: JSON.stringify({
@@ -368,7 +325,7 @@ export class PostgresPdfImportRepository
 
   async findById(id: string): Promise<PdfImportHistory | null> {
     const res = await this.request<{ pdfImport: PdfImportHistory | null }>(
-      `/api/v1/pdfs/${encodeURIComponent(id)}`
+      `/api/v1/pdfs/${encodeURIComponent(id)}`,
     );
     return res.pdfImport;
   }
@@ -379,7 +336,7 @@ export class PostgresPdfImportRepository
 
   async create(
     data: PdfImportCommitPayload,
-    context?: RepositoryContext
+    context?: RepositoryContext,
   ): Promise<PdfImportHistory> {
     const res = await this.commitExtracted(context?.uid || '', data);
     return {
@@ -404,22 +361,20 @@ export class PostgresPdfImportRepository
   }
 
   async listImports(): Promise<PdfImportHistory[]> {
-    const res = await this.request<{ imports: PdfImportHistory[] }>(
-      '/api/v1/pdfs/history'
-    );
+    const res = await this.request<{ imports: PdfImportHistory[] }>('/api/v1/pdfs/history');
     return res.imports;
   }
 
   commitExtracted(
     _uid: string,
-    payload: PdfImportCommitPayload
+    payload: PdfImportCommitPayload,
   ): Promise<{ insertedCount: number; user: UserProfile | null }> {
     return this.request<{ insertedCount: number; user: UserProfile | null }>(
       '/api/v1/pdfs/commit',
       {
         method: 'POST',
         body: JSON.stringify(payload),
-      }
+      },
     );
   }
 
@@ -437,9 +392,7 @@ export class PostgresRepositoryAdapter implements IAppRepositories {
   readonly pdfImports: IPdfImportRepository = new PostgresPdfImportRepository();
   readonly scraper: IScraperRepository = {
     async listHistory() {
-      const res = await apiFetch<{ jobs: ScrapeJobHistory[] }>(
-        '/api/v1/scraper/history'
-      );
+      const res = await apiFetch<{ jobs: ScrapeJobHistory[] }>('/api/v1/scraper/history');
       return res.jobs;
     },
     async saveScraped(_uid: string, payload) {
@@ -462,19 +415,14 @@ export class PostgresRepositoryAdapter implements IAppRepositories {
       }>('/api/v1/analytics');
     },
     async listSchedules() {
-      const res = await apiFetch<{ schedules: StudyScheduleItem[] }>(
-        '/api/v1/schedules'
-      );
+      const res = await apiFetch<{ schedules: StudyScheduleItem[] }>('/api/v1/schedules');
       return res.schedules;
     },
     async createSchedule(_uid: string, payload) {
-      const res = await apiFetch<{ schedule: StudyScheduleItem }>(
-        '/api/v1/schedules',
-        {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }
-      );
+      const res = await apiFetch<{ schedule: StudyScheduleItem }>('/api/v1/schedules', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
       return res.schedule;
     },
     async updateSchedule(_uid: string, scheduleId: string, updates) {
@@ -483,7 +431,7 @@ export class PostgresRepositoryAdapter implements IAppRepositories {
         {
           method: 'PATCH',
           body: JSON.stringify(updates),
-        }
+        },
       );
       return res.schedule;
     },
@@ -520,20 +468,20 @@ export class PostgresRepositoryAdapter implements IAppRepositories {
             text,
             authorName: user.displayName || user.email.split('@')[0],
           }),
-        }
+        },
       );
       return res.post;
     },
     async upvoteForumPost(postId: string) {
       const res = await apiFetch<{ post: ForumPostItem }>(
         `/api/v1/forum/${encodeURIComponent(postId)}/upvote`,
-        { method: 'POST' }
+        { method: 'POST' },
       );
       return res.post;
     },
     async listChatMessages(room: string) {
       const res = await apiFetch<{ messages: ChatMessageItem[] }>(
-        `/api/v1/chat/${encodeURIComponent(room)}`
+        `/api/v1/chat/${encodeURIComponent(room)}`,
       );
       return res.messages;
     },
@@ -547,7 +495,7 @@ export class PostgresRepositoryAdapter implements IAppRepositories {
             authorName: user.displayName || user.email.split('@')[0],
             authorLevel: user.level,
           }),
-        }
+        },
       );
       return res.message;
     },

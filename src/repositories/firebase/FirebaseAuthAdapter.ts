@@ -23,12 +23,9 @@ export class FirebaseAuthAdapter implements IAuthProvider {
 
   initAuthListener(
     onAuthenticated: (user: AuthSessionUser) => void,
-    onUnauthenticated: () => void
+    onUnauthenticated: () => void,
   ): () => void {
-    return initAuthListener(
-      (fbUser) => onAuthenticated(toSessionUser(fbUser)),
-      onUnauthenticated
-    );
+    return initAuthListener((fbUser) => onAuthenticated(toSessionUser(fbUser)), onUnauthenticated);
   }
 
   async signInWithGoogle() {

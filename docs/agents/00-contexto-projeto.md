@@ -10,12 +10,12 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 |---|---|
 | Produto | AprovaFoco — plataforma de preparação para concursos (questões, simulados, diagnóstico adaptativo, comunidade, PWA offline) |
 | Repositório | `https://github.com/maiquel-mendes/aprova-foco.git` |
-| Branch padrão | `main` (sem outras branches locais; existem apenas `origin/main` e `origin/HEAD`; sem tags) |
+| Branch padrão | `main`; branches locais de trabalho: `docs/ai-agents-specs`, `docs/adr-stack-target`, `tooling/biome-ci`; sem tags |
 | Idioma da UI e da documentação | Português do Brasil (pt-BR) |
 | Idioma dos commits atuais | Inglês no assunto (`feat: add support for PostgreSQL database driver`) |
 | Nome no `package.json` | `react-example` (pendente de correção) |
 | Versão no `package.json` | `0.0.0` (pendente de adoção de SemVer) |
-| Gerenciador de lockfile | Bun (`bun.lock`), mas o `Containerfile` instala com npm |
+| Gerenciador de lockfile | npm + `package-lock.json` (ADR-0003; `bun.lock` removido) |
 
 ---
 
@@ -27,7 +27,7 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 
 **Integrações:** Firebase client 13.4 + firebase-admin 14.5, `@google/genai` 3.6, `cheerio` 1.2, `lucide-react`, `motion`.
 
-**Qualidade:** ESLint 10.15 + `@firebase/eslint-plugin-security-rules` (apenas para `*.rules`). Sem framework de teste, sem script `test`.
+**Qualidade:** Biome 2.6.9 (`check`/`format`, lint com regras ruidosas desligadas até limpeza incremental) + `tsc --noEmit`; Vitest 5.1.2 com suíte inicial de `validateOfficialScrapeUrl`; CI em GitHub Actions (ADR-0002, ADR-0003).
 
 | Comando | O que faz de fato |
 |---|---|
@@ -141,14 +141,14 @@ Uma mudança de contrato exige, no mínimo, alteração coerente em:
 
 | Item | Situação |
 |---|---|
-| Testes | **Nenhum**. Sem `*.test.*`, sem `*.spec.*`, sem fixtures, sem framework, sem script `test` |
-| Typecheck | `tsc --noEmit`, mas `tsconfig.json` **sem `strict`** |
-| ESLint | `eslint.config.js` aplica security rules só a `**/*.rules`; `ignores` exclui `src/**/*`, `*.ts`, `*.tsx`, `*.js` ⇒ TS da app **não é lintado**; nenhum script npm executa ESLint |
-| CI/CD | Nenhum `.github/`, `.gitlab-ci.yml` ou pipeline |
+| Testes | Vitest 5.1.2; `tests/server/scraper.test.ts` com 7 casos de `validateOfficialScrapeUrl`. Ainda sem fixtures compartilhadas |
+| Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`), mas `tsconfig.json` **sem `strict`** |
+| Biome | `biome.json` substitui ESLint/Prettier; `src/**` passa a ser lintado. Regras `noExplicitAny`, `noNonNullAssertion`, `useImportType`, `noLabelWithoutControl` etc. estão desligadas até limpeza incremental |
+| CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` |
 | Git hooks | Apenas samples em `.git/hooks/`; sem Husky/lint-staged |
 | Cobertura | `.gitignore` já ignora `coverage/`, mas não há ferramenta |
 | Migrações | `drizzle.config.ts` aponta para `./drizzle`, diretório inexistente; fluxo atual é `drizzle-kit push` |
-| Documentação | Somente `docs/PODMAN_LOCAL_DEV.md`, `firebase-blueprint.json`, `metadata.json`, `.env.example` |
+| Documentação | `docs/PODMAN_LOCAL_DEV.md`, `docs/agents/` (specs), `docs/adr/` (decisões), `firebase-blueprint.json`, `metadata.json`, `.env.example` |
 | `.env.example` | Não lista `AUTH_SECRET` nem as variáveis `POSTGRES_*` do compose |
 
 ---
@@ -165,7 +165,7 @@ Uma mudança de contrato exige, no mínimo, alteração coerente em:
 5. PDF: filtro por MIME/extensão sem verificação de magic bytes; até 15 MB em memória.
 6. Scraper: `fetch` segue redirects e o allowlist valida apenas a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection).
 7. `correctOption`/`commentary` enviados ao cliente em `GET /api/v1/questions` — decisão de produto, mas registrar.
-8. `strict` desligado e ESLint sem abrangência real do código TS.
+8. `strict` desligado; Biome já cobre `src/**`, mas algumas regras seguem desligadas até limpeza incremental.
 
 ---
 
@@ -177,7 +177,7 @@ Uma mudança de contrato exige, no mínimo, alteração coerente em:
 e04cba9 Initial commit
 ```
 
-Autor dos três: Maiquel Anderson C. Mendes. Convenção observada: Conventional Commits em inglês com corpo descritivo. Sem tags, sem branches locais além de `main` (só existem as refs remotas `origin/main` e `origin/HEAD`), sem proteção configurada, sem CI. `.kilo/` está untracked e contém apenas config do MCP Firebase.
+Autor dos três: Maiquel Anderson C. Mendes. Convenção observada: Conventional Commits em inglês com corpo descritivo. Sem tags; além de `main` existem branches locais de trabalho e as refs remotas `origin/main`/`origin/HEAD`; sem proteção configurada; CI recém-adicionada em `.github/workflows/ci.yml`. `.kilo/` segue fora do versionamento.
 
 ---
 

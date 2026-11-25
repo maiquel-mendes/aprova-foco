@@ -1,14 +1,5 @@
+import { Check, Crown, LogOut, Moon, Plus, Sun, UserCheck, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import {
-  Check,
-  Crown,
-  LogOut,
-  Moon,
-  Plus,
-  Sun,
-  UserCheck,
-  X,
-} from 'lucide-react';
 import { getAuthProvider, getRepositories } from '../repositories';
 import type { StudyGoalProfile, UserProfile } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -57,11 +48,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   if (!open) return null;
 
   const roleLabel =
-    user.role === 'admin'
-      ? 'Administrador'
-      : user.role === 'editor'
-      ? 'Editor'
-      : 'Estudante';
+    user.role === 'admin' ? 'Administrador' : user.role === 'editor' ? 'Editor' : 'Estudante';
 
   const handleActivateProfile = async (id: string) => {
     setBusy(true);
@@ -299,13 +286,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             </h3>
           </div>
           <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-            Todos os recursos avançados estão liberados para testes iniciais nesta versão. Estrutura preparada para assinatura mensal:
+            Todos os recursos avançados estão liberados para testes iniciais nesta versão. Estrutura
+            preparada para assinatura mensal:
           </p>
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
-              <p className="font-semibold text-slate-900 dark:text-slate-100">
-                Área Gratuita
-              </p>
+              <p className="font-semibold text-slate-900 dark:text-slate-100">Área Gratuita</p>
               <p className="text-slate-500 dark:text-slate-400">
                 Até 20 questões/dia, 1 perfil de edital e fórum comunitário.
               </p>

@@ -1,4 +1,3 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
   Brain,
@@ -13,13 +12,10 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { apiFetch } from '../lib/api';
-import {
-  loadOfflineQuestions,
-  queueOfflineAttempt,
-  saveOfflineQuestions,
-} from '../lib/offlineDb';
+import { loadOfflineQuestions, queueOfflineAttempt, saveOfflineQuestions } from '../lib/offlineDb';
 import { getRepositories } from '../repositories';
 import type { QuestionItem, UserProfile } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -35,15 +31,7 @@ interface QuestionBankViewProps {
 }
 
 const BOARDS = ['Todas', 'Cebraspe', 'FGV', 'FCC', 'Vunesp', 'Cesgranrio'];
-const CAREERS = [
-  'Todas',
-  'Tribunais',
-  'Fiscal',
-  'Administrativo',
-  'Policial',
-  'Bancos',
-  'TI',
-];
+const CAREERS = ['Todas', 'Tribunais', 'Fiscal', 'Administrativo', 'Policial', 'Bancos', 'TI'];
 const SUBJECTS = [
   'Todas',
   'Direito Constitucional',
@@ -69,8 +57,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 }) => {
   const repos = getRepositories();
   const isOnline = useOnlineStatus();
-  const canManageQuestions =
-    currentUser.role === 'admin' || currentUser.role === 'editor';
+  const canManageQuestions = currentUser.role === 'admin' || currentUser.role === 'editor';
 
   const [questions, setQuestions] = useState<QuestionItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -85,15 +72,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   const [sourceType, setSourceType] = useState('Todos');
   const [statusFilter, setStatusFilter] = useState('all');
 
-  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>(
-    {}
-  );
-  const [eliminatedMap, setEliminatedMap] = useState<Record<string, boolean>>(
-    {}
-  );
-  const [bookmarkedIds, setBookmarkedIds] = useState<Record<string, boolean>>(
-    {}
-  );
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
+  const [eliminatedMap, setEliminatedMap] = useState<Record<string, boolean>>({});
+  const [bookmarkedIds, setBookmarkedIds] = useState<Record<string, boolean>>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
   const [downloadingOffline, setDownloadingOffline] = useState(false);
@@ -104,9 +85,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   const [tutorLoadingId, setTutorLoadingId] = useState<string | null>(null);
 
   const [formModalOpen, setFormModalOpen] = useState(false);
-  const [editingQuestion, setEditingQuestion] = useState<QuestionItem | null>(
-    null
-  );
+  const [editingQuestion, setEditingQuestion] = useState<QuestionItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<QuestionItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -181,7 +160,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
       const offlineQuestions = await repos.questions.fetchOfflinePack();
       await saveOfflineQuestions(offlineQuestions);
       setFeedbackBanner(
-        `${offlineQuestions.length} questões comentadas salvas no dispositivo para estudo offline.`
+        `${offlineQuestions.length} questões comentadas salvas no dispositivo para estudo offline.`,
       );
     } catch (err: any) {
       setError(err?.message || 'Falha ao baixar pacote offline.');
@@ -202,8 +181,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     setSubmittingId(q.id);
     try {
       if (!isOnline) {
-        const isCorrect =
-          chosen.trim().toUpperCase() === q.correctOption.trim().toUpperCase();
+        const isCorrect = chosen.trim().toUpperCase() === q.correctOption.trim().toUpperCase();
         await queueOfflineAttempt({
           questionId: q.id,
           selectedOption: chosen,
@@ -222,8 +200,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                     isBookmarked: Boolean(bookmarkedIds[q.id]),
                   },
                 }
-              : item
-          )
+              : item,
+          ),
         );
         return;
       }
@@ -252,14 +230,14 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                   isBookmarked: Boolean(bookmarkedIds[q.id]),
                 },
               }
-            : item
-        )
+            : item,
+        ),
       );
 
       setFeedbackBanner(
         res.isCorrect
           ? `Resposta correta! Você ganhou +${res.xpEarned} XP.`
-          : `Gabarito ${res.correctOption}. Você ganhou +${res.xpEarned} XP pela prática.`
+          : `Gabarito ${res.correctOption}. Você ganhou +${res.xpEarned} XP pela prática.`,
       );
     } catch (err: any) {
       setError(err?.message || 'Não foi possível registrar a resposta.');
@@ -297,10 +275,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     if (isEdit) {
       setQuestions((prev) =>
         prev.map((item) =>
-          item.id === saved.id
-            ? { ...saved, userAttempt: item.userAttempt ?? null }
-            : item
-        )
+          item.id === saved.id ? { ...saved, userAttempt: item.userAttempt ?? null } : item,
+        ),
       );
       setFeedbackBanner(`Questão ${saved.code} atualizada no banco.`);
     } else {
@@ -539,10 +515,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         <div className="space-y-5">
           {questions.map((q) => {
             const answered = q.userAttempt;
-            const currentSelection =
-              selectedOptions[q.id] ?? answered?.selectedOption ?? '';
-            const isBookmarked =
-              bookmarkedIds[q.id] ?? answered?.isBookmarked ?? false;
+            const currentSelection = selectedOptions[q.id] ?? answered?.selectedOption ?? '';
+            const isBookmarked = bookmarkedIds[q.id] ?? answered?.isBookmarked ?? false;
 
             return (
               <article
@@ -555,9 +529,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                       {q.code}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-medium text-blue-700 dark:text-blue-400">
-                      {q.board}
-                    </span>
+                    <span className="font-medium text-blue-700 dark:text-blue-400">{q.board}</span>
                     <span aria-hidden="true">·</span>
                     <span>{q.organ}</span>
                     <span aria-hidden="true">·</span>
@@ -634,12 +606,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                 <div className="mt-5 space-y-2.5">
                   {q.optionsJson.map((opt) => {
                     const isSelected = currentSelection === opt.key;
-                    const isEliminated = Boolean(
-                      eliminatedMap[`${q.id}:${opt.key}`]
-                    );
+                    const isEliminated = Boolean(eliminatedMap[`${q.id}:${opt.key}`]);
                     const isCorrectOpt =
-                      answered &&
-                      opt.key.toUpperCase() === q.correctOption.toUpperCase();
+                      answered && opt.key.toUpperCase() === q.correctOption.toUpperCase();
                     const isWrongSelected =
                       answered &&
                       isSelected &&
@@ -714,8 +683,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                       {submittingId === q.id
                         ? 'Corrigindo...'
                         : answered
-                        ? 'Responder Novamente'
-                        : 'Confirmar Resposta'}
+                          ? 'Responder Novamente'
+                          : 'Confirmar Resposta'}
                     </button>
 
                     {answered && (
@@ -737,9 +706,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() =>
-                      setTutorOpenId(tutorOpenId === q.id ? null : q.id)
-                    }
+                    onClick={() => setTutorOpenId(tutorOpenId === q.id ? null : q.id)}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                   >
                     <Brain className="w-4 h-4" />

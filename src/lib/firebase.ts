@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth,
   GoogleAuthProvider,
+  getAuth,
   onAuthStateChanged,
   signInWithPopup,
   User,
@@ -14,9 +14,7 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
 async function testConnection() {
-  const driver = (import.meta.env.VITE_DATA_DRIVER || 'firebase')
-    .trim()
-    .toLowerCase();
+  const driver = (import.meta.env.VITE_DATA_DRIVER || 'firebase').trim().toLowerCase();
   if (driver !== 'firebase') return;
 
   try {
@@ -38,7 +36,7 @@ let isSigningIn = false;
 
 export const initAuthListener = (
   onAuthenticated: (user: User) => void,
-  onUnauthenticated: () => void
+  onUnauthenticated: () => void,
 ) => {
   return onAuthStateChanged(auth, (user) => {
     if (user) {

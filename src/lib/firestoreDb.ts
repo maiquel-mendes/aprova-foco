@@ -1,6 +1,5 @@
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
-  Timestamp,
   collection,
   deleteDoc,
   doc,
@@ -10,6 +9,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -65,7 +65,7 @@ export interface FirestoreErrorInfo {
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
-  path: string | null
+  path: string | null,
 ): never {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
@@ -142,17 +142,14 @@ function mapQuestionDoc(id: string, data: Record<string, any>): QuestionItem {
     organ: String(data.organ || 'Órgão Público'),
     year: Number(data.year || 2024),
     difficulty: String(data.difficulty || 'Média'),
-    questionType:
-      data.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+    questionType: data.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
     statement: String(data.statement || ''),
     optionsJson: Array.isArray(data.optionsJson) ? data.optionsJson : [],
     correctOption: String(data.correctOption || 'A'),
     commentary: String(data.commentary || ''),
     sourceType: String(data.sourceType || 'curated'),
     pdfImportId: data.pdfImportId ? String(data.pdfImportId) : undefined,
-    createdByUserId: data.createdByUserId
-      ? String(data.createdByUserId)
-      : undefined,
+    createdByUserId: data.createdByUserId ? String(data.createdByUserId) : undefined,
     createdAt: toIso(data.createdAt),
   };
 }
@@ -163,7 +160,7 @@ async function seedQuestionsIfEmpty(uid: string, role: UserRole) {
   const questionsPath = 'questions';
   try {
     const existingSnap = await getDocs(
-      query(collection(db, questionsPath), where('year', '>=', 1990), limit(1))
+      query(collection(db, questionsPath), where('year', '>=', 1990), limit(1)),
     );
     if (!existingSnap.empty) return;
 
@@ -212,8 +209,7 @@ async function seedQuestionsIfEmpty(uid: string, role: UserRole) {
         career: 'Fiscal',
         questionsImported: 6,
         status: 'completed',
-        summary:
-          'Acervo de Direito Tributário e Português atualizado a partir do portal oficial.',
+        summary: 'Acervo de Direito Tributário e Português atualizado a partir do portal oficial.',
         ranAt: serverTimestamp(),
       });
     }
@@ -236,8 +232,7 @@ export async function syncCurrentUserAndWorkspace(fbUser: FirebaseUser): Promise
 }> {
   const uid = fbUser.uid;
   const userPath = `users/${uid}`;
-  const isBootstrap =
-    (fbUser.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+  const isBootstrap = (fbUser.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
 
   let userSnap;
   try {
@@ -254,14 +249,9 @@ export async function syncCurrentUserAndWorkspace(fbUser: FirebaseUser): Promise
       fbUser.email || `${uid}@aprovafoco.app`,
       `${uid}@aprovafoco.app`,
       3,
-      160
+      160,
     );
-    const cleanName = clampStr(
-      fbUser.displayName || cleanEmail.split('@')[0],
-      'Estudante',
-      2,
-      60
-    );
+    const cleanName = clampStr(fbUser.displayName || cleanEmail.split('@')[0], 'Estudante', 2, 60);
     const assignedRole: UserRole = isBootstrap ? 'admin' : 'user';
 
     const newUserPayload: Record<string, any> = {
@@ -403,7 +393,7 @@ export async function syncCurrentUserAndWorkspace(fbUser: FirebaseUser): Promise
             userProfile.displayName || userProfile.email.split('@')[0],
             'Estudante',
             2,
-            60
+            60,
           ),
           xp: userProfile.xp,
           level: userProfile.level,
@@ -428,27 +418,10 @@ export async function syncCurrentUserAndWorkspace(fbUser: FirebaseUser): Promise
 
   try {
     const [profSnap, achSnap, attSnap, qSnap] = await Promise.all([
-      getDocs(
-        query(
-          collection(db, 'users', uid, 'profiles'),
-          where('userId', '==', uid)
-        )
-      ),
-      getDocs(
-        query(
-          collection(db, 'users', uid, 'achievements'),
-          where('userId', '==', uid)
-        )
-      ),
-      getDocs(
-        query(
-          collection(db, 'users', uid, 'attempts'),
-          where('userId', '==', uid)
-        )
-      ),
-      getDocs(
-        query(collection(db, 'questions'), where('year', '>=', 1990))
-      ),
+      getDocs(query(collection(db, 'users', uid, 'profiles'), where('userId', '==', uid))),
+      getDocs(query(collection(db, 'users', uid, 'achievements'), where('userId', '==', uid))),
+      getDocs(query(collection(db, 'users', uid, 'attempts'), where('userId', '==', uid))),
+      getDocs(query(collection(db, 'questions'), where('year', '>=', 1990))),
     ]);
 
     profiles = profSnap.docs
@@ -507,7 +480,7 @@ export async function updateMyPreferences(
     dailyGoal?: number;
     pushEnabled?: boolean;
     planTier?: string;
-  }
+  },
 ): Promise<UserProfile> {
   const path = `users/${uid}`;
   const cleanUpdates: Record<string, any> = { updatedAt: serverTimestamp() };
@@ -559,12 +532,12 @@ export async function createStudyProfile(
     targetBoard: string;
     examDate?: string | null;
     dailyHours?: number;
-  }
+  },
 ): Promise<StudyGoalProfile> {
   const path = `users/${uid}/profiles`;
   try {
     const existingSnap = await getDocs(
-      query(collection(db, 'users', uid, 'profiles'), where('userId', '==', uid))
+      query(collection(db, 'users', uid, 'profiles'), where('userId', '==', uid)),
     );
     const batch = writeBatch(db);
     existingSnap.docs.forEach((d) => {
@@ -610,7 +583,7 @@ export async function activateStudyProfile(uid: string, profileId: string): Prom
   const path = `users/${uid}/profiles/${profileId}`;
   try {
     const existingSnap = await getDocs(
-      query(collection(db, 'users', uid, 'profiles'), where('userId', '==', uid))
+      query(collection(db, 'users', uid, 'profiles'), where('userId', '==', uid)),
     );
     const batch = writeBatch(db);
     existingSnap.docs.forEach((d) => {
@@ -629,7 +602,7 @@ async function awardAchievementIfMissing(
   uid: string,
   badgeKey: string,
   title: string,
-  description: string
+  description: string,
 ) {
   const achPath = `users/${uid}/achievements/${badgeKey}`;
   try {
@@ -651,7 +624,7 @@ async function awardAchievementIfMissing(
 async function addXpAndCheckStreak(
   uid: string,
   xpDelta: number,
-  extraRanking?: { bestScore?: number; examsIncrement?: number }
+  extraRanking?: { bestScore?: number; examsIncrement?: number },
 ): Promise<UserProfile | null> {
   const userPath = `users/${uid}`;
   try {
@@ -688,17 +661,13 @@ async function addXpAndCheckStreak(
           current.displayName || String(current.email || '').split('@')[0],
           'Estudante',
           2,
-          60
+          60,
         ),
         xp: nextXp,
         level: nextLevel,
         streakDays: nextStreak,
-        bestScore: Math.max(
-          Number(rData.bestScore || 0),
-          Number(extraRanking?.bestScore || 0)
-        ),
-        examsCount:
-          Number(rData.examsCount || 0) + Number(extraRanking?.examsIncrement || 0),
+        bestScore: Math.max(Number(rData.bestScore || 0), Number(extraRanking?.bestScore || 0)),
+        examsCount: Number(rData.examsCount || 0) + Number(extraRanking?.examsIncrement || 0),
         updatedAt: serverTimestamp(),
       });
     }
@@ -708,7 +677,7 @@ async function addXpAndCheckStreak(
         uid,
         'streak_3',
         'Constância Inabalável',
-        'Manteve 3 dias consecutivos de prática no edital.'
+        'Manteve 3 dias consecutivos de prática no edital.',
       );
     }
 
@@ -730,17 +699,12 @@ export async function queryQuestions(
     status?: string;
     search?: string;
     limitCount?: number;
-  }
+  },
 ): Promise<{ questions: QuestionItem[]; total: number }> {
   try {
     const [qSnap, attSnap] = await Promise.all([
       getDocs(query(collection(db, 'questions'), where('year', '>=', 1990))),
-      getDocs(
-        query(
-          collection(db, 'users', uid, 'attempts'),
-          where('userId', '==', uid)
-        )
-      ),
+      getDocs(query(collection(db, 'users', uid, 'attempts'), where('userId', '==', uid))),
     ]);
 
     const sortedAttempts = attSnap.docs
@@ -799,7 +763,7 @@ export async function queryQuestions(
           q.statement.toLowerCase().includes(term) ||
           q.topic.toLowerCase().includes(term) ||
           q.organ.toLowerCase().includes(term) ||
-          q.code.toLowerCase().includes(term)
+          q.code.toLowerCase().includes(term),
       );
     }
 
@@ -824,7 +788,7 @@ export async function queryQuestions(
 export async function fetchOfflinePackQuestions(): Promise<QuestionItem[]> {
   try {
     const snap = await getDocs(
-      query(collection(db, 'questions'), where('year', '>=', 1990), limit(100))
+      query(collection(db, 'questions'), where('year', '>=', 1990), limit(100)),
     );
     return snap.docs.map((d) => mapQuestionDoc(d.id, d.data()));
   } catch (error) {
@@ -847,7 +811,7 @@ export async function createManualQuestion(
     optionsJson: QuestionOption[];
     correctOption: string;
     commentary: string;
-  }
+  },
 ): Promise<QuestionItem> {
   const newId = makeDocId('q_man');
   const cleanBoard = clampStr(payload.board, 'FGV', 2, 40);
@@ -866,8 +830,7 @@ export async function createManualQuestion(
       payload.difficulty === 'Fácil' || payload.difficulty === 'Difícil'
         ? payload.difficulty
         : 'Média',
-    questionType:
-      payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+    questionType: payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
     statement: clampStr(payload.statement, 'Enunciado da questão.', 10, 5000),
     optionsJson: payload.optionsJson.slice(0, 5),
     correctOption: clampStr(payload.correctOption.toUpperCase(), 'A', 1, 5),
@@ -875,7 +838,7 @@ export async function createManualQuestion(
       payload.commentary,
       'Comentário cadastrado pela equipe editorial.',
       5,
-      5000
+      5000,
     ),
     sourceType: 'curated',
     createdByUserId: uid,
@@ -906,7 +869,7 @@ export async function updateQuestion(
     optionsJson: QuestionOption[];
     correctOption: string;
     commentary: string;
-  }
+  },
 ): Promise<QuestionItem> {
   const qPath = `questions/${questionId}`;
   const updates = {
@@ -920,8 +883,7 @@ export async function updateQuestion(
       payload.difficulty === 'Fácil' || payload.difficulty === 'Difícil'
         ? payload.difficulty
         : 'Média',
-    questionType:
-      payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+    questionType: payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
     statement: clampStr(payload.statement, 'Enunciado da questão.', 10, 5000),
     optionsJson: payload.optionsJson.slice(0, 5),
     correctOption: clampStr(payload.correctOption.toUpperCase(), 'A', 1, 5),
@@ -929,7 +891,7 @@ export async function updateQuestion(
       payload.commentary,
       'Comentário cadastrado pela equipe editorial.',
       5,
-      5000
+      5000,
     ),
     updatedAt: serverTimestamp(),
   };
@@ -960,7 +922,7 @@ export async function submitQuestionAttempt(
     timeSpentSec?: number;
     profileId?: string | null;
     isBookmarked?: boolean;
-  }
+  },
 ): Promise<{
   isCorrect: boolean;
   correctOption: string;
@@ -968,8 +930,7 @@ export async function submitQuestionAttempt(
   xpEarned: number;
   user: UserProfile | null;
 }> {
-  const { question, selectedOption, timeSpentSec = 45, profileId, isBookmarked } =
-    payload;
+  const { question, selectedOption, timeSpentSec = 45, profileId, isBookmarked } = payload;
   const cleanOption = clampStr(selectedOption.toUpperCase(), 'A', 1, 5);
   const isCorrect = cleanOption === question.correctOption.trim().toUpperCase();
   const attemptId = makeDocId('att');
@@ -1003,7 +964,7 @@ export async function submitQuestionAttempt(
     uid,
     'first_question',
     'Primeira Questão Resolvida',
-    'Iniciou sua jornada prática no banco de questões comentadas.'
+    'Iniciou sua jornada prática no banco de questões comentadas.',
   );
 
   return {
@@ -1034,7 +995,7 @@ export async function commitPdfQuestionsToFirestore(
       correctOption: string;
       commentary: string;
     }[];
-  }
+  },
 ): Promise<{
   insertedCount: number;
   user: UserProfile | null;
@@ -1077,25 +1038,17 @@ export async function commitPdfQuestionsToFirestore(
       organ: clampStr(item.organ || payload.title, 'Prova Personalizada', 2, 100),
       year: cleanYear,
       difficulty:
-        item.difficulty === 'Fácil' || item.difficulty === 'Difícil'
-          ? item.difficulty
-          : 'Média',
-      questionType:
-        item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+        item.difficulty === 'Fácil' || item.difficulty === 'Difícil' ? item.difficulty : 'Média',
+      questionType: item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
       statement: clampStr(item.statement, 'Enunciado extraído do PDF.', 10, 5000),
       optionsJson: validOpts,
       correctOption: clampStr(
         String(item.correctOption || validOpts[0]?.key || 'A').toUpperCase(),
         'A',
         1,
-        5
-      ),
-      commentary: clampStr(
-        item.commentary,
-        'Comentário gerado a partir do PDF.',
         5,
-        5000
       ),
+      commentary: clampStr(item.commentary, 'Comentário gerado a partir do PDF.', 5, 5000),
       sourceType: 'pdf_import',
       pdfImportId: pdfId,
       createdByUserId: uid,
@@ -1115,7 +1068,7 @@ export async function commitPdfQuestionsToFirestore(
     uid,
     'pdf_creator',
     'Curador de Provas PDF',
-    'Transformou um caderno PDF em questões comentadas no banco.'
+    'Transformou um caderno PDF em questões comentadas no banco.',
   );
 
   return {
@@ -1124,11 +1077,13 @@ export async function commitPdfQuestionsToFirestore(
   };
 }
 
-export async function fetchPdfImports(uid: string, email?: string | null): Promise<PdfImportHistory[]> {
+export async function fetchPdfImports(
+  uid: string,
+  email?: string | null,
+): Promise<PdfImportHistory[]> {
   const path = 'pdfImports';
   try {
-    const isBootstrap =
-      (email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+    const isBootstrap = (email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
     const qRef = isBootstrap
       ? query(collection(db, path))
       : query(collection(db, path), where('userId', '==', uid));
@@ -1156,9 +1111,7 @@ export async function fetchPdfImports(uid: string, email?: string | null): Promi
 
 export async function deletePdfImportAndQuestions(pdfId: string): Promise<void> {
   try {
-    const qSnap = await getDocs(
-      query(collection(db, 'questions'), where('year', '>=', 1990))
-    );
+    const qSnap = await getDocs(query(collection(db, 'questions'), where('year', '>=', 1990)));
     const linked = qSnap.docs.filter((d) => d.data().pdfImportId === pdfId);
     const batch = writeBatch(db);
     linked.forEach((d) => batch.delete(d.ref));
@@ -1188,7 +1141,7 @@ export async function saveScrapedQuestionsToFirestore(
       correctOption: string;
       commentary: string;
     }[];
-  }
+  },
 ): Promise<{
   insertedCount: number;
   questions: QuestionItem[];
@@ -1222,34 +1175,24 @@ export async function saveScrapedQuestionsToFirestore(
       organ: clampStr(item.organ, payload.sourceName, 2, 100),
       year: 2025,
       difficulty:
-        item.difficulty === 'Fácil' || item.difficulty === 'Difícil'
-          ? item.difficulty
-          : 'Média',
-      questionType:
-        item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+        item.difficulty === 'Fácil' || item.difficulty === 'Difícil' ? item.difficulty : 'Média',
+      questionType: item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
       statement: clampStr(item.statement, 'Enunciado coletado.', 10, 5000),
       optionsJson: validOpts,
       correctOption: clampStr(
         String(item.correctOption || validOpts[0]?.key || 'A').toUpperCase(),
         'A',
         1,
-        5
-      ),
-      commentary: clampStr(
-        item.commentary,
-        'Comentário estruturado na coleta.',
         5,
-        5000
       ),
+      commentary: clampStr(item.commentary, 'Comentário estruturado na coleta.', 5, 5000),
       sourceType: 'portal_scrape',
       createdByUserId: uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
     batch.set(doc(db, 'questions', qId), qDoc);
-    createdQuestions.push(
-      mapQuestionDoc(qId, { ...qDoc, createdAt: new Date().toISOString() })
-    );
+    createdQuestions.push(mapQuestionDoc(qId, { ...qDoc, createdAt: new Date().toISOString() }));
   });
 
   const jobDoc = {
@@ -1290,12 +1233,11 @@ export async function saveScrapedQuestionsToFirestore(
 
 export async function fetchScrapeHistory(
   uid: string,
-  email?: string | null
+  email?: string | null,
 ): Promise<ScrapeJobHistory[]> {
   const path = 'scrapeJobs';
   try {
-    const isBootstrap =
-      (email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+    const isBootstrap = (email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
     const qRef = isBootstrap
       ? query(collection(db, path))
       : query(collection(db, path), where('userId', '==', uid));
@@ -1323,12 +1265,11 @@ export async function fetchScrapeHistory(
 
 export async function fetchAdminUsers(
   uid: string,
-  email?: string | null
+  email?: string | null,
 ): Promise<AdminUserItem[]> {
   const path = 'users';
   try {
-    const isBootstrap =
-      (email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+    const isBootstrap = (email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
     const qRef = isBootstrap
       ? query(collection(db, path))
       : query(collection(db, path), where('uid', '==', uid));
@@ -1356,15 +1297,13 @@ export async function fetchAdminUsers(
 export async function updateUserRoleByAdmin(
   targetUid: string,
   nextRole: UserRole,
-  currentAdminList: AdminUserItem[]
+  currentAdminList: AdminUserItem[],
 ): Promise<AdminUserItem> {
   const target = currentAdminList.find((u) => u.id === targetUid);
   if (target?.role === 'admin' && nextRole !== 'admin') {
     const adminCount = currentAdminList.filter((u) => u.role === 'admin').length;
     if (adminCount <= 1) {
-      throw new Error(
-        'Não é possível remover o último administrador ativo do sistema.'
-      );
+      throw new Error('Não é possível remover o último administrador ativo do sistema.');
     }
   }
 
@@ -1397,12 +1336,7 @@ export async function fetchMockExamsAndRankings(uid: string): Promise<{
 }> {
   try {
     const [examSnap, rankSnap] = await Promise.all([
-      getDocs(
-        query(
-          collection(db, 'users', uid, 'mockExams'),
-          where('userId', '==', uid)
-        )
-      ),
+      getDocs(query(collection(db, 'users', uid, 'mockExams'), where('userId', '==', uid))),
       getDocs(query(collection(db, 'rankings'), where('xp', '>=', 0))),
     ]);
 
@@ -1421,9 +1355,7 @@ export async function fetchMockExamsAndRankings(uid: string): Promise<{
           wrongCount: Number(data.wrongCount || 0),
           blankCount: Number(data.blankCount || 0),
           netScore: Number(data.netScore || 0),
-          breakdownJson: Array.isArray(data.breakdownJson)
-            ? data.breakdownJson
-            : null,
+          breakdownJson: Array.isArray(data.breakdownJson) ? data.breakdownJson : null,
           createdAt: toIso(data.createdAt),
         };
       })
@@ -1462,7 +1394,7 @@ export async function submitMockExamToFirestore(
     cebraspePenalty: boolean;
     questions: QuestionItem[];
     answers: Record<string, string>;
-  }
+  },
 ): Promise<{
   exam: MockExamRecord;
   detailedResults: {
@@ -1495,22 +1427,16 @@ export async function submitMockExamToFirestore(
     15,
     Math.min(
       3600,
-      Math.round(
-        (Number(payload.elapsedSeconds) || 300) /
-          Math.max(1, payload.questions.length)
-      )
-    )
+      Math.round((Number(payload.elapsedSeconds) || 300) / Math.max(1, payload.questions.length)),
+    ),
   );
 
   payload.questions.forEach((q, idx) => {
     const bucket = subjectMap.get(q.subject) || { total: 0, correct: 0 };
     bucket.total += 1;
 
-    const sel = payload.answers[q.id]
-      ? String(payload.answers[q.id]).trim().toUpperCase()
-      : null;
-    const isCorrect =
-      sel !== null && sel === q.correctOption.trim().toUpperCase();
+    const sel = payload.answers[q.id] ? String(payload.answers[q.id]).trim().toUpperCase() : null;
+    const isCorrect = sel !== null && sel === q.correctOption.trim().toUpperCase();
 
     if (!sel) {
       blankCount += 1;
@@ -1549,21 +1475,15 @@ export async function submitMockExamToFirestore(
     });
   });
 
-  const rawNet = payload.cebraspePenalty
-    ? Math.max(0, correctCount - wrongCount)
-    : correctCount;
+  const rawNet = payload.cebraspePenalty ? Math.max(0, correctCount - wrongCount) : correctCount;
   const netScore =
-    payload.questions.length > 0
-      ? Math.round((rawNet / payload.questions.length) * 100)
-      : 0;
+    payload.questions.length > 0 ? Math.round((rawNet / payload.questions.length) * 100) : 0;
 
-  const breakdownJson = Array.from(subjectMap.entries()).map(
-    ([subject, val]) => ({
-      subject,
-      total: val.total,
-      correct: val.correct,
-    })
-  );
+  const breakdownJson = Array.from(subjectMap.entries()).map(([subject, val]) => ({
+    subject,
+    total: val.total,
+    correct: val.correct,
+  }));
 
   const examId = makeDocId('exam');
   const examDoc = {
@@ -1571,14 +1491,8 @@ export async function submitMockExamToFirestore(
     title: clampStr(payload.title, 'Simulado Personalizado', 2, 140),
     board: clampStr(payload.board, 'Todas', 2, 40),
     career: clampStr(payload.career, 'Todas', 2, 60),
-    durationMinutes: Math.max(
-      1,
-      Math.min(360, Math.round(Number(payload.durationMinutes) || 20))
-    ),
-    elapsedSeconds: Math.max(
-      0,
-      Math.min(21600, Math.round(Number(payload.elapsedSeconds) || 0))
-    ),
+    durationMinutes: Math.max(1, Math.min(360, Math.round(Number(payload.durationMinutes) || 20))),
+    elapsedSeconds: Math.max(0, Math.min(21600, Math.round(Number(payload.elapsedSeconds) || 0))),
     totalQuestions: payload.questions.length,
     correctCount,
     wrongCount,
@@ -1597,11 +1511,7 @@ export async function submitMockExamToFirestore(
   try {
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.CREATE,
-      `users/${uid}/mockExams/${examId}`
-    );
+    handleFirestoreError(error, OperationType.CREATE, `users/${uid}/mockExams/${examId}`);
   }
 
   const updatedUser = await addXpAndCheckStreak(uid, 100, {
@@ -1612,7 +1522,7 @@ export async function submitMockExamToFirestore(
     uid,
     'simulado_finisher',
     'Maratonista de Simulado',
-    'Concluiu um simulado cronometrado completo com diagnóstico.'
+    'Concluiu um simulado cronometrado completo com diagnóstico.',
   );
 
   return {
@@ -1642,15 +1552,9 @@ export async function fetchAnalyticsFromFirestore(uid: string): Promise<{
 }> {
   try {
     const snap = await getDocs(
-      query(
-        collection(db, 'users', uid, 'attempts'),
-        where('userId', '==', uid)
-      )
+      query(collection(db, 'users', uid, 'attempts'), where('userId', '==', uid)),
     );
-    const subjectBuckets = new Map<
-      string,
-      { total: number; correct: number; totalSec: number }
-    >();
+    const subjectBuckets = new Map<string, { total: number; correct: number; totalSec: number }>();
     const allAttempts = snap.docs
       .map((d) => ({
         subject: String(d.data().subject || 'Geral'),
@@ -1680,7 +1584,7 @@ export async function fetchAnalyticsFromFirestore(uid: string): Promise<{
         total: b.total,
         correct: b.correct,
         avgSeconds: Math.round(b.totalSec / Math.max(1, b.total)),
-      })
+      }),
     );
 
     const recentErrors = allAttempts
@@ -1701,9 +1605,7 @@ export async function fetchAnalyticsFromFirestore(uid: string): Promise<{
 export async function fetchSchedules(uid: string): Promise<StudyScheduleItem[]> {
   const path = `users/${uid}/schedules`;
   try {
-    const snap = await getDocs(
-      query(collection(db, path), where('userId', '==', uid))
-    );
+    const snap = await getDocs(query(collection(db, path), where('userId', '==', uid)));
     return snap.docs
       .map((d) => {
         const data = d.data();
@@ -1718,10 +1620,7 @@ export async function fetchSchedules(uid: string): Promise<StudyScheduleItem[]> 
           calendarEventId: data.calendarEventId || null,
         };
       })
-      .sort(
-        (a, b) =>
-          a.dayOfWeek - b.dayOfWeek || a.startTime.localeCompare(b.startTime)
-      );
+      .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startTime.localeCompare(b.startTime));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -1735,7 +1634,7 @@ export async function createScheduleItem(
     durationMinutes: number;
     subject: string;
     focusType: string;
-  }
+  },
 ): Promise<StudyScheduleItem> {
   const schedId = makeDocId('sched');
   const path = `users/${uid}/schedules/${schedId}`;
@@ -1743,10 +1642,7 @@ export async function createScheduleItem(
     userId: uid,
     dayOfWeek: Math.max(0, Math.min(6, Math.round(Number(payload.dayOfWeek) || 0))),
     startTime: clampStr(payload.startTime, '19:00', 4, 10),
-    durationMinutes: Math.max(
-      10,
-      Math.min(480, Math.round(Number(payload.durationMinutes) || 90))
-    ),
+    durationMinutes: Math.max(10, Math.min(480, Math.round(Number(payload.durationMinutes) || 90))),
     subject: clampStr(payload.subject, 'Disciplina', 2, 100),
     focusType: clampStr(payload.focusType, 'Questões', 2, 40),
     completed: false,
@@ -1774,7 +1670,7 @@ export async function createScheduleItem(
 export async function updateScheduleItem(
   uid: string,
   scheduleId: string,
-  updates: { completed?: boolean; calendarEventId?: string }
+  updates: { completed?: boolean; calendarEventId?: string },
 ): Promise<StudyScheduleItem> {
   const path = `users/${uid}/schedules/${scheduleId}`;
   const cleanUpdates: Record<string, any> = { updatedAt: serverTimestamp() };
@@ -1816,15 +1712,9 @@ export async function deleteScheduleItem(uid: string, scheduleId: string): Promi
 export async function exportUserBackupFromFirestore(user: UserProfile) {
   const uid = user.uid;
   const [profSnap, schedSnap, examSnap] = await Promise.all([
-    getDocs(
-      query(collection(db, 'users', uid, 'profiles'), where('userId', '==', uid))
-    ),
-    getDocs(
-      query(collection(db, 'users', uid, 'schedules'), where('userId', '==', uid))
-    ),
-    getDocs(
-      query(collection(db, 'users', uid, 'mockExams'), where('userId', '==', uid))
-    ),
+    getDocs(query(collection(db, 'users', uid, 'profiles'), where('userId', '==', uid))),
+    getDocs(query(collection(db, 'users', uid, 'schedules'), where('userId', '==', uid))),
+    getDocs(query(collection(db, 'users', uid, 'mockExams'), where('userId', '==', uid))),
   ]);
 
   return {
@@ -1846,9 +1736,7 @@ export async function exportUserBackupFromFirestore(user: UserProfile) {
 export async function fetchForumPosts(): Promise<ForumPostItem[]> {
   const path = 'forumPosts';
   try {
-    const snap = await getDocs(
-      query(collection(db, path), where('upvotes', '>=', 0))
-    );
+    const snap = await getDocs(query(collection(db, path), where('upvotes', '>=', 0)));
     return snap.docs
       .map((d) => {
         const data = d.data();
@@ -1878,16 +1766,11 @@ export async function createForumPost(
     body: string;
     subject: string;
     questionId?: string | null;
-  }
+  },
 ): Promise<ForumPostItem> {
   const postId = makeDocId('post');
   const path = `forumPosts/${postId}`;
-  const authorName = clampStr(
-    user.displayName || user.email.split('@')[0],
-    'Estudante',
-    1,
-    60
-  );
+  const authorName = clampStr(user.displayName || user.email.split('@')[0], 'Estudante', 1, 60);
   const docData: Record<string, any> = {
     userId: user.uid,
     subject: clampStr(payload.subject, 'Direito Constitucional', 2, 80),
@@ -1924,7 +1807,7 @@ export async function createForumPost(
 export async function replyForumPost(
   postId: string,
   user: UserProfile,
-  text: string
+  text: string,
 ): Promise<ForumPostItem> {
   const path = `forumPosts/${postId}`;
   try {
@@ -1933,12 +1816,7 @@ export async function replyForumPost(
       throw new Error('Tópico não encontrado.');
     }
     const existing = snap.data();
-    const author = clampStr(
-      user.displayName || user.email.split('@')[0],
-      'Estudante',
-      1,
-      60
-    );
+    const author = clampStr(user.displayName || user.email.split('@')[0], 'Estudante', 1, 60);
     const updatedReplies = [
       ...(Array.isArray(existing.repliesJson) ? existing.repliesJson : []),
       {
@@ -2000,9 +1878,7 @@ export async function upvoteForumPost(postId: string): Promise<ForumPostItem> {
 export async function fetchChatHistory(room: string): Promise<ChatMessageItem[]> {
   const path = 'chatMessages';
   try {
-    const snap = await getDocs(
-      query(collection(db, path), where('room', '==', room))
-    );
+    const snap = await getDocs(query(collection(db, path), where('room', '==', room)));
     return snap.docs
       .map((d) => {
         const data = d.data();
@@ -2025,16 +1901,11 @@ export async function fetchChatHistory(room: string): Promise<ChatMessageItem[]>
 export async function saveChatMessage(
   user: UserProfile,
   room: string,
-  message: string
+  message: string,
 ): Promise<ChatMessageItem> {
   const msgId = makeDocId('msg');
   const path = `chatMessages/${msgId}`;
-  const authorName = clampStr(
-    user.displayName || user.email.split('@')[0],
-    'Estudante',
-    1,
-    60
-  );
+  const authorName = clampStr(user.displayName || user.email.split('@')[0], 'Estudante', 1, 60);
   const cleanMsg = clampStr(message, 'Mensagem', 1, 800);
   const docData = {
     userId: user.uid,

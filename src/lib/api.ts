@@ -7,20 +7,13 @@ function resolveApiUrl(path: string): string {
   return `${cleanBase}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
-export async function apiFetch<T>(
-  path: string,
-  options: RequestInit = {}
-): Promise<T> {
+export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = await getAuthProvider().getAccessToken();
   const headers = new Headers(options.headers || {});
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
-  if (
-    options.body &&
-    !(options.body instanceof FormData) &&
-    !headers.has('Content-Type')
-  ) {
+  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -31,9 +24,7 @@ export async function apiFetch<T>(
 
   if (!res.ok) {
     const errPayload = await res.json().catch(() => ({}));
-    throw new Error(
-      errPayload?.error || `Falha na requisição (${res.status}).`
-    );
+    throw new Error(errPayload?.error || `Falha na requisição (${res.status}).`);
   }
 
   return res.json() as Promise<T>;

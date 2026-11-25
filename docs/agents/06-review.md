@@ -31,7 +31,7 @@ Após **qualquer** alteração de código ou config executável, incluindo:
 - Código de produção em `src/**` e `server.ts`.
 - Testes, fixtures e config de teste.
 - `firestore.rules`, `firebase-blueprint.json`, `schema.ts` e migrações.
-- Configs que afetam comportamento: `package.json`, `tsconfig.json`, `vite.config.ts`, `eslint.config.js`, `compose.yaml`, `Containerfile`, `.env.example`, CI, hooks.
+- Configs que afetam comportamento: `package.json`, `package-lock.json`, `biome.json`, `tsconfig.json`, `vite.config.ts`, `compose.yaml`, `Containerfile`, `.env.example`, CI, hooks.
 - Correções aplicadas após achados anteriores (nova rodada obrigatória).
 - Documentação executável ou contratos (revisão opinativa; código é obrigatório).
 
@@ -131,7 +131,7 @@ Formato: `P1 — src/server/routes/v1.ts:142 — descrição do achado e correç
 - ❌ Não aceitar manifesto incompleto nem `git diff` divergente.
 - ❌ Não emitir `APROVADO` com P0 em aberto.
 - ❌ Não transformar revisão em design review criativo: aponte problema e correção, não reescreva a feature.
-- ❌ Não confundir `npm run lint` (typecheck) com lint real — aponte a ausência de ESLint sobre `src/**` quando relevante.
+- ❌ Não confundir `npm run lint`/`typecheck` (`tsc --noEmit`) com `npm run check` (Biome) — o lint real cobre `src/**`; aponte regras desligadas quando relevantes.
 - ❌ Não revisar código seu. Se você escreveu algo, chame outra instância.
 
 ## 7. Ciclo de correção (sem auto-revisão)

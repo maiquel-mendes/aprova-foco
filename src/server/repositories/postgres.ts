@@ -32,12 +32,7 @@ import {
 } from '../db/schema.ts';
 import { ensurePostgresSeeded } from '../db/seed.ts';
 
-function clampStr(
-  val: unknown,
-  fallback: string,
-  min: number,
-  max: number
-): string {
+function clampStr(val: unknown, fallback: string, min: number, max: number): string {
   const s = String(val ?? '').trim();
   const base = s.length >= min ? s : fallback;
   return base.slice(0, max);
@@ -68,7 +63,7 @@ function mapQuestion(
     selectedOption: string;
     isCorrect: boolean;
     isBookmarked: boolean;
-  } | null
+  } | null,
 ): QuestionItem {
   return {
     id: row.id,
@@ -97,7 +92,7 @@ async function awardAchievementIfMissing(
   userId: string,
   badgeKey: string,
   title: string,
-  description: string
+  description: string,
 ) {
   const db = getPgDb();
   await db
@@ -113,16 +108,9 @@ async function awardAchievementIfMissing(
     });
 }
 
-async function addXpAndCheckStreak(
-  userId: string,
-  xpDelta: number
-): Promise<UserProfile | null> {
+async function addXpAndCheckStreak(userId: string, xpDelta: number): Promise<UserProfile | null> {
   const db = getPgDb();
-  const [current] = await db
-    .select()
-    .from(usersTable)
-    .where(eq(usersTable.id, userId))
-    .limit(1);
+  const [current] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
   if (!current) return null;
 
   const today = new Date().toISOString().slice(0, 10);
@@ -155,7 +143,7 @@ async function addXpAndCheckStreak(
       userId,
       'streak_3',
       'Constância Inabalável',
-      'Manteve 3 dias consecutivos de prática no edital.'
+      'Manteve 3 dias consecutivos de prática no edital.',
     );
   }
 
@@ -262,18 +250,12 @@ export async function pgSyncWorkspace(userId: string): Promise<{
   };
 }> {
   const db = getPgDb();
-  const [userRow] = await db
-    .select()
-    .from(usersTable)
-    .where(eq(usersTable.id, userId))
-    .limit(1);
+  const [userRow] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
   if (!userRow) {
     throw new Error('Usuário não encontrado.');
   }
 
-  await ensurePostgresSeeded(
-    userRow.role === 'admin' ? userRow.id : undefined
-  );
+  await ensurePostgresSeeded(userRow.role === 'admin' ? userRow.id : undefined);
   await initStarterWorkspaceForUser(userRow.id);
 
   const [profRows, achRows, attSummary, qCountRow] = await Promise.all([
@@ -294,9 +276,7 @@ export async function pgSyncWorkspace(userId: string): Promise<{
       })
       .from(questionAttemptsTable)
       .where(eq(questionAttemptsTable.userId, userId)),
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(questionsTable),
+    db.select({ count: sql<number>`count(*)::int` }).from(questionsTable),
   ]);
 
   return {
@@ -334,7 +314,7 @@ export async function pgUpdatePreferences(
     dailyGoal?: number;
     pushEnabled?: boolean;
     planTier?: string;
-  }
+  },
 ): Promise<UserProfile> {
   const db = getPgDb();
   const patch: Partial<typeof usersTable.$inferInsert> = {
@@ -382,7 +362,7 @@ export async function pgCreateStudyProfile(
     targetBoard: string;
     examDate?: string | null;
     dailyHours?: number;
-  }
+  },
 ): Promise<StudyGoalProfile> {
   const db = getPgDb();
   await db
@@ -397,9 +377,7 @@ export async function pgCreateStudyProfile(
       name: clampStr(payload.name, 'Novo Edital', 2, 100),
       career: clampStr(payload.career, 'Tribunais', 2, 60),
       targetBoard: clampStr(payload.targetBoard, 'FGV', 2, 40),
-      examDate: payload.examDate
-        ? String(payload.examDate).trim().slice(0, 30)
-        : null,
+      examDate: payload.examDate ? String(payload.examDate).trim().slice(0, 30) : null,
       dailyHours: Math.max(1, Math.min(18, Number(payload.dailyHours) || 3)),
       isActive: true,
     })
@@ -417,10 +395,7 @@ export async function pgCreateStudyProfile(
   };
 }
 
-export async function pgActivateStudyProfile(
-  userId: string,
-  profileId: string
-): Promise<void> {
+export async function pgActivateStudyProfile(userId: string, profileId: string): Promise<void> {
   const db = getPgDb();
   await db
     .update(studyProfilesTable)
@@ -429,20 +404,12 @@ export async function pgActivateStudyProfile(
   await db
     .update(studyProfilesTable)
     .set({ isActive: true, updatedAt: new Date() })
-    .where(
-      and(
-        eq(studyProfilesTable.id, profileId),
-        eq(studyProfilesTable.userId, userId)
-      )
-    );
+    .where(and(eq(studyProfilesTable.id, profileId), eq(studyProfilesTable.userId, userId)));
 }
 
 export async function pgListAdminUsers(): Promise<AdminUserItem[]> {
   const db = getPgDb();
-  const rows = await db
-    .select()
-    .from(usersTable)
-    .orderBy(usersTable.createdAt);
+  const rows = await db.select().from(usersTable).orderBy(usersTable.createdAt);
   return rows.map((r) => ({
     id: r.id,
     email: r.email,
@@ -457,14 +424,10 @@ export async function pgListAdminUsers(): Promise<AdminUserItem[]> {
 
 export async function pgUpdateUserRole(
   targetUid: string,
-  nextRole: UserRole
+  nextRole: UserRole,
 ): Promise<AdminUserItem> {
   const db = getPgDb();
-  const [target] = await db
-    .select()
-    .from(usersTable)
-    .where(eq(usersTable.id, targetUid))
-    .limit(1);
+  const [target] = await db.select().from(usersTable).where(eq(usersTable.id, targetUid)).limit(1);
   if (!target) throw new Error('Usuário não encontrado.');
 
   if (target.role === 'admin' && nextRole !== 'admin') {
@@ -473,9 +436,7 @@ export async function pgUpdateUserRole(
       .from(usersTable)
       .where(eq(usersTable.role, 'admin'));
     if (adminCount <= 1) {
-      throw new Error(
-        'Não é possível remover o último administrador ativo do sistema.'
-      );
+      throw new Error('Não é possível remover o último administrador ativo do sistema.');
     }
   }
 
@@ -508,7 +469,7 @@ export async function pgQueryQuestions(
     status?: string;
     search?: string;
     limitCount?: number;
-  }
+  },
 ): Promise<{ questions: QuestionItem[]; total: number }> {
   const db = getPgDb();
   const conditions = [];
@@ -535,8 +496,8 @@ export async function pgQueryQuestions(
         ilike(questionsTable.statement, pattern),
         ilike(questionsTable.topic, pattern),
         ilike(questionsTable.organ, pattern),
-        ilike(questionsTable.code, pattern)
-      )!
+        ilike(questionsTable.code, pattern),
+      )!,
     );
   }
 
@@ -613,7 +574,7 @@ export async function pgCreateManualQuestion(
     optionsJson: QuestionOption[];
     correctOption: string;
     commentary: string;
-  }
+  },
 ): Promise<QuestionItem> {
   const db = getPgDb();
   const cleanBoard = clampStr(payload.board, 'FGV', 2, 40);
@@ -629,16 +590,12 @@ export async function pgCreateManualQuestion(
       subject: clampStr(payload.subject, 'Direito Constitucional', 2, 80),
       topic: clampStr(payload.topic, 'Tópico Geral', 2, 140),
       organ: clampStr(payload.organ, 'Órgão Público', 2, 100),
-      year: Math.max(
-        1990,
-        Math.min(2035, Math.round(Number(payload.year) || 2025))
-      ),
+      year: Math.max(1990, Math.min(2035, Math.round(Number(payload.year) || 2025))),
       difficulty:
         payload.difficulty === 'Fácil' || payload.difficulty === 'Difícil'
           ? payload.difficulty
           : 'Média',
-      questionType:
-        payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+      questionType: payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
       statement: clampStr(payload.statement, 'Enunciado da questão.', 10, 5000),
       optionsJson: payload.optionsJson.slice(0, 5),
       correctOption: clampStr(payload.correctOption.toUpperCase(), 'A', 1, 5),
@@ -646,7 +603,7 @@ export async function pgCreateManualQuestion(
         payload.commentary,
         'Comentário cadastrado pela equipe editorial.',
         5,
-        5000
+        5000,
       ),
       sourceType: 'curated',
       createdByUserId: userId,
@@ -671,7 +628,7 @@ export async function pgUpdateQuestion(
     optionsJson: QuestionOption[];
     correctOption: string;
     commentary: string;
-  }
+  },
 ): Promise<QuestionItem> {
   const db = getPgDb();
   const [updated] = await db
@@ -682,16 +639,12 @@ export async function pgUpdateQuestion(
       subject: clampStr(payload.subject, 'Direito Constitucional', 2, 80),
       topic: clampStr(payload.topic, 'Tópico Geral', 2, 140),
       organ: clampStr(payload.organ, 'Órgão Público', 2, 100),
-      year: Math.max(
-        1990,
-        Math.min(2035, Math.round(Number(payload.year) || 2025))
-      ),
+      year: Math.max(1990, Math.min(2035, Math.round(Number(payload.year) || 2025))),
       difficulty:
         payload.difficulty === 'Fácil' || payload.difficulty === 'Difícil'
           ? payload.difficulty
           : 'Média',
-      questionType:
-        payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+      questionType: payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
       statement: clampStr(payload.statement, 'Enunciado da questão.', 10, 5000),
       optionsJson: payload.optionsJson.slice(0, 5),
       correctOption: clampStr(payload.correctOption.toUpperCase(), 'A', 1, 5),
@@ -699,7 +652,7 @@ export async function pgUpdateQuestion(
         payload.commentary,
         'Comentário cadastrado pela equipe editorial.',
         5,
-        5000
+        5000,
       ),
       updatedAt: new Date(),
     })
@@ -723,7 +676,7 @@ export async function pgSubmitAttempt(
     timeSpentSec?: number;
     profileId?: string | null;
     isBookmarked?: boolean;
-  }
+  },
 ): Promise<{
   isCorrect: boolean;
   correctOption: string;
@@ -740,8 +693,7 @@ export async function pgSubmitAttempt(
   if (!question) throw new Error('Questão não encontrada.');
 
   const cleanOption = clampStr(payload.selectedOption.toUpperCase(), 'A', 1, 5);
-  const isCorrect =
-    cleanOption === question.correctOption.trim().toUpperCase();
+  const isCorrect = cleanOption === question.correctOption.trim().toUpperCase();
 
   await db.insert(questionAttemptsTable).values({
     userId,
@@ -752,10 +704,7 @@ export async function pgSubmitAttempt(
     board: question.board,
     selectedOption: cleanOption,
     isCorrect,
-    timeSpentSec: Math.max(
-      1,
-      Math.min(3600, Math.round(Number(payload.timeSpentSec) || 45))
-    ),
+    timeSpentSec: Math.max(1, Math.min(3600, Math.round(Number(payload.timeSpentSec) || 45))),
     isBookmarked: Boolean(payload.isBookmarked),
   });
 
@@ -765,7 +714,7 @@ export async function pgSubmitAttempt(
     userId,
     'first_question',
     'Primeira Questão Resolvida',
-    'Iniciou sua jornada prática no banco de questões comentadas.'
+    'Iniciou sua jornada prática no banco de questões comentadas.',
   );
 
   return {
@@ -779,10 +728,7 @@ export async function pgSubmitAttempt(
 
 export async function pgListPdfImports(): Promise<PdfImportHistory[]> {
   const db = getPgDb();
-  const rows = await db
-    .select()
-    .from(pdfImportsTable)
-    .orderBy(desc(pdfImportsTable.createdAt));
+  const rows = await db.select().from(pdfImportsTable).orderBy(desc(pdfImportsTable.createdAt));
   return rows.map((r) => ({
     id: r.id,
     title: r.title,
@@ -815,15 +761,12 @@ export async function pgCommitPdfQuestions(
       correctOption: string;
       commentary: string;
     }[];
-  }
+  },
 ): Promise<{ insertedCount: number; user: UserProfile | null }> {
   const db = getPgDb();
   const cleanBoard = clampStr(payload.board, 'FGV', 2, 40);
   const cleanCareer = clampStr(payload.career, 'Tribunais', 2, 60);
-  const cleanYear = Math.max(
-    1990,
-    Math.min(2035, Math.round(Number(payload.year) || 2025))
-  );
+  const cleanYear = Math.max(1990, Math.min(2035, Math.round(Number(payload.year) || 2025)));
   const cleanItems = payload.items.slice(0, 200);
   const stamp = Date.now().toString().slice(-6);
 
@@ -857,45 +800,27 @@ export async function pgCommitPdfQuestions(
           career: cleanCareer,
           subject: clampStr(item.subject, 'Conhecimentos Gerais', 2, 80),
           topic: clampStr(item.topic, 'Tópico Extraído', 2, 140),
-          organ: clampStr(
-            item.organ || payload.title,
-            'Prova Personalizada',
-            2,
-            100
-          ),
+          organ: clampStr(item.organ || payload.title, 'Prova Personalizada', 2, 100),
           year: cleanYear,
           difficulty:
             item.difficulty === 'Fácil' || item.difficulty === 'Difícil'
               ? item.difficulty
               : 'Média',
-          questionType:
-            item.questionType === 'true_false'
-              ? 'true_false'
-              : 'multiple_choice',
-          statement: clampStr(
-            item.statement,
-            'Enunciado extraído do PDF.',
-            10,
-            5000
-          ),
+          questionType: item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+          statement: clampStr(item.statement, 'Enunciado extraído do PDF.', 10, 5000),
           optionsJson: validOpts,
           correctOption: clampStr(
             String(item.correctOption || validOpts[0]?.key || 'A').toUpperCase(),
             'A',
             1,
-            5
-          ),
-          commentary: clampStr(
-            item.commentary,
-            'Comentário gerado a partir do PDF.',
             5,
-            5000
           ),
+          commentary: clampStr(item.commentary, 'Comentário gerado a partir do PDF.', 5, 5000),
           sourceType: 'pdf_import',
           pdfImportId: pdfRow.id,
           createdByUserId: userId,
         };
-      })
+      }),
     );
   }
 
@@ -904,7 +829,7 @@ export async function pgCommitPdfQuestions(
     userId,
     'pdf_creator',
     'Curador de Provas PDF',
-    'Transformou um caderno PDF em questões comentadas no banco.'
+    'Transformou um caderno PDF em questões comentadas no banco.',
   );
 
   return { insertedCount: cleanItems.length, user: updatedUser };
@@ -917,10 +842,7 @@ export async function pgDeletePdfImport(pdfId: string): Promise<void> {
 
 export async function pgListScrapeHistory(): Promise<ScrapeJobHistory[]> {
   const db = getPgDb();
-  const rows = await db
-    .select()
-    .from(scrapeJobsTable)
-    .orderBy(desc(scrapeJobsTable.ranAt));
+  const rows = await db.select().from(scrapeJobsTable).orderBy(desc(scrapeJobsTable.ranAt));
   return rows.map((r) => ({
     id: r.id,
     sourceName: r.sourceName,
@@ -953,7 +875,7 @@ export async function pgSaveScrapedQuestions(
       correctOption: string;
       commentary: string;
     }[];
-  }
+  },
 ): Promise<{
   insertedCount: number;
   questions: QuestionItem[];
@@ -990,28 +912,20 @@ export async function pgSaveScrapedQuestions(
               item.difficulty === 'Fácil' || item.difficulty === 'Difícil'
                 ? item.difficulty
                 : 'Média',
-            questionType:
-              item.questionType === 'true_false'
-                ? 'true_false'
-                : 'multiple_choice',
+            questionType: item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
             statement: clampStr(item.statement, 'Enunciado coletado.', 10, 5000),
             optionsJson: validOpts,
             correctOption: clampStr(
               String(item.correctOption || validOpts[0]?.key || 'A').toUpperCase(),
               'A',
               1,
-              5
-            ),
-            commentary: clampStr(
-              item.commentary,
-              'Comentário estruturado na coleta.',
               5,
-              5000
             ),
+            commentary: clampStr(item.commentary, 'Comentário estruturado na coleta.', 5, 5000),
             sourceType: 'portal_scrape',
             createdByUserId: userId,
           };
-        })
+        }),
       )
       .returning();
     insertedQuestions = qRows.map((r) => mapQuestion(r, null));
@@ -1022,12 +936,7 @@ export async function pgSaveScrapedQuestions(
     .values({
       userId,
       sourceName: clampStr(payload.sourceName, 'Portal Oficial', 2, 160),
-      sourceUrl: clampStr(
-        payload.sourceUrl,
-        'https://www.cebraspe.org.br',
-        8,
-        500
-      ),
+      sourceUrl: clampStr(payload.sourceUrl, 'https://www.cebraspe.org.br', 8, 500),
       board: cleanBoard,
       career: cleanCareer,
       questionsImported: items.length,
@@ -1064,11 +973,7 @@ export async function pgListMockExamsAndRankings(userId: string): Promise<{
       .from(mockExamsTable)
       .where(eq(mockExamsTable.userId, userId))
       .orderBy(desc(mockExamsTable.createdAt)),
-    db
-      .select()
-      .from(usersTable)
-      .orderBy(desc(usersTable.xp))
-      .limit(20),
+    db.select().from(usersTable).orderBy(desc(usersTable.xp)).limit(20),
     db
       .select({
         userId: mockExamsTable.userId,
@@ -1080,10 +985,7 @@ export async function pgListMockExamsAndRankings(userId: string): Promise<{
   ]);
 
   const statMap = new Map(
-    allExamStats.map((s) => [
-      s.userId,
-      { bestScore: s.bestScore, examsCount: s.examsCount },
-    ])
+    allExamStats.map((s) => [s.userId, { bestScore: s.bestScore, examsCount: s.examsCount }]),
   );
 
   return {
@@ -1128,7 +1030,7 @@ export async function pgSubmitMockExam(
     cebraspePenalty: boolean;
     questionIds: string[];
     answers: Record<string, string>;
-  }
+  },
 ) {
   const db = getPgDb();
   const qRows = await db.select().from(questionsTable);
@@ -1155,11 +1057,8 @@ export async function pgSubmitMockExam(
     15,
     Math.min(
       3600,
-      Math.round(
-        (Number(payload.elapsedSeconds) || 300) /
-          Math.max(1, orderedQuestions.length)
-      )
-    )
+      Math.round((Number(payload.elapsedSeconds) || 300) / Math.max(1, orderedQuestions.length)),
+    ),
   );
 
   const attemptInserts: (typeof questionAttemptsTable.$inferInsert)[] = [];
@@ -1168,11 +1067,8 @@ export async function pgSubmitMockExam(
     const bucket = subjectMap.get(q.subject) || { total: 0, correct: 0 };
     bucket.total += 1;
 
-    const sel = payload.answers[q.id]
-      ? String(payload.answers[q.id]).trim().toUpperCase()
-      : null;
-    const isCorrect =
-      sel !== null && sel === q.correctOption.trim().toUpperCase();
+    const sel = payload.answers[q.id] ? String(payload.answers[q.id]).trim().toUpperCase() : null;
+    const isCorrect = sel !== null && sel === q.correctOption.trim().toUpperCase();
 
     if (!sel) {
       blankCount += 1;
@@ -1213,21 +1109,15 @@ export async function pgSubmitMockExam(
     await db.insert(questionAttemptsTable).values(attemptInserts);
   }
 
-  const rawNet = payload.cebraspePenalty
-    ? Math.max(0, correctCount - wrongCount)
-    : correctCount;
+  const rawNet = payload.cebraspePenalty ? Math.max(0, correctCount - wrongCount) : correctCount;
   const netScore =
-    orderedQuestions.length > 0
-      ? Math.round((rawNet / orderedQuestions.length) * 100)
-      : 0;
+    orderedQuestions.length > 0 ? Math.round((rawNet / orderedQuestions.length) * 100) : 0;
 
-  const breakdownJson = Array.from(subjectMap.entries()).map(
-    ([subject, val]) => ({
-      subject,
-      total: val.total,
-      correct: val.correct,
-    })
-  );
+  const breakdownJson = Array.from(subjectMap.entries()).map(([subject, val]) => ({
+    subject,
+    total: val.total,
+    correct: val.correct,
+  }));
 
   const [examRow] = await db
     .insert(mockExamsTable)
@@ -1238,12 +1128,9 @@ export async function pgSubmitMockExam(
       career: clampStr(payload.career, 'Todas', 2, 60),
       durationMinutes: Math.max(
         1,
-        Math.min(360, Math.round(Number(payload.durationMinutes) || 20))
+        Math.min(360, Math.round(Number(payload.durationMinutes) || 20)),
       ),
-      elapsedSeconds: Math.max(
-        0,
-        Math.min(21600, Math.round(Number(payload.elapsedSeconds) || 0))
-      ),
+      elapsedSeconds: Math.max(0, Math.min(21600, Math.round(Number(payload.elapsedSeconds) || 0))),
       totalQuestions: orderedQuestions.length,
       correctCount,
       wrongCount,
@@ -1268,7 +1155,7 @@ export async function pgSubmitMockExam(
     userId,
     'simulado_finisher',
     'Maratonista de Simulado',
-    'Concluiu um simulado cronometrado completo com diagnóstico.'
+    'Concluiu um simulado cronometrado completo com diagnóstico.',
   );
 
   return {
@@ -1303,10 +1190,7 @@ export async function pgGetAnalytics(userId: string): Promise<{
     .where(eq(questionAttemptsTable.userId, userId))
     .orderBy(desc(questionAttemptsTable.createdAt));
 
-  const buckets = new Map<
-    string,
-    { total: number; correct: number; totalSec: number }
-  >();
+  const buckets = new Map<string, { total: number; correct: number; totalSec: number }>();
   for (const att of attempts) {
     const b = buckets.get(att.subject) || {
       total: 0,
@@ -1337,9 +1221,7 @@ export async function pgGetAnalytics(userId: string): Promise<{
   };
 }
 
-export async function pgListSchedules(
-  userId: string
-): Promise<StudyScheduleItem[]> {
+export async function pgListSchedules(userId: string): Promise<StudyScheduleItem[]> {
   const db = getPgDb();
   const rows = await db
     .select()
@@ -1366,21 +1248,18 @@ export async function pgCreateSchedule(
     durationMinutes: number;
     subject: string;
     focusType: string;
-  }
+  },
 ): Promise<StudyScheduleItem> {
   const db = getPgDb();
   const [created] = await db
     .insert(studySchedulesTable)
     .values({
       userId,
-      dayOfWeek: Math.max(
-        0,
-        Math.min(6, Math.round(Number(payload.dayOfWeek) || 0))
-      ),
+      dayOfWeek: Math.max(0, Math.min(6, Math.round(Number(payload.dayOfWeek) || 0))),
       startTime: clampStr(payload.startTime, '19:00', 4, 10),
       durationMinutes: Math.max(
         10,
-        Math.min(480, Math.round(Number(payload.durationMinutes) || 90))
+        Math.min(480, Math.round(Number(payload.durationMinutes) || 90)),
       ),
       subject: clampStr(payload.subject, 'Disciplina', 2, 100),
       focusType: clampStr(payload.focusType, 'Questões', 2, 40),
@@ -1403,7 +1282,7 @@ export async function pgCreateSchedule(
 export async function pgUpdateSchedule(
   userId: string,
   scheduleId: string,
-  updates: { completed?: boolean; calendarEventId?: string }
+  updates: { completed?: boolean; calendarEventId?: string },
 ): Promise<StudyScheduleItem> {
   const db = getPgDb();
   const patch: Partial<typeof studySchedulesTable.$inferInsert> = {
@@ -1419,12 +1298,7 @@ export async function pgUpdateSchedule(
   const [updated] = await db
     .update(studySchedulesTable)
     .set(patch)
-    .where(
-      and(
-        eq(studySchedulesTable.id, scheduleId),
-        eq(studySchedulesTable.userId, userId)
-      )
-    )
+    .where(and(eq(studySchedulesTable.id, scheduleId), eq(studySchedulesTable.userId, userId)))
     .returning();
   if (!updated) throw new Error('Sessão do cronograma não encontrada.');
 
@@ -1440,37 +1314,20 @@ export async function pgUpdateSchedule(
   };
 }
 
-export async function pgDeleteSchedule(
-  userId: string,
-  scheduleId: string
-): Promise<void> {
+export async function pgDeleteSchedule(userId: string, scheduleId: string): Promise<void> {
   const db = getPgDb();
   await db
     .delete(studySchedulesTable)
-    .where(
-      and(
-        eq(studySchedulesTable.id, scheduleId),
-        eq(studySchedulesTable.userId, userId)
-      )
-    );
+    .where(and(eq(studySchedulesTable.id, scheduleId), eq(studySchedulesTable.userId, userId)));
 }
 
 export async function pgExportBackup(userId: string) {
   const db = getPgDb();
   const [[userRow], profiles, schedules, mockExams] = await Promise.all([
     db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1),
-    db
-      .select()
-      .from(studyProfilesTable)
-      .where(eq(studyProfilesTable.userId, userId)),
-    db
-      .select()
-      .from(studySchedulesTable)
-      .where(eq(studySchedulesTable.userId, userId)),
-    db
-      .select()
-      .from(mockExamsTable)
-      .where(eq(mockExamsTable.userId, userId)),
+    db.select().from(studyProfilesTable).where(eq(studyProfilesTable.userId, userId)),
+    db.select().from(studySchedulesTable).where(eq(studySchedulesTable.userId, userId)),
+    db.select().from(mockExamsTable).where(eq(mockExamsTable.userId, userId)),
   ]);
 
   return {
@@ -1519,7 +1376,7 @@ export async function pgCreateForumPost(
     body: string;
     subject: string;
     questionId?: string | null;
-  }
+  },
 ): Promise<ForumPostItem> {
   const db = getPgDb();
   const [created] = await db
@@ -1552,7 +1409,7 @@ export async function pgCreateForumPost(
 export async function pgReplyForumPost(
   postId: string,
   authorName: string,
-  text: string
+  text: string,
 ): Promise<ForumPostItem> {
   const db = getPgDb();
   const [existing] = await db
@@ -1591,9 +1448,7 @@ export async function pgReplyForumPost(
   };
 }
 
-export async function pgUpvoteForumPost(
-  postId: string
-): Promise<ForumPostItem> {
+export async function pgUpvoteForumPost(postId: string): Promise<ForumPostItem> {
   const db = getPgDb();
   const [updated] = await db
     .update(forumPostsTable)
@@ -1618,9 +1473,7 @@ export async function pgUpvoteForumPost(
   };
 }
 
-export async function pgListChatMessages(
-  room: string
-): Promise<ChatMessageItem[]> {
+export async function pgListChatMessages(room: string): Promise<ChatMessageItem[]> {
   const db = getPgDb();
   const rows = await db
     .select()
@@ -1629,16 +1482,14 @@ export async function pgListChatMessages(
     .orderBy(desc(chatMessagesTable.createdAt))
     .limit(50);
 
-  return rows
-    .reverse()
-    .map((r) => ({
-      id: r.id,
-      room: r.room,
-      authorName: r.authorName,
-      authorLevel: r.authorLevel,
-      message: r.message,
-      createdAt: r.createdAt.toISOString(),
-    }));
+  return rows.reverse().map((r) => ({
+    id: r.id,
+    room: r.room,
+    authorName: r.authorName,
+    authorLevel: r.authorLevel,
+    message: r.message,
+    createdAt: r.createdAt.toISOString(),
+  }));
 }
 
 export async function pgSaveChatMessage(
@@ -1646,7 +1497,7 @@ export async function pgSaveChatMessage(
   authorName: string,
   authorLevel: number,
   room: string,
-  message: string
+  message: string,
 ): Promise<ChatMessageItem> {
   const db = getPgDb();
   const [created] = await db
@@ -1672,17 +1523,13 @@ export async function pgSaveChatMessage(
 
 export async function pgFindUserById(userId: string): Promise<UserProfile | null> {
   const db = getPgDb();
-  const [row] = await db
-    .select()
-    .from(usersTable)
-    .where(eq(usersTable.id, userId))
-    .limit(1);
+  const [row] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
   return row ? mapUser(row) : null;
 }
 
 export async function pgFindQuestionById(
   questionId: string,
-  userId?: string
+  userId?: string,
 ): Promise<QuestionItem | null> {
   const db = getPgDb();
   const [row] = await db
@@ -1705,8 +1552,8 @@ export async function pgFindQuestionById(
       .where(
         and(
           eq(questionAttemptsTable.userId, userId),
-          eq(questionAttemptsTable.questionId, questionId)
-        )
+          eq(questionAttemptsTable.questionId, questionId),
+        ),
       )
       .orderBy(desc(questionAttemptsTable.createdAt))
       .limit(1);
@@ -1724,15 +1571,13 @@ export async function pgFindQuestionById(
 
 export async function pgFindMockExamById(
   examId: string,
-  userId: string
+  userId: string,
 ): Promise<MockExamRecord | null> {
   const db = getPgDb();
   const [row] = await db
     .select()
     .from(mockExamsTable)
-    .where(
-      and(eq(mockExamsTable.id, examId), eq(mockExamsTable.userId, userId))
-    )
+    .where(and(eq(mockExamsTable.id, examId), eq(mockExamsTable.userId, userId)))
     .limit(1);
   if (!row) return null;
   return {
@@ -1752,9 +1597,7 @@ export async function pgFindMockExamById(
   };
 }
 
-export async function pgFindPdfImportById(
-  pdfId: string
-): Promise<PdfImportHistory | null> {
+export async function pgFindPdfImportById(pdfId: string): Promise<PdfImportHistory | null> {
   const db = getPgDb();
   const [row] = await db
     .select()
