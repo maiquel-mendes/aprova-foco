@@ -59,7 +59,7 @@ Regras:
 - Breaking change: `feat(api)!: ...` ou rodapé `BREAKING CHANGE: <o que mudou e como migrar>`.
 - Escopo recomendado: `api`, `auth`, `firestore`, `postgres`, `ui`, `pwa`, `ai`, `scraper`, `ci`, `docs`, `deps`.
 - Um commit = uma intenção. Commits com arquivos fora do manifesto são rejeitados.
-- **Gate:** nenhum commit é criado antes do parecer `APROVADO` do revisor cobrindo 100% do diff; se houver P0 ou `BLOQUEANTE`, o autor corrige, emite novo manifesto e aguarda nova revisão.
+- **Gate:** nenhum commit é criado diretamente na `main`; commits na branch de trabalho podem preceder a revisão, que incide sobre o diff `main..branch`. O merge só ocorre após parecer `APROVADO` e gates verdes; se houver P0 ou `BLOQUEANTE`, o autor corrige na branch, emite novo manifesto e aguarda nova revisão.
 
 ### 4.2 Semantic Versioning + tags
 
@@ -184,7 +184,7 @@ Regras de hooks:
 
 ## 7. Limites e anti-padrões
 
-- ❌ Não criar commit/tag antes do parecer do revisor.
+- ❌ Não commitar diretamente na `main` nem criar tag antes do parecer; todo commit de alteração vai na branch de trabalho.
 - ❌ Não fazer push, merge ou force-push automatizado sem autorização explícita.
 - ❌ Não usar `git commit -am` — pode incluir arquivos fora do manifesto.
 - ❌ Não versionar `.env`, tokens ou credenciais.

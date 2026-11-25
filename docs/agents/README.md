@@ -57,7 +57,7 @@ Ao concluir, **todo agente que alterou arquivos** emite o manifesto abaixo. Ele 
 ```yaml
 agente: developer              # identidade do autor
 session_id: "<id da sessão>"
-branch: main
+branch: docs/ai-agents-specs   # branch de trabalho — nunca main
 arquivos_alterados:
   - path: src/server/routes/v1.ts
     intencao: "Adicionar endpoint de exportação de backup"
@@ -79,8 +79,8 @@ delegado_para_revisao: review
 
 **Validação pelo revisor:**
 
-- `git status --short`, `git diff --name-only`, `git diff --stat` e, se aplicável, `git diff --cached`.
-- Todo arquivo listado no manifesto existe no diff; todo arquivo no diff está no manifesto.
+- `git status --short`, `git diff <base>..HEAD --name-only`, `git diff <base>..HEAD --stat`, `git log --oneline <base>..HEAD` e, se aplicável, `git diff --cached` (com `<base>` = `main`).
+- Todo arquivo listado no manifesto existe no diff `main..HEAD` da branch; todo arquivo nesse diff está no manifesto.
 - Divergência → **rejeição da entrega**, não revisão parcial.
 - Arquivos untracked relevantes (ex.: `.kilo/`, novo teste) também entram no inventário.
 
@@ -101,6 +101,8 @@ O revisor, por sua vez, obedece a:
 ## 6. Fluxo de orquestração recomendado
 
 ```
+0. Criar branch de trabalho a partir da main
+                    ↓
 [Contexto] 00 → 01 Arquiteto (plano/ADR)
                     ↓
               02 Design (se houver UI)
@@ -111,19 +113,20 @@ O revisor, por sua vez, obedece a:
                     ↓
               05 Security (se houver superfície sensível)
                     ↓
-         Manifesto unificado de todos os autores
+      Commits na branch + manifesto unificado dos autores
                     ↓
-              06 Review (read-only, 100% do diff)
+        06 Review (read-only, 100% do diff main..HEAD)
                     ↓
         ┌───────────┴───────────┐
    APROVADO              BLOQUEANTE/PENDENTE
         ↓                         ↓
-   07 Versionamento        autores corrigem
-   (commit/PR/CI)                ↓
+   07 Versionamento        autores corrigem na branch
+   (PR / gates / merge            ↓
+    --no-ff na main)
                           novo manifesto → nova revisão
 ```
 
-**Ponto de gate:** o agente de versionamento só cria commit/PR/tag quando o parecer do revisor cobre 100% do diff e não há achados `BLOQUEANTE` nem `P0` pendentes.
+**Ponto de gate:** os commits ocorrem na branch de trabalho; a `main` só recebe merge (`--no-ff`) após parecer `APROVADO` cobrindo 100% do diff `main..HEAD` da branch e gates verdes. Nunca commit direto na `main`.
 
 ---
 

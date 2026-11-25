@@ -41,12 +41,13 @@ Após **qualquer** alteração de código ou config executável, incluindo:
 
 ```bash
 git status --short
-git diff --name-only
-git diff --stat
-git diff --cached --name-only    # se houver mudanças staged
+git diff <base>..HEAD --name-only    # <base> = main (ex.: git diff main..HEAD)
+git diff <base>..HEAD --stat
+git log --oneline <base>..HEAD
+git diff --cached --name-only        # se houver mudanças staged
 ```
 
-Inclua arquivos untracked relevantes (novo teste, novo config, `.kilo/`). **Se o inventário divergir do manifesto, rejeite a entrega e pare.** Não revisar parcialmente para "ganhar tempo".
+Quando o trabalho já está commitado em uma branch, o diff útil é `main..HEAD` — a árvore de trabalho pode estar limpa e um `git diff` simples não mostrar nada. Inclua arquivos untracked relevantes (novo teste, novo config, `.kilo/`). **Se o inventário divergir do manifesto, rejeite a entrega e pare.** Não revisar parcialmente para "ganhar tempo".
 
 ### Passo 2 — Conferência do manifesto
 
