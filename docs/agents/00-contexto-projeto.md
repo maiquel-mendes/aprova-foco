@@ -113,7 +113,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 ## 6. API HTTP, WebSocket e PWA
 
-**`server.ts`:** `GET /api/health`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB, filtro MIME PDF), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth`, **sem `requireRole`** — lacuna conocida), WebSocket em `/ws`. CORS só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`.
+**`server.ts`:** `GET /api/health`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB, filtro MIME PDF), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth`, **sem `requireRole`** — lacuna conhecida), WebSocket em `/ws`. CORS só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`.
 
 **`src/server/routes/v1.ts`:** auth (`/auth/register`, `/auth/login`), perfil (`/me`, `/me/preferences`, `/me/profiles`, `/workspace/sync`), admin (`/admin/users`), questões (CRUD + `/offline-pack` + `/attempt`), PDFs, scraper, simulados, analytics/schedules/backup, comunidade (`/forum`, `/chat/:room`). A antiga rota `/workspace/sync` continua existindo como hidratação de conta.
 
