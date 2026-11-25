@@ -6,12 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": [
-      "**",
-      "!package-lock.json",
-      "!firebase-applet-config.json",
-      "!firebase-blueprint.json"
-    ]
+    "includes": ["**", "!package-lock.json"]
   },
   "formatter": {
     "enabled": true,
