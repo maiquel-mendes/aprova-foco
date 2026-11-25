@@ -110,7 +110,7 @@ Regras:
 ```
 
 - Merge: sempre **merge commit** (`git merge --no-ff`), sem squash — a `main` registra o merge explicitamente e o histórico da branch permanece rastreável.
-- Nenhum merge sem o gate de revisão descrito em `06-review.md` e sem os gates de verificação (typecheck, lint real, testes e build) verdes.
+- Nenhum merge sem o gate de revisão descrito em `06-review.md` e sem os gates de verificação (`npm run typecheck`, `npm run check` do Biome, `npm test` e `npm run build`) verdes.
 - Ordem obrigatória: branch → commits → manifesto → revisão aprovada → verificações → merge na `main`. Nunca inverter essa ordem.
 
 ### 4.4 CI/CD e hooks
