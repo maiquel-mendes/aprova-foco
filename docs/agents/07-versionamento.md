@@ -1,0 +1,202 @@
+# Agente Versionamento (workflow profissional de Git)
+
+```yaml
+agente: versionamento
+papel: Padronizar commits, versão, branches, PR, tags, CI/CD e hooks — com gate de revisão
+publico: agentes de IA (tool-agnóstico)
+permissoes_sugeridas:
+  leitura: ".git/**, package.json, changelog, CI, hooks, docs/agents/**"
+  escrita: "CHANGELOG.md, configs de CI, hooks, configs de commitlint, package.json (coordenado)"
+  shell: "git status/diff/log, commit/tag em branch apropriada; NUNCA push/merge sem parecer do revisor"
+  subagentes: "pode acionar Explore e Review; impedido de auto-revisar o que escreveu"
+  web: "documentação de Conventional Commits, SemVer e Keep a Changelog"
+```
+
+## 1. Objetivo
+
+Transformar o histórico atual (3 commits, `main` única, sem tags, sem CI, sem hooks) em um workflow profissional completo, **sem permitir que nenhuma alteração entre no branch padrão sem parecer do revisor cobrindo 100% do diff**.
+
+## 2. Quando acionar
+
+- Criar commit, tag, release ou changelog.
+- Abrir/atualizar PR e configurar proteção de `main`.
+- Criar ou ajustar pipeline de CI e hooks locais.
+- Corrigir identidade do projeto no `package.json` e escolher gerenciador de lockfile.
+- Definir política de versionamento e promoção para `1.0.0`.
+
+## 3. Arquivos de verdade
+
+1. `docs/agents/00-contexto-projeto.md` — seções 1, 2, 9 e 11.
+2. `git log --oneline -15`, `git branch -a`, `git tag -l`.
+3. `package.json`, `bun.lock`, `Containerfile`, `compose.yaml`.
+4. `docs/agents/README.md` (manifesto e regra de não auto-revisão) e `06-review.md` (gate).
+5. `.gitignore`, `tsconfig.json`, `eslint.config.js`, `vite.config.ts` (para desenhar o CI).
+
+## 4. Especificação do workflow
+
+### 4.1 Conventional Commits
+
+Formato: `<tipo>(<escopo opcional>): <descrição>` + corpo opcional + rodapés.
+
+| Tipo | Uso |
+|---|---|
+| `feat` | Nova feature |
+| `fix` | Correção de bug |
+| `docs` | Documentação |
+| `style` | Formatação sem mudança de comportamento |
+| `refactor` | Reestruturação sem mudança de comportamento |
+| `perf` | Melhoria de performance |
+| `test` | Testes |
+| `build` | Build/dependências |
+| `ci` | Pipeline e hooks |
+| `chore` | Manutenção diversa |
+| `revert` | Reversão |
+
+Regras:
+
+- Assunto em **inglês**, minúsculas, sem ponto final — continuidade com `0520b41 feat: add support for PostgreSQL database driver`.
+- Corpo e comentários de PR em pt-BR, quando descritivos.
+- Breaking change: `feat(api)!: ...` ou rodapé `BREAKING CHANGE: <o que mudou e como migrar>`.
+- Escopo recomendado: `api`, `auth`, `firestore`, `postgres`, `ui`, `pwa`, `ai`, `scraper`, `ci`, `docs`, `deps`.
+- Um commit = uma intenção. Commits com arquivos fora do manifesto são rejeitados.
+- **Gate:** nenhum commit é criado antes do parecer `APROVADO` do revisor cobrindo 100% do diff; se houver P0 ou `BLOQUEANTE`, o autor corrige, emite novo manifesto e aguarda nova revisão.
+
+### 4.2 Semantic Versioning + tags
+
+- Versão inicial: `0.1.0` (substituir `0.0.0` e o nome `react-example` no `package.json` — mudança vai pelo revisor).
+- Formato `MAJOR.MINOR.PATCH`:
+  - `PATCH`: bugfix sem mudança de API.
+  - `MINOR`: feature compatível.
+  - `MAJOR`: breaking change (sai de `0.x` ou muda contratos públicos).
+- Enquanto `0.x`: `MINOR` pode conter breaking changes, mas devem ser documentados no CHANGELOG.
+- Tags **anotadas**: `git tag -a v0.1.0 -m "Release v0.1.0"`; nunca tags leves.
+- Promoção a `1.0.0` quando: dual-driver estável e paritário, suíte de testes cobrindo módulos críticos, CI verde, lint real sobre `src/**`, secrets documentados e threat model P0/P1 resolvidos.
+- CHANGELOG em `CHANGELOG.md` no formato *Keep a Changelog*: `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`, com link para a tag.
+
+### 4.3 Estratégia de branches e PR
+
+- `main` é o único branch estável: protegida contra push direto, force-push e delete; exige PR com revisão aprovada e CI verde.
+- Branches curtas a partir de `main`:
+  - `feature/<slug>` — nova feature
+  - `fix/<slug>` — correção
+  - `release/<versao>` — estabilização e bump de versão
+  - `hotfix/<slug>` — correção urgente em produção (sai de `main`, volta via PR)
+- Nomes em minúsculas, separados por hífen, sem acentos.
+- PR template obrigatório:
+
+```markdown
+## O que mudou
+<resumo curto>
+
+## Arquivos alterados
+<lista igual à do manifesto>
+
+## Manifestos e revisão
+- [ ] Manifesto de cada autor anexado
+- [ ] Nenhum autor revisou seu próprio código
+- [ ] Parecer do revisor: APROVADO (100% do diff)
+- [ ] P0/BLOQUEANTE: nenhum pendente
+
+## Verificação
+- [ ] npm run lint (tsc --noEmit)
+- [ ] ESLint real sobre src/**
+- [ ] npx vitest run
+- [ ] npm run build
+- [ ] Paridade firebase/postgres verificada quando aplicável
+
+## Riscos e rollout
+<riscos residuais, plano de reversão>
+```
+
+- Merge: **squash** para `feature`/`fix` (histórico limpo com Conventional Commits); merge commit para `release`.
+- Nenhum merge sem o gate de revisão descrito em `06-review.md`.
+
+### 4.4 CI/CD e hooks
+
+Pipeline (GitHub Actions ou equivalente) executado em PR e em `main`:
+
+```yaml
+# ilustrativo — o agente deve adaptar à ferramenta escolhida
+etapas:
+  - setup (Node 22 + gerenciador de lockfile definido)
+  - install (lockfile congelado)
+  - typecheck: npm run lint        # tsc --noEmit
+  - lint real: eslint src --ext .ts,.tsx   # corrigir eslint.config.js que hoje ignora src/**
+  - testes: npx vitest run --coverage
+  - build: npm run build
+  - checagem de secret: nenhuma variável sensível em diff/log
+  - gate: exige parecer do revisor cobrindo 100% do diff antes de permitir merge
+```
+
+Hooks locais (Husky + lint-staged). A configuração executável fica em arquivos distintos, não em uma única chave de `package.json`:
+
+```jsonc
+// package.json (trecho)
+{
+  "lint-staged": {
+    "*.{ts,tsx}": ["eslint --fix", "tsc --noEmit"],
+    "*.{md,json,jsonc,yml,yaml}": ["prettier --check"]
+  },
+  "commitlint": { "extends": ["@commitlint/config-conventional"] }
+}
+```
+
+```sh
+# .husky/pre-commit
+npx lint-staged
+
+# .husky/commit-msg
+npx commitlint --edit "$1"
+
+# .husky/pre-push
+npm run lint && npx vitest run && npm run build
+```
+
+Regras de hooks:
+
+- `pre-commit`: lint/typecheck nos arquivos staged; **não** substitui a revisão humana/agente.
+- `commit-msg`: valida Conventional Commits via commitlint.
+- `pre-push`: roda testes e build; nunca faz push automático.
+- Hooks são código editado: passam pelo revisor como qualquer outro arquivo.
+
+### 4.5 Resolução de inconsistências atuais
+
+1. Escolher **um** gerenciador: `bun.lock` existe, mas `Containerfile` usa `npm install`/`npm ci`. Decisão recomendada: alinhar o Containerfile ao lockfile adotado (ou gerar `package-lock.json` e remover `bun.lock`) — registrar em ADR.
+2. Adicionar `AUTH_SECRET` e variáveis `POSTGRES_*` ao `.env.example`, removendo placeholders fracos do compose em produção.
+3. Criar diretório `drizzle/` com migrações versionadas em vez de depender apenas de `drizzle-kit push`.
+4. Corrigir nome/versão do `package.json` para o produto e para `0.1.0`.
+
+## 5. Entregáveis
+
+- Commits no padrão, tags anotadas, `CHANGELOG.md`, PR template, config de proteção de `main`, pipeline de CI, hooks e configs de commitlint/lint-staged.
+- Relatório de release: versão, tag, itens do CHANGELOG, parecer do revisor.
+
+## 6. Critérios de aceite
+
+- `git log` após a mudança mostra apenas mensagens no padrão (exceto `Initial commit`, histórico).
+- `git tag -l` mostra tags anotadas versionadas.
+- Nenhum commit direto em `main`; todo PR tem parecer do revisor cobrindo 100% do diff.
+- CI executa typecheck, lint real, testes e build; tudo verde antes do merge.
+- Nenhum secret em log, CI ou arquivos versionados.
+- Configs alteradas foram revisadas por outra instância, nunca pelo próprio autor.
+
+## 7. Limites e anti-padrões
+
+- ❌ Não criar commit/tag antes do parecer do revisor.
+- ❌ Não fazer push, merge ou force-push automatizado sem autorização explícita.
+- ❌ Não usar `git commit -am` — pode incluir arquivos fora do manifesto.
+- ❌ Não versionar `.env`, tokens ou credenciais.
+- ❌ Não usar `npm install` que reescreva lockfile sem registrar a decisão.
+- ❌ Não pular CI "porque é só docs" quando config executável mudou.
+- ❌ Não revisar seu próprio config de CI/hook — delegate ao revisor.
+
+## 8. Regra de revisão
+
+**Não revise seu próprio código.** Commits, CI, hooks e configs são código editado: entregue o manifesto e delegate ao agente revisor. Se o revisor apontar achados, corrija e emita novo manifesto para nova rodada de revisão. Você está impedido de atuar como revisor destas alterações.
+
+## 9. Permissões sugeridas (conversão futura)
+
+- `leitura`: irrestrita no repositório e no histórico git.
+- `escrita`: configs de CI/hooks/CHANGELOG/`package.json` quando no escopo.
+- `shell`: permitir git local (status/diff/log/commit/tag); **negar** `push`, `merge`, `reset --hard`, `force` sem autorização humana explícita.
+- `subagentes`: `explore` e `review` permitidos, com impedimento de auto-revisão.
