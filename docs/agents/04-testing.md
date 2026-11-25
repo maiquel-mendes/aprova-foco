@@ -30,7 +30,7 @@ Ampliar a base de testes iniciada com Vitest 5.1.2 (script `test`, suíte de `va
 2. `package.json` (scripts) e `tsconfig.json` (sem `strict`; atenção aos tipos).
 3. `src/server/auth/localJwt.ts` — scrypt, HMAC, expiração, `timingSafeEqual`.
 4. `src/server/scraper.ts` — `validateOfficialScrapeUrl`, allowlist, bloqueio de IPs privados.
-5. `src/repositories/contracts.ts`, `BaseRepository.ts`, `index.ts` — contratos para testes de paridade.
+5. `src/repositories/contracts.ts`, `BaseRepository.ts`, `index.ts` — contratos para testes de coerência cliente/servidor.
 6. `src/lib/api.ts`, `src/middleware/auth.ts`, `src/server/routes/v1.ts`, `server.ts`.
 7. `vite.config.ts` — para integrar Vitest ao mesmo pipeline do Vite.
 
@@ -41,16 +41,16 @@ Ampliar a base de testes iniciada com Vitest 5.1.2 (script `test`, suíte de `va
 - **Framework:** Vitest (alinhado ao Vite), `@testing-library/react` + `@testing-library/jest-dom` para componentes, `supertest` para rotas Express, `jsdom` para ambiente DOM.
 - **Scripts:** `test` (run), `test:watch`, `test:coverage` — adicionados ao `package.json` **coordenando com o agente de versionamento** (o arquivo é config executável e também passa pelo revisor).
 - **Convenção:** `*.test.ts` / `*.test.tsx` ao lado do código ou em `tests/` espelhando a estrutura; nomes descritivos em pt-BR ou inglês, desde que consistentes.
-- **Isolamento:** nenhum teste usa rede, Firebase real, Postgres real ou `GEMINI_API_KEY` real. Variáveis de ambiente são fixadas em setup com valores de teste.
+- **Isolamento:** nenhum teste usa rede, Postgres real ou `GEMINI_API_KEY` real. Variáveis de ambiente são fixadas em setup com valores de teste.
 - **Cobertura:** meta inicial nos módulos puros e de segurança; `coverage/` já é ignorado pelo `.gitignore`.
 
 ### 4.2 Prioridades de cobertura
 
 1. `localJwt.ts`: hash de senha, verificação de token, expiração, assinatura inválida, ausência de `AUTH_SECRET`.
 2. `validateOfficialScrapeUrl` e helpers do scraper: allowlist, localhost, IPs privados, `.local`/`.internal`, protocolos não-HTTP(S), redirects.
-3. **Testes de contrato compartilhados:** uma suíte única executada contra o adaptador Firebase (fake) e o adaptador Postgres (fake HTTP), garantindo paridade de assinatura e payload — inclui os pontos divergentes (`createForumPost`, `saveChatMessage`, `MockExamSubmitPayload`).
+3. **Testes de contrato compartilhados:** suíte que compara assinatura e payload entre adaptador cliente e rotas (fake HTTP), incluindo os pontos divergentes (`createForumPost`, `saveChatMessage`, `MockExamSubmitPayload`).
 4. `apiFetch`: base URL, header Bearer, Content-Type para FormData, parser de erro.
-5. `requireAuth` / `requireRole`: comportamento nos dois drivers, inclusive a lacuna conhecida do modo Firebase.
+5. `requireAuth` / `requireRole`: token inválido, ausência de papel, acesso negado e a lacuna das rotas `/api/ai/*` sem `requireRole`.
 6. Rotas `/api/v1`: register/login, RBAC de admin, CRUD de questões, limites de tamanho, salas de chat.
 7. WebSocket: validação de sala, truncamento de mensagem/nome, cliente sem token em modo read-only, spoofing de `authorName`.
 8. Componentes: estados de loading/vazio/erro e acessibilidade mínima.
@@ -95,17 +95,17 @@ describe('localJwt', () => {
 
 ## 6. Critérios de aceite
 
-- `npx vitest run` passa do zero, sem `GEMINI_API_KEY`, `DATABASE_URL` ou Firebase.
+- `npx vitest run` passa do zero, sem `GEMINI_API_KEY` ou `DATABASE_URL`.
 - Testes não compartilham estado; ordem de execução não altera resultado.
 - Cada mudança do developer coberta por pelo menos um teste relevante, ou lacuna explicitamente justificada.
-- Suíte de contrato prova paridade nos pontos divergentes conhecidos.
+- Suíte de contrato prova coerência de payload nos pontos divergentes conhecidos.
 - Nenhum teste contém segredo real, e-mail real de bootstrap admin ou token real.
 - Revisão delegada; nenhuma autoaprovação da suíte escrita.
 
 ## 7. Limites e anti-padrões
 
 - ❌ Não usar testes que "passam" com `expect(true).toBe(true)` ou snapshots sem significado.
-- ❌ Não depender de `firebase-tools` MCP, Firestore emulator ou Postgres rodando.
+- ❌ Não depender de Postgres rodando, emulator ou credenciais de terceiros.
 - ❌ Não mockar o próprio comportamento que se quer testar (ex.: mock de `verifyToken` em teste de `verifyToken`).
 - ❌ Não alterar código de produção para fazer teste passar sem registrar a mudança no manifesto.
 - ❌ Não introduzir Jest/Mocha paralelo ao Vitest sem justificativa em ADR.

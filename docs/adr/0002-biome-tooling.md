@@ -6,7 +6,7 @@
 
 ## Contexto
 
-Hoje `npm run lint` é apenas `tsc --noEmit`. O `eslint.config.js` existe, mas não cobre `src/**`, e não há formatter configurado. O único plugin ESLint relevante é `@firebase/eslint-plugin-security-rules`, que deixa de fazer sentido com o ADR-0001.
+Na época desta decisão, `npm run lint` era apenas `tsc --noEmit`. O `eslint.config.js` existia, mas não cobria `src/**`, e não havia formatter configurado. O único plugin ESLint relevante era `@firebase/eslint-plugin-security-rules`, que deixou de fazer sentido com o ADR-0001 e foi removido junto com o Firebase na Branch C. A decisão foi implementada na Branch A.
 
 Ferramentas separadas de lint e formatação significam duas configurações, duas versões e conflitos entre regras de estilo — custo desproporcional para um MVP que quer poucas bibliotecas.
 

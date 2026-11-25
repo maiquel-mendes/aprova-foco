@@ -1,6 +1,6 @@
 # ADRs — AprovaFoco
 
-Decisões de arquitetura e infraestrutura. Cada ADR é curto, imutável após aceito e registra contexto → decisão → alternativas → consequências. Correções viram um novo ADR que referencia o anterior; nunca reescrevem o antigo.
+Decisões de arquitetura e infraestrutura. Cada ADR é curto e registra contexto → decisão → alternativas → consequências. A **decisão** é imutável após aceita; correções de conteúdo viram um novo ADR que referencia o anterior. A seção opcional **Estado de implementação** é o único trecho que pode ser atualizado conforme as branches entregam a decisão.
 
 | # | Título | Status | Data |
 |---|---|---|---|

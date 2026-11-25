@@ -41,7 +41,7 @@ Manter a identidade visual e o comportamento de interface do AprovaFoco consiste
 4. **Garantir responsividade:** topbar com 3 zonas no desktop; bottom nav com altura ≤15% no mobile; tabelas/listas com alternativa para telas pequenas.
 5. **Acessibilidade mínima obrigatória:** `aria-label` em controles sem texto, `role="dialog"` + `aria-modal` em modais, foco visível, contraste, ordem de leitura e alvos de toque adequados.
 6. **Coerência de dados:** exibir somente campos existentes em `src/types.ts`; não inventar campos de domínio na UI.
-7. **Integração:** usar `apiFetch`/`getRepositories()` para dados; nunca embutir acesso direto a Firestore, SQL ou token.
+7. **Integração:** usar `apiFetch`/`getRepositories()` para dados; nunca embutir acesso direto a Drizzle, IndexedDB de domínio ou token próprio.
 
 ## 5. Entregáveis
 
@@ -67,7 +67,7 @@ Manter a identidade visual e o comportamento de interface do AprovaFoco consiste
 
 ## 6. Critérios de aceite
 
-- Build e typecheck passam (`npm run build`, `npm run lint`).
+- Build, Biome e typecheck passam (`npm run build`, `npm run check`, `npm run typecheck`).
 - Nenhuma string de interface em inglês (exceto termos técnicos consolidados, como "PWA").
 - O componente é utilizável em desktop e mobile sem overflow horizontal.
 - Todos os estados listados no entregável existem no código.

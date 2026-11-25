@@ -8,8 +8,8 @@ Este diretório contém as especificações **canônicas**, em português e inde
 
 ## 1. Princípios não negociáveis
 
-1. **Fronteira de dados.** Toda feature de domínio passa pelos contratos em `src/repositories/contracts.ts`. A UI nunca acessa Firestore, Drizzle ou `fetch` diretamente.
-2. **Paridade de drivers.** Firebase e Postgres são implementações equivalentes do mesmo contrato. Uma feature só está pronta quando **ambas** estão prontas e testadas.
+1. **Fronteira de dados.** Toda feature de domínio passa pelos contratos em `src/repositories/contracts.ts`. A UI consome `getRepositories()`, `getAuthProvider()` e `apiFetch`; nunca acessa Drizzle, IndexedDB ou `fetch` com token próprio diretamente.
+2. **Backend único.** Express + Drizzle + Postgres é o único backend (ADR-0001). Uma feature só está pronta quando o contrato, a rota `/api/v1/*`, o adaptador Postgres e os testes correspondentes estão alinhados.
 3. **Nenhum agente revisa o próprio código.** Todo trabalho é entregue com um manifesto e delegado ao agente revisor, em sessão separada. Autor não emite veredito sobre seu próprio diff.
 4. **Revisor é somente leitura.** O agente revisor não edita, não escreve e não aplica correções. Ele reporta achados com severidade e `arquivo:linha`. Isso torna a auto-revisão impossível por construção.
 5. **Cobertura integral da revisão.** O revisor revisa **todo o código editado**, não uma amostra. Cada arquivo alterado recebe um veredito explícito.
@@ -24,7 +24,7 @@ Este diretório contém as especificações **canônicas**, em português e inde
 | # | Documento | Papel | Acionar quando |
 |---|---|---|---|
 | 00 | [`00-contexto-projeto.md`](./00-contexto-projeto.md) | Fonte de verdade do projeto | Antes de qualquer trabalho |
-| 01 | [`01-arquiteto.md`](./01-arquiteto.md) | Guardião da arquitetura e do dual-driver | Nova feature, mudança de contrato, decisão estrutural, ADR |
+| 01 | [`01-arquiteto.md`](./01-arquiteto.md) | Guardião da arquitetura e do backend único | Nova feature, mudança de contrato, decisão estrutural, ADR |
 | 02 | [`02-design.md`](./02-design.md) | Padrão visual, componentes, a11y e estados de UI | Nova tela, componente, ajuste de tema/responsividade |
 | 03 | [`03-developer.md`](./03-developer.md) | Implementação conforme convenções | Escrever ou alterar código de produção |
 | 04 | [`04-testing.md`](./04-testing.md) | Estratégia e escrita de testes | Criar testes, decidir framework, cobrir mudança |
@@ -62,18 +62,19 @@ arquivos_alterados:
   - path: src/server/routes/v1.ts
     intencao: "Adicionar endpoint de exportação de backup"
     riscos:
-      - "requireRole só é efetivo no driver postgres"
+      - "Rota sensível sem requireRole"
     testes_relacionados:
       - src/server/routes/v1.test.ts
   - path: src/repositories/contracts.ts
     intencao: "Ampliar IAppRepositories com novo método"
     riscos:
-      - "Requer implementação nos adaptadores firebase e postgres"
+      - "Requer contrato, rota /api/v1 e adaptador Postgres alinhados"
 verificacoes_executadas:
-  - "tsc --noEmit"
-  - "vitest run"
+  - "npm run typecheck"
+  - "npm run check"
+  - "npm test"
   - "npm run build"
-driver_afetado: [firebase, postgres]
+backend_afetado: postgres
 delegado_para_revisao: review
 ```
 
@@ -82,7 +83,7 @@ delegado_para_revisao: review
 - `git status --short`, `git diff <base>..HEAD --name-only`, `git diff <base>..HEAD --stat`, `git log --oneline <base>..HEAD` e, se aplicável, `git diff --cached` (com `<base>` = `main`).
 - Todo arquivo listado no manifesto existe no diff `main..HEAD` da branch; todo arquivo nesse diff está no manifesto.
 - Divergência → **rejeição da entrega**, não revisão parcial.
-- Arquivos untracked relevantes (ex.: `.kilo/`, novo teste) também entram no inventário.
+- Arquivos untracked relevantes (ex.: novo teste, novo workflow de CI) também entram no inventário.
 
 ---
 
