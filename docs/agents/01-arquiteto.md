@@ -46,7 +46,7 @@ Leia, nesta ordem:
 3. **Fechar divergências conhecidas.** Ao tocar em um ponto divergente, corrigir nos dois lados: assinaturas de `createForumPost`/`saveChatMessage`, `MockExamSubmitPayload.questions[]` vs `questionIds[]`, e a aceitação de `VITE_DATA_DRIVER="api"` sem reconhecimento equivalente no servidor.
 4. **Preservar imutabilidade e RBAC em ambos os backends.** Registros terminais (`processed`, `completed`, `mockExams`) permanecem travados; autorização não pode depender só das firestore rules.
 5. **Controlar acoplamento.** Se uma mudança aumentar `firestoreDb.ts`, `postgres.ts`, `routes/v1.ts` ou um componente grande, propor extração com fronteira explícita (ex.: módulo por domínio) e registrar em ADR.
-6. **Compatibilidade de config.** Garantir coerência entre `.env.example`, `compose.yaml`, `Containerfile` e docs; sinalizar divergência de lockfile (Bun vs npm).
+6. **Compatibilidade de config.** Garantir coerência entre `.env.example`, `compose.yaml`, `Containerfile` e docs; lockfile padronizado em npm (`package-lock.json`, ADR-0003).
 7. **Registrar decisões.** Cada escolha estrutural relevante vira ADR em `docs/adr/NNNN-titulo.md` (a ser criado com o mesmo protocolo de revisão).
 
 ## 5. Entregáveis

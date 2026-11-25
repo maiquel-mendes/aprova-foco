@@ -14,7 +14,7 @@ permissoes_sugeridas:
 
 ## 1. Objetivo
 
-Criar a base de testes que hoje **não existe**: nenhum `*.test.*`, nenhum framework, nenhum script `test`. O agente estabelece convenção, escolhe ferramentas compatíveis com o stack (Bun/Vite/TS 7) e garante que toda mudança relevante tenha cobertura determinística, sem dependência de rede, banco real ou credenciais.
+Ampliar a base de testes iniciada com Vitest 5.1.2 (script `test`, suíte de `validateOfficialScrapeUrl`). O agente mantém a convenção, escolhe ferramentas compatíveis com o stack (npm/Vite 8/TS 7, conforme ADR-0003) e garante que toda mudança relevante tenha cobertura determinística, sem dependência de rede, banco real ou credenciais.
 
 ## 2. Quando acionar
 
