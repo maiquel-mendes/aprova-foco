@@ -1,10 +1,10 @@
 import fs from 'node:fs';
-import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../../src/server/db/schema.ts';
 
-const migrationPath = path.resolve(process.cwd(), 'drizzle/0000_init.sql');
+const migrationPath = fileURLToPath(new URL('../../drizzle/0000_init.sql', import.meta.url));
 
 /**
  * Banco Postgres em memória para testes: motor real, sem servidor, rede ou secrets.
