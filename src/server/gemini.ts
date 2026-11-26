@@ -1,4 +1,10 @@
 import { GoogleGenAI, Type } from '@google/genai';
+import {
+  parseJsonPayload,
+  sanitizePromptData,
+  UNTRUSTED_DATA_INSTRUCTION,
+  wrapUntrustedData,
+} from './prompt-safety.ts';
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -19,6 +25,34 @@ export interface ExtractedQuestionItem {
   options: { key: string; text: string }[];
   correctOption: string;
   commentary: string;
+}
+
+/** Valida e normaliza a lista de questões devolvida pela IA. */
+export function parseQuestionItems(rawText: string | null | undefined): ExtractedQuestionItem[] {
+  const parsed = parseJsonPayload<unknown>(rawText, 20000);
+  if (!Array.isArray(parsed)) {
+    throw new Error('Resposta de IA não é uma lista de questões.');
+  }
+  if (parsed.length > 15) {
+    throw new Error('Resposta de IA excede o limite de questões.');
+  }
+  return parsed.map((item: unknown, index: number) => {
+    if (!item || typeof item !== 'object') {
+      throw new Error(`Questão ${index + 1} inválida.`);
+    }
+    const question = item as Partial<ExtractedQuestionItem>;
+    if (typeof question.statement !== 'string' || !Array.isArray(question.options)) {
+      throw new Error(`Questão ${index + 1} incompleta.`);
+    }
+    return {
+      ...(question as ExtractedQuestionItem),
+      difficulty:
+        question.difficulty === 'Fácil' || question.difficulty === 'Difícil'
+          ? question.difficulty
+          : 'Média',
+      questionType: question.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+    };
+  });
 }
 
 export interface AdaptiveDiagnosisResult {
@@ -54,9 +88,14 @@ export async function extractQuestionsFromPdf(
 
   const base64Pdf = pdfBuffer.toString('base64');
 
-  const prompt = `Você é um professor especialista em concursos públicos brasileiros.
-Analise o documento PDF anexado ("${metadata.title}", banca provável "${metadata.board}", carreira "${metadata.career}", ano ${metadata.year}).
-Extraia até 15 questões reais contidas no PDF (ou, caso o arquivo seja um edital ou material teórico de estudo sem questões prontas, elabore até 8 questões inéditas estilo ${metadata.board} diretamente baseadas nos tópicos do material).
+  const prompt = `${UNTRUSTED_DATA_INSTRUCTION}
+Você é um professor especialista em concursos públicos brasileiros.
+Analise o documento PDF anexado e os metadados não confiáveis abaixo.
+Título: ${wrapUntrustedData('title', metadata.title, 300)}
+Banca provável: ${wrapUntrustedData('board', metadata.board, 100)}
+Carreira: ${wrapUntrustedData('career', metadata.career, 100)}
+Ano: ${sanitizePromptData(metadata.year, 10)}
+Extraia até 15 questões reais contidas no PDF (ou, caso o arquivo seja um edital ou material teórico de estudo sem questões prontas, elabore até 8 questões inéditas estilo banca informada diretamente baseadas nos tópicos do material).
 Para cada questão, forneça:
 - subject (disciplina principal em português, ex.: Direito Constitucional, Língua Portuguesa, Direito Administrativo, Raciocínio Lógico, Direito Tributário, Direito Penal, Informática e TI, Conhecimentos Bancários)
 - topic (assunto específico)
@@ -124,14 +163,7 @@ Para cada questão, forneça:
     },
   });
 
-  const rawText = (response.text ?? '[]').trim();
-  const parsed = JSON.parse(rawText) as ExtractedQuestionItem[];
-  return parsed.map((item) => ({
-    ...item,
-    difficulty:
-      item.difficulty === 'Fácil' || item.difficulty === 'Difícil' ? item.difficulty : 'Média',
-    questionType: item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
-  }));
+  return parseQuestionItems(response.text);
 }
 
 export async function generateAdaptiveDiagnosis(payload: {
@@ -154,13 +186,14 @@ export async function generateAdaptiveDiagnosis(payload: {
     throw new Error('Chave de IA não configurada no servidor.');
   }
 
-  const prompt = `Atue como um mentor estratégico de concursos públicos com inteligência adaptativa.
-Analise os dados reais de desempenho do candidato abaixo e produza um diagnóstico prático focado no edital alvo:
-- Perfil ativo: ${payload.profileName}
-- Carreira: ${payload.career}
-- Banca alvo: ${payload.targetBoard}
-- Desempenho por disciplina: ${JSON.stringify(payload.subjectStats)}
-- Tópicos com erros recentes: ${JSON.stringify(payload.recentErrors)}
+  const prompt = `${UNTRUSTED_DATA_INSTRUCTION}
+Atue como um mentor estratégico de concursos públicos com inteligência adaptativa.
+Analise os dados de desempenho abaixo e produza um diagnóstico prático focado no edital alvo:
+- Perfil ativo: ${wrapUntrustedData('profile_name', payload.profileName, 200)}
+- Carreira: ${wrapUntrustedData('career', payload.career, 200)}
+- Banca alvo: ${wrapUntrustedData('target_board', payload.targetBoard, 200)}
+- Desempenho por disciplina: ${wrapUntrustedData('subject_stats', JSON.stringify(payload.subjectStats), 6000)}
+- Tópicos com erros recentes: ${wrapUntrustedData('recent_errors', JSON.stringify(payload.recentErrors), 6000)}
 
 Retorne um JSON estruturado em português contendo:
 1. summary: diagnóstico objetivo de 2 a 3 frases sobre os pontos fortes, gargalos de tempo/acerto e estratégia imediata.
@@ -211,8 +244,7 @@ Retorne um JSON estruturado em português contendo:
     },
   });
 
-  const text = (response.text ?? '{}').trim();
-  return JSON.parse(text) as AdaptiveDiagnosisResult;
+  return parseJsonPayload<AdaptiveDiagnosisResult>(response.text, 20000);
 }
 
 export async function generateQuestionTutorReply(payload: {
@@ -227,16 +259,18 @@ export async function generateQuestionTutorReply(payload: {
     throw new Error('Chave de IA não configurada no servidor.');
   }
 
+  const contents = `${UNTRUSTED_DATA_INSTRUCTION}
+Responda de forma clara, didática e direta em português (máximo 180 palavras), citando o fundamento legal, doutrinário ou gramatical aplicável.
+Banca: ${wrapUntrustedData('board', payload.board, 100)} | Disciplina: ${wrapUntrustedData('subject', payload.subject, 100)}
+Enunciado: ${wrapUntrustedData('statement', payload.statement, 4000)}
+Gabarito oficial: ${wrapUntrustedData('correct_option', payload.correctOption, 20)}
+Comentário base: ${wrapUntrustedData('commentary', payload.commentary, 2000)}
+
+Dúvida do estudante: ${wrapUntrustedData('user_question', payload.userQuestion, 2000)}`;
+
   const response = await ai.models.generateContent({
     model: 'gemini-4-hydrogen',
-    contents: `Banca: ${payload.board} | Disciplina: ${payload.subject}
-Enunciado: ${payload.statement}
-Gabarito oficial: ${payload.correctOption}
-Comentário base: ${payload.commentary}
-
-Dúvida do estudante: ${payload.userQuestion}
-
-Responda de forma clara, didática e direta em português (máximo 180 palavras), citando o fundamento legal, doutrinário ou gramatical aplicável.`,
+    contents,
   });
 
   return response.text?.trim() || 'Não foi possível gerar a explicação complementar neste momento.';

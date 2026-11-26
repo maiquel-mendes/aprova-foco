@@ -171,7 +171,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 3. ~~`AUTH_SECRET` com fallback silencioso~~ resolvido: obrigatório, sem fallback, documentado no `.env.example`.
 4. ~~WebSocket com token na query string e identidade spoofável~~ resolvido: sessão no handshake, sala validada e identidade lida do Postgres.
 5. PDF: filtro por MIME/extensão sem verificação de magic bytes; até 15 MB em memória.
-6. Scraper: `fetch` segue redirects e o allowlist valida apenas a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection).
+6. ~~Scraper: `fetch` segue redirects e o allowlist valida apenas a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection)~~ resolvido: redirects manuais revalidados na allowlist, limites de saltos/tamanho, dados externos delimitados como não confiáveis em `src/server/prompt-safety.ts` e respostas de IA com limite e validação.
 7. `correctOption`/`commentary` enviados ao cliente em `GET /api/v1/questions` — decisão de produto, mas registrar.
 8. `strict` desligado; Biome já cobre `src/**`, mas algumas regras seguem desligadas até limpeza incremental.
 
