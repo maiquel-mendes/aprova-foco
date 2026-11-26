@@ -63,7 +63,8 @@ src/
 │   └── api/                # HttpApiRepositories, BetterAuthApiAdapter
 └── server/                 # auth/{index,bootstrap,roles,headers,origins}.ts, db/{client,schema,seed}.ts, gemini.ts, scraper.ts,
                             # repositories/{PostgresRepository,postgres}.ts, routes/v1.ts
-server.ts                   # Express + /api/* + /ws
+├── server/app.ts           # factory createAppServer(): Express + /api/* + /ws
+server.ts                   # entrypoint: bootstrap, Vite/static e listen
 docs/PODMAN_LOCAL_DEV.md    # único guia operacional existente
 docs/adr/                   # decisões arquiteturais (ADR-0001 a 0003)
 docs/agents/                # especificações dos agentes
@@ -114,7 +115,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 ## 6. API HTTP, WebSocket e PWA
 
-**`server.ts`:** `GET /api/health`, `app.use('/api/auth', toNodeHandler(auth))` **antes** do `express.json()`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB, filtro MIME PDF), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth` + `requireRole('user','editor','admin')`), WebSocket em `/ws`. CORS com `Allow-Credentials` só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`. Middleware de CSRF exige `Origin` confiável ou `Sec-Fetch-Site: same-origin` em métodos que mutam estado; o `upgrade` de `/ws` valida `Origin` na mesma allowlist antes da sessão.
+**`src/server/app.ts` (montado por `server.ts`):** `GET /api/health`, `app.use('/api/auth', toNodeHandler(auth))` **antes** do `express.json()`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB, filtro MIME PDF), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth` + `requireRole('user','editor','admin')`), WebSocket em `/ws`. CORS com `Allow-Credentials` só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`. Middleware de CSRF exige `Origin` confiável ou `Sec-Fetch-Site: same-origin` em métodos que mutam estado; o `upgrade` de `/ws` valida `Origin` na mesma allowlist antes da sessão.
 
 **`src/server/routes/v1.ts`:** capacidade de login (`/auth/providers`), perfil (`/me`, `/me/preferences`, `/me/profiles`, `/workspace/sync`), admin (`/admin/users`), questões (CRUD + `/offline-pack` + `/attempt`), PDFs, scraper, simulados, analytics/schedules/backup, comunidade (`/forum`, `/chat/:room`). Login/registro/saída são endpoints do Better Auth em `/api/auth/*`. A antiga rota `/workspace/sync` continua existindo como hidratação de conta.
 

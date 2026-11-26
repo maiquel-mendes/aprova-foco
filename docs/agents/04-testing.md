@@ -31,7 +31,7 @@ Ampliar a base de testes iniciada com Vitest 5.1.2 (script `test`, suíte de `va
 3. `src/server/auth/{roles,headers,origins}.ts` — bootstrap, conversão de headers e allowlist/CSRF.
 4. `src/server/scraper.ts` — `validateOfficialScrapeUrl`, allowlist, bloqueio de IPs privados.
 5. `src/repositories/contracts.ts`, `BaseRepository.ts`, `index.ts` — contratos para testes de coerência cliente/servidor.
-6. `src/lib/api.ts`, `src/middleware/auth.ts`, `src/server/routes/v1.ts`, `server.ts`.
+6. `src/lib/api.ts`, `src/middleware/auth.ts`, `src/server/routes/v1.ts`, `src/server/app.ts`, `server.ts`.
 7. `vite.config.ts` — para integrar Vitest ao mesmo pipeline do Vite.
 
 ## 4. Responsabilidades
