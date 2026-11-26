@@ -165,7 +165,7 @@ Regras de hooks:
 
 1. ~~Escolher **um** gerenciador~~ **resolvido no ADR-0003**: npm com `package-lock.json`; `bun.lock` removido e `Containerfile` usa `npm ci`.
 2. ~~Adicionar `AUTH_SECRET` e variáveis `POSTGRES_*` ao `.env.example`, removendo placeholders fracos do compose~~ **resolvido na Branch B**.
-3. Criar diretório `drizzle/` com migrações versionadas em vez de depender apenas de `drizzle-kit push` (em aberto).
+3. ~~Criar diretório `drizzle/` com migrações versionadas~~ resolvido: `drizzle/0000_init.sql` e `drizzle/meta/` versionados; `drizzle-kit push` permanece apenas para dev local.
 4. ~~Corrigir nome/versão do `package.json` para o produto e para `0.1.0`~~ **resolvido na Branch B**.
 
 ## 5. Entregáveis

@@ -13,8 +13,8 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 | Branch padrão | `main`; toda alteração entra por branch e merge `--no-ff`; sem tags |
 | Idioma da UI e da documentação | Português do Brasil (pt-BR) |
 | Idioma dos commits | Inglês no assunto (`chore: remove firebase dual-driver`) |
-| Nome no `package.json` | `react-example` (pendente de correção) |
-| Versão no `package.json` | `0.0.0` (pendente de adoção de SemVer, proposta `0.1.0`) |
+| Nome no `package.json` | `aprovafoco` |
+| Versão no `package.json` | `0.1.0` (SemVer, fase inicial `0.x`) |
 | Gerenciador de lockfile | npm + `package-lock.json` (ADR-0003; `bun.lock` removido) |
 
 ---
@@ -29,7 +29,7 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 
 **Integrações:** `@google/genai` 3.6, `cheerio` 1.2, `lucide-react`, `motion`.
 
-**Qualidade:** Biome 2.6.9 (`check`/`format`, lint com regras ruidosas desligadas até limpeza incremental) + `tsc --noEmit`; Vitest 5.1.2 com suíte inicial de `validateOfficialScrapeUrl`; CI em GitHub Actions (ADR-0002, ADR-0003).
+**Qualidade:** Biome 2.6.9 (`check`/`format`, lint com regras ruidosas desligadas até limpeza incremental) + `tsc --noEmit`; Vitest 5.1.2 com 30 casos (scraper, auth puro, claims do Better Auth em PGlite e HTTP/WS); CI em GitHub Actions (ADR-0002, ADR-0003).
 
 | Comando | O que faz de fato |
 |---|---|
@@ -42,7 +42,8 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run check` | `biome check .` (lint + format) |
 | `npm test` | `vitest run` |
-| `npx drizzle-kit push` | aplica o schema ao Postgres (não há diretório `drizzle/` versionado) |
+| `npx drizzle-kit migrate` | aplica as migrações versionadas em `drizzle/` |
+| `npx drizzle-kit push` | sincroniza o schema diretamente; usar apenas em dev local |
 
 ---
 
@@ -62,7 +63,8 @@ src/
 │   └── api/                # HttpApiRepositories, BetterAuthApiAdapter
 └── server/                 # auth/{index,bootstrap,roles,headers,origins}.ts, db/{client,schema,seed}.ts, gemini.ts, scraper.ts,
                             # repositories/{PostgresRepository,postgres}.ts, routes/v1.ts
-server.ts                   # Express + /api/* + /ws
+├── server/app.ts           # factory createAppServer(): Express + /api/* + /ws
+server.ts                   # entrypoint: bootstrap, Vite/static e listen
 docs/PODMAN_LOCAL_DEV.md    # único guia operacional existente
 docs/adr/                   # decisões arquiteturais (ADR-0001 a 0003)
 docs/agents/                # especificações dos agentes
@@ -113,7 +115,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 ## 6. API HTTP, WebSocket e PWA
 
-**`server.ts`:** `GET /api/health`, `app.use('/api/auth', toNodeHandler(auth))` **antes** do `express.json()`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB, filtro MIME PDF), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth` + `requireRole('user','editor','admin')`), WebSocket em `/ws`. CORS com `Allow-Credentials` só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`. Middleware de CSRF exige `Origin` confiável ou `Sec-Fetch-Site: same-origin` em métodos que mutam estado; o `upgrade` de `/ws` valida `Origin` na mesma allowlist antes da sessão.
+**`src/server/app.ts` (montado por `server.ts`):** `GET /api/health`, `app.use('/api/auth', toNodeHandler(auth))` **antes** do `express.json()`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB, filtro MIME PDF), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth` + `requireRole('user','editor','admin')`), WebSocket em `/ws`. CORS com `Allow-Credentials` só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`. Middleware de CSRF exige `Origin` confiável ou `Sec-Fetch-Site: same-origin` em métodos que mutam estado; o `upgrade` de `/ws` valida `Origin` na mesma allowlist antes da sessão.
 
 **`src/server/routes/v1.ts`:** capacidade de login (`/auth/providers`), perfil (`/me`, `/me/preferences`, `/me/profiles`, `/workspace/sync`), admin (`/admin/users`), questões (CRUD + `/offline-pack` + `/attempt`), PDFs, scraper, simulados, analytics/schedules/backup, comunidade (`/forum`, `/chat/:room`). Login/registro/saída são endpoints do Better Auth em `/api/auth/*`. A antiga rota `/workspace/sync` continua existindo como hidratação de conta.
 
@@ -147,13 +149,13 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 | Item | Situação |
 |---|---|
-| Testes | Vitest 5.1.2; `tests/server/scraper.test.ts` (7 casos) e `tests/server/auth.test.ts` (casos de bootstrap, origens/CSRF e headers). Ainda sem fixtures compartilhadas e sem testes automatizados de integração HTTP/WS do Better Auth (cobertura manual documentada) |
+| Testes | Vitest 5.1.2; 30 casos: `scraper.test.ts` (7), `auth.test.ts` (12), `auth-integration.test.ts` (4, Better Auth real sobre PGlite) e `http-ws-security.test.ts` (7, CSRF/RBAC/WS via factory do servidor). Sem servidor Postgres, rede externa ou secrets |
 | Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`), mas `tsconfig.json` **sem `strict`** |
 | Biome | `biome.json` substitui ESLint/Prettier; `src/**` passa a ser lintado. Regras `noExplicitAny`, `noNonNullAssertion`, `useImportType`, `noLabelWithoutControl` etc. estão desligadas até limpeza incremental |
 | CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` |
 | Git hooks | Apenas samples em `.git/hooks/`; sem Husky/lint-staged |
 | Cobertura | `.gitignore` já ignora `coverage/`, mas não há ferramenta |
-| Migrações | `drizzle.config.ts` aponta para `./drizzle`, diretório inexistente; fluxo atual é `drizzle-kit push` |
+| Migrações | `drizzle/0000_init.sql` + `drizzle/meta/` versionados; `drizzle-kit migrate` aplica, `drizzle-kit push` fica restrito ao dev local |
 | Documentação | `docs/PODMAN_LOCAL_DEV.md`, `docs/agents/` (specs), `docs/adr/` (decisões), `metadata.json`, `.env.example` |
 | `.env.example` | Lista `AUTH_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` e `POSTGRES_*`; compose não tem mais fallback fraco de segredo |
 
