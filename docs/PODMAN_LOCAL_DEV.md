@@ -70,10 +70,10 @@ Com o container `aprovafoco-postgres` rodando:
 
 ```bash
 npm install
-npx drizzle-kit push
+npx drizzle-kit migrate
 ```
 
-O comando também cria as tabelas do Better Auth (`sessions`, `accounts`, `verifications`) e as colunas de papel/banimento em `users`. Na primeira execução da aplicação, o backend (`ensurePostgresSeeded()`) popula automaticamente as questões iniciais comentadas caso o banco esteja vazio.
+A migração versionada também cria as tabelas do Better Auth (`sessions`, `accounts`, `verifications`) e as colunas de papel/banimento em `users`. Para experimentar alterações de schema sem gerar uma migração, use `npx drizzle-kit push` apenas neste ambiente local. Na primeira execução da aplicação, o backend (`ensurePostgresSeeded()`) popula automaticamente as questões iniciais comentadas caso o banco esteja vazio.
 
 ---
 

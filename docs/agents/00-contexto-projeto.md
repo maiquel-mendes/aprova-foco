@@ -13,8 +13,8 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 | Branch padrão | `main`; toda alteração entra por branch e merge `--no-ff`; sem tags |
 | Idioma da UI e da documentação | Português do Brasil (pt-BR) |
 | Idioma dos commits | Inglês no assunto (`chore: remove firebase dual-driver`) |
-| Nome no `package.json` | `react-example` (pendente de correção) |
-| Versão no `package.json` | `0.0.0` (pendente de adoção de SemVer, proposta `0.1.0`) |
+| Nome no `package.json` | `aprovafoco` |
+| Versão no `package.json` | `0.1.0` (SemVer, fase inicial `0.x`) |
 | Gerenciador de lockfile | npm + `package-lock.json` (ADR-0003; `bun.lock` removido) |
 
 ---
@@ -29,7 +29,7 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 
 **Integrações:** `@google/genai` 3.6, `cheerio` 1.2, `lucide-react`, `motion`.
 
-**Qualidade:** Biome 2.6.9 (`check`/`format`, lint com regras ruidosas desligadas até limpeza incremental) + `tsc --noEmit`; Vitest 5.1.2 com suíte inicial de `validateOfficialScrapeUrl`; CI em GitHub Actions (ADR-0002, ADR-0003).
+**Qualidade:** Biome 2.6.9 (`check`/`format`, lint com regras ruidosas desligadas até limpeza incremental) + `tsc --noEmit`; Vitest 5.1.2 com 30 casos (scraper, auth puro, claims do Better Auth em PGlite e HTTP/WS); CI em GitHub Actions (ADR-0002, ADR-0003).
 
 | Comando | O que faz de fato |
 |---|---|
@@ -42,7 +42,8 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run check` | `biome check .` (lint + format) |
 | `npm test` | `vitest run` |
-| `npx drizzle-kit push` | aplica o schema ao Postgres (não há diretório `drizzle/` versionado) |
+| `npx drizzle-kit migrate` | aplica as migrações versionadas em `drizzle/` |
+| `npx drizzle-kit push` | sincroniza o schema diretamente; usar apenas em dev local |
 
 ---
 
@@ -147,13 +148,13 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 | Item | Situação |
 |---|---|
-| Testes | Vitest 5.1.2; `tests/server/scraper.test.ts` (7 casos) e `tests/server/auth.test.ts` (casos de bootstrap, origens/CSRF e headers). Ainda sem fixtures compartilhadas e sem testes automatizados de integração HTTP/WS do Better Auth (cobertura manual documentada) |
+| Testes | Vitest 5.1.2; 30 casos: `scraper.test.ts` (7), `auth.test.ts` (12), `auth-integration.test.ts` (4, Better Auth real sobre PGlite) e `http-ws-security.test.ts` (7, CSRF/RBAC/WS via factory do servidor). Sem servidor Postgres, rede externa ou secrets |
 | Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`), mas `tsconfig.json` **sem `strict`** |
 | Biome | `biome.json` substitui ESLint/Prettier; `src/**` passa a ser lintado. Regras `noExplicitAny`, `noNonNullAssertion`, `useImportType`, `noLabelWithoutControl` etc. estão desligadas até limpeza incremental |
 | CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` |
 | Git hooks | Apenas samples em `.git/hooks/`; sem Husky/lint-staged |
 | Cobertura | `.gitignore` já ignora `coverage/`, mas não há ferramenta |
-| Migrações | `drizzle.config.ts` aponta para `./drizzle`, diretório inexistente; fluxo atual é `drizzle-kit push` |
+| Migrações | `drizzle/0000_init.sql` + `drizzle/meta/` versionados; `drizzle-kit migrate` aplica, `drizzle-kit push` fica restrito ao dev local |
 | Documentação | `docs/PODMAN_LOCAL_DEV.md`, `docs/agents/` (specs), `docs/adr/` (decisões), `metadata.json`, `.env.example` |
 | `.env.example` | Lista `AUTH_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` e `POSTGRES_*`; compose não tem mais fallback fraco de segredo |
 
