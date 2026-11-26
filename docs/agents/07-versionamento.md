@@ -130,22 +130,23 @@ etapas:
   - gate: exige parecer do revisor cobrindo 100% do diff antes de permitir merge
 ```
 
-Hooks locais (Husky + lint-staged). A configuração executável fica em arquivos distintos, não em uma única chave de `package.json`:
+Hooks locais **implementados** (Husky 9 + lint-staged + commitlint). A configuração executável fica em arquivos distintos, não em uma única chave de `package.json`:
 
 ```jsonc
-// package.json (trecho)
+// .lintstagedrc.json
 {
-  "lint-staged": {
-    "*.{ts,tsx,js,jsx,json,css}": ["biome check --write", "tsc --noEmit"],
-    "*.{md,yml,yaml}": ["biome check"]
-  },
-  "commitlint": { "extends": ["@commitlint/config-conventional"] }
+  "*.{ts,tsx,js,jsx,json,css}": ["biome check --write"],
+  "*.{md,yml,yaml}": ["biome check"]
 }
+
+// commitlint.config.js (ESM)
+export default { extends: ['@commitlint/config-conventional'] };
 ```
 
 ```sh
 # .husky/pre-commit
 npx lint-staged
+npm run typecheck
 
 # .husky/commit-msg
 npx commitlint --edit "$1"
@@ -153,6 +154,8 @@ npx commitlint --edit "$1"
 # .husky/pre-push
 npm run check && npm run typecheck && npm test && npm run build
 ```
+
+`package.json` declara `"prepare": "husky || true"` para instalar os hooks no `npm install` local sem quebrar o build da imagem (onde `.git` não existe).
 
 Regras de hooks:
 
