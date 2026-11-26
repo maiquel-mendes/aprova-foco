@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { fetchOfficialPortalHtml, validateOfficialScrapeUrl } from '../../src/server/scraper.ts';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  fetchOfficialPortalHtml,
+  scrapeOfficialPortalQuestions,
+  validateOfficialScrapeUrl,
+} from '../../src/server/scraper.ts';
 
 describe('validateOfficialScrapeUrl', () => {
   it('aceita host da allowlist com HTTPS', () => {
@@ -47,29 +51,56 @@ describe('validateOfficialScrapeUrl', () => {
       /não consta na lista de portais oficiais/,
     );
   });
+
+  it('rejeita credenciais e portas incomuns', () => {
+    expect(() => validateOfficialScrapeUrl('https://user:pass@www.cebraspe.org.br/')).toThrow(
+      /Credenciais/,
+    );
+    expect(() => validateOfficialScrapeUrl('https://www.cebraspe.org.br:4444/')).toThrow(/Porta/);
+  });
 });
 
+interface FetchCall {
+  input: string;
+  init?: RequestInit;
+}
+
 function fakeFetch(responses: Response[]) {
+  const calls: FetchCall[] = [];
   let index = 0;
-  return async () => {
+  const impl = async (input: string, init?: RequestInit) => {
+    calls.push({ input, init });
     const response = responses[index];
     index += 1;
     if (!response) throw new Error('fetch inesperado no teste');
     return response;
   };
+  return Object.assign(impl, { calls });
 }
 
 const portalUrl = new URL('https://www.cebraspe.org.br/concursos');
 
 describe('fetchOfficialPortalHtml', () => {
-  it('retorna o HTML de uma resposta bem-sucedida', async () => {
-    const result = await fetchOfficialPortalHtml(
-      portalUrl,
-      fakeFetch([new Response('<html><body>conteúdo</body></html>')]),
-    );
+  it('retorna o HTML de uma resposta bem-sucedida e envia redirect manual', async () => {
+    const fetcher = fakeFetch([new Response('<html><body>conteúdo</body></html>')]);
+    const result = await fetchOfficialPortalHtml(portalUrl, fetcher);
     expect(result.status).toBe(200);
     expect(result.html).toContain('conteúdo');
     expect(result.finalUrl.toString()).toBe(portalUrl.toString());
+    expect(fetcher.calls).toHaveLength(1);
+    expect(fetcher.calls[0].init?.redirect).toBe('manual');
+  });
+
+  it('rejeita stream acima do limite sem content-length', async () => {
+    const oversized = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('a'.repeat(512 * 1024 + 1)));
+        controller.close();
+      },
+    });
+    await expect(
+      fetchOfficialPortalHtml(portalUrl, fakeFetch([new Response(oversized)])),
+    ).rejects.toThrow(/limite de tamanho/);
   });
 
   it('segue redirect dentro da allowlist', async () => {
@@ -154,5 +185,28 @@ describe('fetchOfficialPortalHtml', () => {
     await expect(fetchOfficialPortalHtml(portalUrl, fakeFetch(redirects))).rejects.toThrow(
       /Muitos redirects/,
     );
+  });
+});
+
+describe('scrapeOfficialPortalQuestions', () => {
+  it('propaga erro de segurança sem cair no fallback nem chamar a IA', async () => {
+    vi.stubEnv('GEMINI_API_KEY', '');
+    await expect(
+      scrapeOfficialPortalQuestions(
+        {
+          sourceName: 'Portal',
+          sourceUrl: 'https://www.cebraspe.org.br/concursos',
+          board: 'Cebraspe',
+          career: 'Tribunais',
+        },
+        fakeFetch([
+          new Response(null, {
+            status: 302,
+            headers: { Location: 'http://127.0.0.1:3000/admin' },
+          }),
+        ]),
+      ),
+    ).rejects.toThrow(/rede privada/);
+    vi.unstubAllEnvs();
   });
 });

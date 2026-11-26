@@ -109,8 +109,16 @@ export function validateOfficialScrapeUrl(rawUrl: string): URL {
     throw new Error('Apenas URLs HTTP/HTTPS públicas são permitidas.');
   }
 
+  if (parsed.username || parsed.password) {
+    throw new Error('Credenciais na URL não são permitidas.');
+  }
+
   if (isPrivateOrBlockedHost(parsed.hostname)) {
     throw new Error('Endereço de rede privada ou local não permitido.');
+  }
+
+  if (parsed.port && parsed.port !== '80' && parsed.port !== '443') {
+    throw new Error('Porta não permitida para portais oficiais.');
   }
 
   if (!ALLOWED_SCRAPE_HOSTS.has(parsed.hostname.toLowerCase())) {
@@ -191,6 +199,9 @@ export async function fetchOfficialPortalHtml(
         if (!location) {
           throw new ScrapeSecurityError('Redirect sem destino informado.');
         }
+        if (location.length > 2000) {
+          throw new ScrapeSecurityError('Redirect muito longo.');
+        }
         let next: URL;
         try {
           next = new URL(location, current);
@@ -230,12 +241,15 @@ export async function fetchOfficialPortalHtml(
   throw new ScrapeSecurityError('Muitos redirects ao acessar o portal oficial.');
 }
 
-export async function scrapeOfficialPortalQuestions(params: {
-  sourceName: string;
-  sourceUrl: string;
-  board: string;
-  career: string;
-}): Promise<{
+export async function scrapeOfficialPortalQuestions(
+  params: {
+    sourceName: string;
+    sourceUrl: string;
+    board: string;
+    career: string;
+  },
+  fetchImpl: FetchLike = fetch,
+): Promise<{
   fetchedTextLength: number;
   questions: ExtractedQuestionItem[];
   summary: string;
@@ -247,7 +261,7 @@ export async function scrapeOfficialPortalQuestions(params: {
   let finalUrl = safeUrl;
 
   try {
-    const result = await fetchOfficialPortalHtml(safeUrl);
+    const result = await fetchOfficialPortalHtml(safeUrl, fetchImpl);
     finalUrl = result.finalUrl;
     if (result.html) {
       const $ = cheerio.load(result.html);
@@ -268,7 +282,8 @@ export async function scrapeOfficialPortalQuestions(params: {
 
   const prompt = `${UNTRUSTED_DATA_INSTRUCTION}
 Você é um sistema automatizado de curadoria de questões de concursos públicos brasileiros.
-Fonte oficial consultada: ${wrapUntrustedData('source_name', params.sourceName, 200)} (${finalUrl.toString()})
+Fonte oficial consultada: ${wrapUntrustedData('source_name', params.sourceName, 200)}
+URL final acessada: ${wrapUntrustedData('final_url', finalUrl.toString(), 500)}
 Banca: ${wrapUntrustedData('board', params.board, 100)}
 Carreira foco: ${wrapUntrustedData('career', params.career, 100)}
 Status da coleta HTML: ${wrapUntrustedData('fetch_status', fetchNote, 300)}

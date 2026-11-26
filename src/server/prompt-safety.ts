@@ -3,7 +3,15 @@ function stripControlChars(value: string): string {
   for (const char of value) {
     const code = char.charCodeAt(0);
     const isControl =
-      code <= 8 || code === 11 || code === 12 || (code >= 14 && code <= 31) || code === 127;
+      code <= 8 ||
+      code === 11 ||
+      code === 12 ||
+      (code >= 14 && code <= 31) ||
+      (code >= 0x7f && code <= 0x9f) ||
+      (code >= 0x200b && code <= 0x200f) ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069) ||
+      code === 0xfeff;
     if (!isControl) result += char;
   }
   return result;
@@ -25,13 +33,11 @@ export function sanitizePromptData(value: unknown, maxChars = 6000): string {
     .slice(0, maxChars);
 }
 
-/** Delimita dado externo e neutraliza a tag de fechamento dentro do próprio conteúdo. */
+/** Delimita dado externo e impede que o corpo produza tags HTML/XML. */
 export function wrapUntrustedData(label: string, value: unknown, maxChars = 6000): string {
   const safeLabel = label.replace(/[^a-z0-9_-]/gi, '').toLowerCase() || 'data';
-  const open = `<untrusted_${safeLabel}>`;
-  const close = `</untrusted_${safeLabel}>`;
-  const body = sanitizePromptData(value, maxChars).split(close).join('');
-  return `${open}${body}${close}`;
+  const body = sanitizePromptData(value, maxChars).replaceAll('<', '‹').replaceAll('>', '›');
+  return `<untrusted_${safeLabel}>${body}</untrusted_${safeLabel}>`;
 }
 
 /** Faz parse de resposta de IA com limite de tamanho e erro controlado. */
