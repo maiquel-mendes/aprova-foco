@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { toNodeHandler } from 'better-auth/node';
-import express, { Express } from 'express';
+import express, { type Express, type RequestHandler } from 'express';
 import multer from 'multer';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
@@ -17,6 +17,7 @@ import {
   generateAdaptiveDiagnosis,
   generateQuestionTutorReply,
 } from './gemini.ts';
+import { PdfValidationError, validatePdfBuffer } from './pdf-validation.ts';
 import { createV1Router } from './routes/v1.ts';
 import { OFFICIAL_PORTAL_PRESETS, scrapeOfficialPortalQuestions } from './scraper.ts';
 
@@ -93,6 +94,24 @@ export function createAppServer(): AppServerBundle {
     },
   });
 
+  const uploadPdf: RequestHandler = (req, res, next) => {
+    upload.single('file')(req, res, (error: unknown) => {
+      if (error instanceof multer.MulterError) {
+        const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+        return res.status(status).json({
+          error:
+            status === 413
+              ? 'PDF excede o limite de 15 MB.'
+              : 'Não foi possível receber o arquivo enviado.',
+        });
+      }
+      if (error instanceof Error) {
+        return res.status(400).json({ error: error.message });
+      }
+      next(error);
+    });
+  };
+
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
@@ -107,12 +126,14 @@ export function createAppServer(): AppServerBundle {
     '/api/pdfs/extract',
     requireAuth,
     requireRole('admin', 'editor'),
-    upload.single('file'),
+    uploadPdf,
     async (req: AuthRequest, res) => {
       try {
         if (!req.file) {
           return res.status(400).json({ error: 'Selecione um arquivo PDF.' });
         }
+
+        validatePdfBuffer(req.file.buffer);
 
         const title =
           String(req.body?.title || '').trim() || req.file.originalname.replace(/\.pdf$/i, '');
@@ -135,12 +156,16 @@ export function createAppServer(): AppServerBundle {
           year,
           extracted,
         });
-      } catch (error: any) {
+      } catch (error: unknown) {
+        if (error instanceof PdfValidationError) {
+          return res.status(400).json({ error: error.message });
+        }
         console.error('PDF extraction failed:', error);
         res.status(500).json({
           error:
-            error?.message ||
-            'Falha ao processar PDF com IA. Verifique o arquivo e tente novamente.',
+            error instanceof Error && error.message
+              ? error.message
+              : 'Falha ao processar PDF com IA. Verifique o arquivo e tente novamente.',
         });
       }
     },
