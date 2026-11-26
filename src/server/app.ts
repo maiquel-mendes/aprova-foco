@@ -1,0 +1,353 @@
+import http from 'node:http';
+import { toNodeHandler } from 'better-auth/node';
+import express, { Express } from 'express';
+import multer from 'multer';
+import { WebSocket, WebSocketServer } from 'ws';
+import {
+  AuthPrincipal,
+  AuthRequest,
+  requireAuth,
+  requireRole,
+  resolveSessionPrincipal,
+} from '../middleware/auth.ts';
+import { auth } from './auth/index.ts';
+import { getTrustedOrigins, isCsrfRequestAllowed, isTrustedOrigin } from './auth/origins.ts';
+import {
+  extractQuestionsFromPdf,
+  generateAdaptiveDiagnosis,
+  generateQuestionTutorReply,
+} from './gemini.ts';
+import { createV1Router } from './routes/v1.ts';
+import { OFFICIAL_PORTAL_PRESETS, scrapeOfficialPortalQuestions } from './scraper.ts';
+
+export interface ChatClientMeta {
+  ws: WebSocket;
+  room: string;
+  uid: string;
+  displayName: string;
+  level: number;
+}
+
+export interface AppServerBundle {
+  app: Express;
+  server: http.Server;
+  wss: WebSocketServer;
+  wsClients: Set<ChatClientMeta>;
+}
+
+/**
+ * Monta HTTP + WebSocket sem efeitos de inicialização (bootstrap, Vite, listen).
+ * O entrypoint `server.ts` chama esta factory depois de validar o bootstrap.
+ */
+export function createAppServer(): AppServerBundle {
+  const app = express();
+
+  const allowedCorsOrigin = (process.env.CORS_ORIGIN || '').trim();
+  if (allowedCorsOrigin && allowedCorsOrigin !== '*') {
+    app.use((req, res, next) => {
+      const origin = req.headers.origin;
+      if (origin && origin === allowedCorsOrigin) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      }
+      if (req.method === 'OPTIONS') {
+        return res.sendStatus(204);
+      }
+      next();
+    });
+  }
+
+  // O handler do Better Auth precisa da stream original: mountar antes do body parser.
+  app.use('/api/auth', toNodeHandler(auth));
+  app.use(express.json({ limit: '4mb' }));
+
+  // Rotas próprias com cookie HttpOnly precisam de defesa CSRF explícita:
+  // o middleware de CORS não impede submissões cross-site de formulários.
+  const trustedOrigins = getTrustedOrigins();
+  app.use((req, res, next) => {
+    if (
+      !isCsrfRequestAllowed(
+        req.method,
+        req.headers.origin,
+        req.headers['sec-fetch-site'],
+        trustedOrigins,
+      )
+    ) {
+      return res.status(403).json({ error: 'Origem não autorizada.' });
+    }
+    next();
+  });
+
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 15 * 1024 * 1024 },
+    fileFilter: (_req, file, cb) => {
+      if (file.mimetype === 'application/pdf' || file.originalname.toLowerCase().endsWith('.pdf')) {
+        cb(null, true);
+      } else {
+        cb(new Error('Apenas arquivos PDF são suportados.'));
+      }
+    },
+  });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      status: 'ok',
+      service: 'aprovafoco-api',
+      driver: 'postgres',
+    });
+  });
+
+  app.use('/api/v1', createV1Router());
+
+  app.post(
+    '/api/pdfs/extract',
+    requireAuth,
+    requireRole('admin', 'editor'),
+    upload.single('file'),
+    async (req: AuthRequest, res) => {
+      try {
+        if (!req.file) {
+          return res.status(400).json({ error: 'Selecione um arquivo PDF.' });
+        }
+
+        const title =
+          String(req.body?.title || '').trim() || req.file.originalname.replace(/\.pdf$/i, '');
+        const board = String(req.body?.board || 'FGV');
+        const career = String(req.body?.career || 'Tribunais');
+        const year = Number(req.body?.year) || new Date().getFullYear();
+
+        const extracted = await extractQuestionsFromPdf(req.file.buffer, {
+          title,
+          board,
+          career,
+          year,
+        });
+
+        res.json({
+          fileName: req.file.originalname,
+          title,
+          board,
+          career,
+          year,
+          extracted,
+        });
+      } catch (error: any) {
+        console.error('PDF extraction failed:', error);
+        res.status(500).json({
+          error:
+            error?.message ||
+            'Falha ao processar PDF com IA. Verifique o arquivo e tente novamente.',
+        });
+      }
+    },
+  );
+
+  app.get('/api/scraper/sources', requireAuth, requireRole('admin'), (_req, res) => {
+    res.json({ sources: OFFICIAL_PORTAL_PRESETS });
+  });
+
+  app.post('/api/scraper/run', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
+    try {
+      const { sourceName, sourceUrl, board, career } = req.body ?? {};
+      if (!sourceUrl || !board || !career) {
+        return res.status(400).json({ error: 'Informe URL oficial, banca e carreira.' });
+      }
+
+      const result = await scrapeOfficialPortalQuestions({
+        sourceName: String(sourceName || 'Portal Oficial'),
+        sourceUrl: String(sourceUrl),
+        board: String(board),
+        career: String(career),
+      });
+
+      res.json({
+        sourceName: String(sourceName || 'Portal Oficial'),
+        sourceUrl: String(sourceUrl),
+        board: String(board),
+        career: String(career),
+        summary: result.summary,
+        questions: result.questions,
+      });
+    } catch (error: any) {
+      console.error('Scrape job failed:', error);
+      res.status(400).json({
+        error: error?.message || 'Não foi possível concluir a coleta oficial.',
+      });
+    }
+  });
+
+  app.post(
+    '/api/ai/adaptive-plan',
+    requireAuth,
+    requireRole('user', 'editor', 'admin'),
+    async (req: AuthRequest, res) => {
+      try {
+        const {
+          profileName = 'Preparação Geral',
+          career = 'Tribunais',
+          targetBoard = 'FGV',
+          subjectStats = [],
+          recentErrors = [],
+        } = req.body ?? {};
+
+        const diagnosis = await generateAdaptiveDiagnosis({
+          profileName: String(profileName),
+          career: String(career),
+          targetBoard: String(targetBoard),
+          subjectStats: Array.isArray(subjectStats) ? subjectStats : [],
+          recentErrors: Array.isArray(recentErrors) ? recentErrors : [],
+        });
+
+        res.json({ diagnosis });
+      } catch (error: any) {
+        console.error('Adaptive AI failed:', error);
+        res.status(500).json({
+          error: error?.message || 'Erro ao gerar diagnóstico adaptativo com IA.',
+        });
+      }
+    },
+  );
+
+  app.post(
+    '/api/ai/explain-question',
+    requireAuth,
+    requireRole('user', 'editor', 'admin'),
+    async (req: AuthRequest, res) => {
+      try {
+        const { statement, board, subject, correctOption, commentary, userQuestion } =
+          req.body ?? {};
+
+        if (!statement || !correctOption) {
+          return res.status(400).json({ error: 'Dados da questão ausentes.' });
+        }
+
+        const reply = await generateQuestionTutorReply({
+          statement: String(statement),
+          board: String(board || 'FGV'),
+          subject: String(subject || 'Geral'),
+          correctOption: String(correctOption),
+          commentary: String(commentary || ''),
+          userQuestion: String(userQuestion || 'Explique os detalhes deste gabarito.'),
+        });
+        res.json({ reply });
+      } catch (error: any) {
+        console.error('Tutor AI failed:', error);
+        res.status(500).json({ error: error?.message || 'Erro ao consultar tutor IA.' });
+      }
+    },
+  );
+
+  const server = http.createServer(app);
+
+  const ALLOWED_CHAT_ROOMS = new Set(['geral', 'tribunais', 'fiscal', 'policial', 'bancos-ti']);
+  const wsClients = new Set<ChatClientMeta>();
+
+  function broadcastWsEvent(type: string, payload: unknown, room?: string) {
+    const frame = JSON.stringify({ type, payload });
+    for (const client of wsClients) {
+      if (client.ws.readyState === WebSocket.OPEN && (!room || client.room === room)) {
+        client.ws.send(frame);
+      }
+    }
+  }
+
+  function broadcastPresence(room: string) {
+    const onlineInRoom = Array.from(wsClients)
+      .filter((c) => c.room === room)
+      .map((c) => ({ name: c.displayName, level: c.level }));
+    broadcastWsEvent('presence:update', { room, users: onlineInRoom }, room);
+  }
+
+  function attachChatClient(ws: WebSocket, requestUrl: string, principal: AuthPrincipal) {
+    const url = new URL(requestUrl || '/ws', 'http://localhost:3000');
+    const room = url.searchParams.get('room') || 'geral';
+    if (!ALLOWED_CHAT_ROOMS.has(room)) {
+      ws.close(1008, 'Sala inválida.');
+      return;
+    }
+
+    const meta: ChatClientMeta = {
+      ws,
+      room,
+      uid: principal.uid,
+      displayName: (principal.name || principal.email?.split('@')[0] || 'Estudante').slice(0, 60),
+      level: Math.max(1, Math.min(1000, principal.level || 1)),
+    };
+
+    wsClients.add(meta);
+    broadcastPresence(meta.room);
+
+    ws.on('message', (raw) => {
+      try {
+        const parsed = JSON.parse(raw.toString());
+        if (parsed.type === 'room:switch' && typeof parsed.room === 'string') {
+          if (!ALLOWED_CHAT_ROOMS.has(parsed.room)) return;
+          const oldRoom = meta.room;
+          meta.room = parsed.room;
+          broadcastPresence(oldRoom);
+          broadcastPresence(meta.room);
+          return;
+        }
+
+        if (parsed.type === 'chat:send' && parsed.message) {
+          const cleanMsg = String(parsed.message).trim().slice(0, 800);
+
+          // Identidade e nível vêm da sessão, nunca do frame do cliente.
+          const payload = {
+            id: String(parsed.id || `${Date.now()}`),
+            room: meta.room,
+            authorName: meta.displayName,
+            authorLevel: meta.level,
+            message: cleanMsg,
+            createdAt: String(parsed.createdAt || new Date().toISOString()),
+          };
+
+          broadcastWsEvent('chat:new', payload, meta.room);
+        }
+      } catch (err) {
+        console.error('WebSocket message error:', err);
+      }
+    });
+
+    ws.on('close', () => {
+      wsClients.delete(meta);
+      broadcastPresence(meta.room);
+    });
+  }
+
+  const wss = new WebSocketServer({ noServer: true });
+
+  server.on('upgrade', async (request, socket, head) => {
+    try {
+      const pathname = new URL(request.url || '/', 'http://localhost:3000').pathname;
+      if (pathname !== '/ws') return;
+
+      // Websocket com cookie exige allowlist de Origin no handshake.
+      if (!isTrustedOrigin(request.headers.origin, trustedOrigins)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+
+      // O handshake do WebSocket carrega os cookies da sessão do Better Auth.
+      const principal = await resolveSessionPrincipal(request.headers);
+      if (!principal) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        attachChatClient(ws, request.url || '/ws', principal);
+      });
+    } catch {
+      socket.destroy();
+    }
+  });
+
+  return { app, server, wss, wsClients };
+}
