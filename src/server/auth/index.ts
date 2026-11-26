@@ -11,6 +11,7 @@ import {
   usersTable,
   verificationsTable,
 } from '../db/schema.ts';
+import { BOOTSTRAP_CLAIM_KEY, releaseUnusableBootstrapClaim } from './bootstrap.ts';
 import { getTrustedOrigins } from './origins.ts';
 import { chooseInitialRole } from './roles.ts';
 
@@ -81,6 +82,7 @@ export const auth = betterAuth({
     user: {
       create: {
         before: async (user) => {
+          await releaseUnusableBootstrapClaim();
           const role = chooseInitialRole({
             email: user.email,
             bootstrapEmail: process.env.BOOTSTRAP_ADMIN_EMAIL,
@@ -93,7 +95,7 @@ export const auth = betterAuth({
           const db = getPgDb();
           const [claim] = await db
             .insert(authBootstrapClaimsTable)
-            .values({ key: 'first-admin', userId: user.id })
+            .values({ key: BOOTSTRAP_CLAIM_KEY, userId: user.id })
             .onConflictDoNothing()
             .returning({ userId: authBootstrapClaimsTable.userId });
           if (claim?.userId === user.id) {

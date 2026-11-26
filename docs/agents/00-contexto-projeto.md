@@ -60,7 +60,7 @@ src/
 ├── repositories/           # contracts.ts, BaseRepository.ts, index.ts (singletons)
 │   ├── postgres/           # PostgresRepository + PostgresRepositoryAdapter (cliente HTTP)
 │   └── api/                # HttpApiRepositories, BetterAuthApiAdapter
-└── server/                 # auth/{index,roles,headers,origins}.ts, db/{client,schema,seed}.ts, gemini.ts, scraper.ts,
+└── server/                 # auth/{index,bootstrap,roles,headers,origins}.ts, db/{client,schema,seed}.ts, gemini.ts, scraper.ts,
                             # repositories/{PostgresRepository,postgres}.ts, routes/v1.ts
 server.ts                   # Express + /api/* + /ws
 docs/PODMAN_LOCAL_DEV.md    # único guia operacional existente
@@ -127,7 +127,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 - `src/server/gemini.ts`: modelo `gemini-4-hydrogen`; `extractQuestionsFromPdf`, `generateAdaptiveDiagnosis`, `generateQuestionTutorReply` (máx. 180 palavras). `GEMINI_API_KEY` via env.
 - `src/server/scraper.ts`: allowlist de hosts oficiais (Cebraspe, FGV, FCC, PCI, Cesgranrio, Vunesp e `www.gov.br` — `ALLOWED_SCRAPE_HOSTS`), bloqueio de localhost/IPs privados/`.local`/`.internal`, timeout de 8 s com `AbortController`, extração com Cheerio, 4 questões geradas via Gemini.
-- Testes unitários hoje: `tests/server/scraper.test.ts` (`validateOfficialScrapeUrl`) e `tests/server/auth.test.ts` (`chooseInitialRole`, `toHeaders`).
+- Testes unitários hoje: `tests/server/scraper.test.ts` (`validateOfficialScrapeUrl`) e `tests/server/auth.test.ts` (bootstrap, origens/CSRF, `toHeaders`).
 
 ---
 
@@ -147,7 +147,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 | Item | Situação |
 |---|---|
-| Testes | Vitest 5.1.2; `tests/server/scraper.test.ts` (7 casos) e `tests/server/auth.test.ts` (5 casos de bootstrap/headers). Ainda sem fixtures compartilhadas e sem testes de integração HTTP do Better Auth |
+| Testes | Vitest 5.1.2; `tests/server/scraper.test.ts` (7 casos) e `tests/server/auth.test.ts` (casos de bootstrap, origens/CSRF e headers). Ainda sem fixtures compartilhadas e sem testes automatizados de integração HTTP/WS do Better Auth (cobertura manual documentada) |
 | Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`), mas `tsconfig.json` **sem `strict`** |
 | Biome | `biome.json` substitui ESLint/Prettier; `src/**` passa a ser lintado. Regras `noExplicitAny`, `noNonNullAssertion`, `useImportType`, `noLabelWithoutControl` etc. estão desligadas até limpeza incremental |
 | CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` |
@@ -165,7 +165,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 **Lacunas a tratar pelas specs (detalhes em `05-security.md`):**
 1. ~~`/api/ai/*` sem `requireRole`~~ resolvido: declaram `requireRole('user','editor','admin')`.
-2. ~~Bootstrap admin por e-mail fixo~~ resolvido: primeiro usuário via claim atômico em `auth_bootstrap_claims` ou `BOOTSTRAP_ADMIN_EMAIL` configurado; sem e-mail no código. Em bancos com usuários anteriores, o claim já está tomado — use `BOOTSTRAP_ADMIN_EMAIL` ou promoção via SQL/admin.
+2. ~~Bootstrap admin por e-mail fixo~~ resolvido: primeiro usuário via claim atômico em `auth_bootstrap_claims` ou `BOOTSTRAP_ADMIN_EMAIL` configurado; sem e-mail no código. `ensureAuthBootstrapState()` falha no start se o banco tiver usuários anteriores ao Better Auth e não houver `BOOTSTRAP_ADMIN_EMAIL` válido: hashes legados não são convertidos (parâmetros scrypt diferentes), então use banco novo ou recrie as credenciais com o Better Auth.
 3. ~~`AUTH_SECRET` com fallback silencioso~~ resolvido: obrigatório, sem fallback, documentado no `.env.example`.
 4. ~~WebSocket com token na query string e identidade spoofável~~ resolvido: sessão no handshake, sala validada e identidade lida do Postgres.
 5. PDF: filtro por MIME/extensão sem verificação de magic bytes; até 15 MB em memória.

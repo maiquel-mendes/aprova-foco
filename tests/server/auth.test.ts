@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { decideBootstrapAction } from '../../src/server/auth/bootstrap.ts';
 import { toHeaders } from '../../src/server/auth/headers.ts';
 import {
   getTrustedOrigins,
@@ -28,6 +29,57 @@ describe('chooseInitialRole', () => {
         bootstrapEmail: '',
       }),
     ).toBe('user');
+  });
+});
+
+describe('decideBootstrapAction', () => {
+  it('permite banco novo e instalações com claim registrado', () => {
+    expect(
+      decideBootstrapAction({
+        claimExists: false,
+        userCount: 0,
+        bootstrapEmail: '',
+        bootstrapUserId: null,
+      }),
+    ).toBe('ok');
+    expect(
+      decideBootstrapAction({
+        claimExists: true,
+        userCount: 5,
+        bootstrapEmail: '',
+        bootstrapUserId: null,
+      }),
+    ).toBe('ok');
+  });
+
+  it('rejeita banco legado sem bootstrap explícito', () => {
+    expect(
+      decideBootstrapAction({
+        claimExists: false,
+        userCount: 3,
+        bootstrapEmail: '',
+        bootstrapUserId: null,
+      }),
+    ).toBe('error');
+    expect(
+      decideBootstrapAction({
+        claimExists: false,
+        userCount: 3,
+        bootstrapEmail: 'admin@example.com',
+        bootstrapUserId: null,
+      }),
+    ).toBe('error');
+  });
+
+  it('reivindica o claim para um usuário existente configurado', () => {
+    expect(
+      decideBootstrapAction({
+        claimExists: false,
+        userCount: 3,
+        bootstrapEmail: 'admin@example.com',
+        bootstrapUserId: 'user-1',
+      }),
+    ).toBe('claim-existing');
   });
 });
 

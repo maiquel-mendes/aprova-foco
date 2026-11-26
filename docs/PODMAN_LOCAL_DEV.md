@@ -85,7 +85,8 @@ npm run dev
 
 Acesse `http://localhost:3000`.
 - Na tela de entrada, o sistema exibirá **Entrar** e **Criar conta** com e-mail e senha; **Continuar com Google** aparece apenas se as credenciais OAuth estiverem configuradas.
-- O primeiro usuário cadastrado (ou o e-mail definido em `BOOTSTRAP_ADMIN_EMAIL`) recebe automaticamente o papel `admin`. Em um banco que já tinha usuários antes do Better Auth, o "primeiro" já foi reivindicado: defina `BOOTSTRAP_ADMIN_EMAIL` ou promova um usuário via SQL/painel admin.
+- O primeiro usuário cadastrado (ou o e-mail definido em `BOOTSTRAP_ADMIN_EMAIL`) recebe automaticamente o papel `admin`.
+- **Banco existente:** a aplicação falha no start se o Postgres já tiver usuários do auth antigo e `BOOTSTRAP_ADMIN_EMAIL` não apontar para um usuário real. A Branch B não converte hashes legados (parâmetros scrypt diferentes): use um banco novo ou recrie as contas com o Better Auth após backup.
 - Requisições que alteram estado exigem `Origin` confiável (ou `Sec-Fetch-Site: same-origin`); o WebSocket usa a mesma allowlist no handshake.
 - A sessão fica em cookie HttpOnly; não é necessário copiar tokens para o front nem para o WebSocket do chat.
 

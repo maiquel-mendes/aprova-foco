@@ -38,7 +38,7 @@ Mapear ameaças concretas do AprovaFoco e produzir um **plano de remediação pr
 | # | Ameaça | Localização | Prioridade sugerida |
 |---|---|---|---|
 | S1 | ~~`/api/ai/*` sem `requireRole`~~ — resolvido: `requireRole('user','editor','admin')` explícito (política: qualquer papel autenticado) | `server.ts` | P0 — fechado |
-| S2 | ~~Bootstrap admin por e-mail fixo~~ — resolvido: hook `user.create.before` usa primeiro usuário ou `BOOTSTRAP_ADMIN_EMAIL`, sem e-mail no código | `src/server/auth/index.ts`, `roles.ts` | P0 — fechado |
+| S2 | ~~Bootstrap admin por e-mail fixo~~ — resolvido: claim atômico no `user.create.after` elege o primeiro usuário; `BOOTSTRAP_ADMIN_EMAIL` promove e-mail configurado; `ensureAuthBootstrapState()` impede banco legado sem decisão explícita, sem e-mail no código | `src/server/auth/index.ts`, `bootstrap.ts`, `roles.ts` | P0 — fechado |
 | S3 | ~~`AUTH_SECRET` com fallback efêmero~~ — resolvido: obrigatório (≥32 caracteres), `.env.example` documentado e compose sem fallback fraco. A senha padrão do Postgres no compose segue restrita ao dev local (dívida em aberto) | `src/server/auth/index.ts`, `.env.example`, `compose.yaml` | P0 — fechado |
 | S4 | ~~WebSocket: token na query string e identidade spoofável~~ — resolvido: sessão no `upgrade`, sala validada e nome/nível do Postgres; cliente sem sessão recebe 401 | `server.ts`, `CommunityView.tsx` | P1 — fechado |
 | S5 | PDF: filtro por MIME/extensão sem magic bytes; 15 MB em memória por upload | `server.ts` | P1 |

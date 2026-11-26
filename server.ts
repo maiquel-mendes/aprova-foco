@@ -12,6 +12,7 @@ import {
   requireRole,
   resolveSessionPrincipal,
 } from './src/middleware/auth.ts';
+import { ensureAuthBootstrapState } from './src/server/auth/bootstrap.ts';
 import { auth } from './src/server/auth/index.ts';
 import {
   getTrustedOrigins,
@@ -344,6 +345,7 @@ server.on('upgrade', async (request, socket, head) => {
 });
 
 async function startServer() {
+  await ensureAuthBootstrapState();
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

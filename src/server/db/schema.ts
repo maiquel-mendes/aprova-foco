@@ -309,7 +309,10 @@ export const verificationsTable = pgTable(
   (table) => [index('verifications_identifier_idx').on(table.identifier)],
 );
 
-/** Claim único que elege o primeiro usuário como admin, sem race entre cadastros. */
+/**
+ * Claim único (chave `bootstrap`) que elege o primeiro usuário como admin sem
+ * race entre cadastros. A criação também é validada no start para bancos legados.
+ */
 export const authBootstrapClaimsTable = pgTable('auth_bootstrap_claims', {
   key: text('key').primaryKey(),
   userId: uuid('user_id')
