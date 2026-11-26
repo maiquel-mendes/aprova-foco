@@ -28,7 +28,7 @@ Mapear ameaças concretas do AprovaFoco e produzir um **plano de remediação pr
 
 1. `docs/agents/00-contexto-projeto.md` — seção 10 (base e lacunas) e `docs/adr/`.
 2. `src/server/auth/**` (Better Auth, `roles.ts`, `headers.ts`), `src/middleware/auth.ts`, `src/repositories/api/BetterAuthApiAdapter.ts`.
-3. `server.ts` (upload, IA, CORS, WebSocket), `src/server/routes/v1.ts`, `src/server/scraper.ts`, `src/server/gemini.ts`.
+3. `server.ts` (upload, IA, CORS, WebSocket), `src/server/routes/v1.ts`, `src/server/scraper.ts`, `src/server/gemini.ts`, `src/server/prompt-safety.ts`.
 4. `.env.example`, `compose.yaml`, `Containerfile`, `biome.json`, `tsconfig.json`.
 
 ## 4. Responsabilidades
@@ -42,7 +42,7 @@ Mapear ameaças concretas do AprovaFoco e produzir um **plano de remediação pr
 | S3 | ~~`AUTH_SECRET` com fallback efêmero~~ — resolvido: obrigatório (≥32 caracteres), `.env.example` documentado e compose sem fallback fraco. A senha padrão do Postgres no compose segue restrita ao dev local (dívida em aberto) | `src/server/auth/index.ts`, `.env.example`, `compose.yaml` | P0 — fechado |
 | S4 | ~~WebSocket: token na query string e identidade spoofável~~ — resolvido: sessão no `upgrade`, sala validada e nome/nível do Postgres; cliente sem sessão recebe 401 | `src/server/app.ts`, `CommunityView.tsx` | P1 — fechado |
 | S5 | PDF: filtro por MIME/extensão sem magic bytes; 15 MB em memória por upload | `src/server/app.ts` | P1 |
-| S6 | Scraper: `fetch` segue redirects e allowlist valida só a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection); resposta `JSON.parse` sem limites | `src/server/scraper.ts`, `gemini.ts` | P0 |
+| S6 | ~~Scraper: `fetch` segue redirects e allowlist valida só a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection); resposta `JSON.parse` sem limites~~ — resolvido: `fetchOfficialPortalHtml()` usa `redirect: 'manual'`, revalida cada hop na allowlist, bloqueia credenciais/userinfo, portas incomuns, destinos privados/circulares e limita redirects e tamanho; a URL final derivada de `Location` também é delimitada no prompt; dados externos passam por `wrapUntrustedData()`/`sanitizePromptData()` (que escapa `<`/`>` e remove controles C0/C1, zero-width e bidi) com instrução explícita para não seguir comandos, inclusive para o PDF anexado; respostas de IA passam por `parseJsonPayload()`, `parseQuestionItems()` e `parseAdaptiveDiagnosis()` com limites. Coberto por `tests/server/scraper.test.ts` e `tests/server/prompt-safety.test.ts` | `src/server/scraper.ts`, `src/server/gemini.ts`, `src/server/prompt-safety.ts` | P0 — fechado |
 | S7 | `correctOption`/`commentary` enviados ao cliente em `GET /api/v1/questions` — decisão de produto a registrar, não necessariamente defeito | `src/server/repositories/postgres.ts` | P2 |
 | S8 | `strict` desligado e regras do Biome temporariamente desligadas (`noExplicitAny`, `noNonNullAssertion` etc.) — garantia estática parcial | `tsconfig.json`, `biome.json` | P1 |
 

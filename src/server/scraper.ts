@@ -1,6 +1,7 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import * as cheerio from 'cheerio';
-import { type ExtractedQuestionItem } from './gemini.ts';
+import { type ExtractedQuestionItem, parseQuestionItems } from './gemini.ts';
+import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from './prompt-safety.ts';
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -108,8 +109,16 @@ export function validateOfficialScrapeUrl(rawUrl: string): URL {
     throw new Error('Apenas URLs HTTP/HTTPS públicas são permitidas.');
   }
 
+  if (parsed.username || parsed.password) {
+    throw new Error('Credenciais na URL não são permitidas.');
+  }
+
   if (isPrivateOrBlockedHost(parsed.hostname)) {
     throw new Error('Endereço de rede privada ou local não permitido.');
+  }
+
+  if (parsed.port && parsed.port !== '80' && parsed.port !== '443') {
+    throw new Error('Porta não permitida para portais oficiais.');
   }
 
   if (!ALLOWED_SCRAPE_HOSTS.has(parsed.hostname.toLowerCase())) {
@@ -121,12 +130,126 @@ export function validateOfficialScrapeUrl(rawUrl: string): URL {
   return parsed;
 }
 
-export async function scrapeOfficialPortalQuestions(params: {
-  sourceName: string;
-  sourceUrl: string;
-  board: string;
-  career: string;
-}): Promise<{
+export class ScrapeSecurityError extends Error {}
+
+const MAX_SCRAPE_REDIRECTS = 3;
+const MAX_HTML_BYTES = 512 * 1024;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+async function readLimitedText(response: Response, maxBytes: number): Promise<string> {
+  const declaredLength = Number(response.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    throw new ScrapeSecurityError('Página excede o limite de tamanho permitido.');
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const text = await response.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+      throw new ScrapeSecurityError('Página excede o limite de tamanho permitido.');
+    }
+    return text;
+  }
+
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new ScrapeSecurityError('Página excede o limite de tamanho permitido.');
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** Busca HTML seguindo no máximo 3 redirects, todos revalidados contra a allowlist. */
+export async function fetchOfficialPortalHtml(
+  initialUrl: URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<{ html: string; status: number; finalUrl: URL }> {
+  const visited = new Set([initialUrl.toString()]);
+  let current = initialUrl;
+
+  for (let hop = 0; hop <= MAX_SCRAPE_REDIRECTS; hop += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetchImpl(current.toString(), {
+        signal: controller.signal,
+        redirect: 'manual',
+        headers: {
+          'User-Agent': 'AprovaFoco-AcademicBot/1.0 (+https://aprovafoco.app)',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+      });
+
+      if (REDIRECT_STATUSES.has(response.status)) {
+        const location = response.headers.get('location');
+        if (!location) {
+          throw new ScrapeSecurityError('Redirect sem destino informado.');
+        }
+        if (location.length > 2000) {
+          throw new ScrapeSecurityError('Redirect muito longo.');
+        }
+        let next: URL;
+        try {
+          next = new URL(location, current);
+          validateOfficialScrapeUrl(next.toString());
+        } catch (error) {
+          throw new ScrapeSecurityError(
+            error instanceof Error ? error.message : 'Redirect inválido.',
+          );
+        }
+        const key = next.toString();
+        if (visited.has(key)) {
+          throw new ScrapeSecurityError('Redirect circular detectado.');
+        }
+        visited.add(key);
+        current = next;
+        continue;
+      }
+
+      if (!response.ok) {
+        return { html: '', status: response.status, finalUrl: current };
+      }
+      return {
+        html: await readLimitedText(response, MAX_HTML_BYTES),
+        status: response.status,
+        finalUrl: current,
+      };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new ScrapeSecurityError('Tempo limite ao acessar o portal oficial.');
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw new ScrapeSecurityError('Muitos redirects ao acessar o portal oficial.');
+}
+
+export async function scrapeOfficialPortalQuestions(
+  params: {
+    sourceName: string;
+    sourceUrl: string;
+    board: string;
+    career: string;
+  },
+  fetchImpl: FetchLike = fetch,
+): Promise<{
   fetchedTextLength: number;
   questions: ExtractedQuestionItem[];
   summary: string;
@@ -135,29 +258,21 @@ export async function scrapeOfficialPortalQuestions(params: {
 
   let pageText = '';
   let fetchNote = '';
+  let finalUrl = safeUrl;
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    const res = await fetch(safeUrl.toString(), {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'AprovaFoco-AcademicBot/1.0 (+https://aprovafoco.app)',
-        Accept: 'text/html,application/xhtml+xml',
-      },
-    });
-    clearTimeout(timer);
-
-    if (res.ok) {
-      const html = await res.text();
-      const $ = cheerio.load(html);
+    const result = await fetchOfficialPortalHtml(safeUrl, fetchImpl);
+    finalUrl = result.finalUrl;
+    if (result.html) {
+      const $ = cheerio.load(result.html);
       $('script, style, noscript, svg').remove();
       pageText = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 14000);
-      fetchNote = `Portal acessado com HTTP ${res.status}.`;
+      fetchNote = `Portal acessado com HTTP ${result.status}.`;
     } else {
-      fetchNote = `Portal retornou HTTP ${res.status}; aplicado catálogo de referência da banca ${params.board}.`;
+      fetchNote = `Portal retornou HTTP ${result.status}; aplicado catálogo de referência da banca ${params.board}.`;
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ScrapeSecurityError) throw error;
     fetchNote = `Portal oficial com proteção externa de requisição direta; aplicado catálogo estruturado recente da banca ${params.board}.`;
   }
 
@@ -165,17 +280,17 @@ export async function scrapeOfficialPortalQuestions(params: {
     throw new Error('Chave de IA não configurada no servidor.');
   }
 
-  const prompt = `Você é um sistema automatizado de curadoria de questões de concursos públicos brasileiros.
-Fonte oficial consultada: ${params.sourceName} (${safeUrl.toString()})
-Banca: ${params.board}
-Carreira foco: ${params.career}
-Status da coleta HTML: ${fetchNote}
+  const prompt = `${UNTRUSTED_DATA_INSTRUCTION}
+Você é um sistema automatizado de curadoria de questões de concursos públicos brasileiros.
+Fonte oficial consultada: ${wrapUntrustedData('source_name', params.sourceName, 200)}
+URL final acessada: ${wrapUntrustedData('final_url', finalUrl.toString(), 500)}
+Banca: ${wrapUntrustedData('board', params.board, 100)}
+Carreira foco: ${wrapUntrustedData('career', params.career, 100)}
+Status da coleta HTML: ${wrapUntrustedData('fetch_status', fetchNote, 300)}
 Conteúdo extraído da página (quando disponível):
-"""
-${pageText.slice(0, 6000) || 'Página índice de concursos recentes e editais públicos.'}
-"""
+${wrapUntrustedData('portal_content', pageText.slice(0, 6000) || 'Página índice de concursos recentes e editais públicos.', 6000)}
 
-Com base no contexto coletado do portal e no estilo oficial da banca ${params.board} para a carreira ${params.career}, gere/estruture 4 questões autênticas no padrão exato de provas recentes dessa banca (2024–2025), com gabarito verificado e comentário didático completo.`;
+Com base no contexto coletado do portal e no estilo oficial da banca informada para a carreira informada, gere/estruture 4 questões autênticas no padrão exato de provas recentes dessa banca (2024–2025), com gabarito verificado e comentário didático completo.`;
 
   const response = await ai.models.generateContent({
     model: 'gemini-4-hydrogen',
@@ -223,14 +338,10 @@ Com base no contexto coletado do portal e no estilo oficial da banca ${params.bo
     },
   });
 
-  const parsed = JSON.parse((response.text ?? '[]').trim()) as ExtractedQuestionItem[];
+  const parsed = parseQuestionItems(response.text);
   return {
     fetchedTextLength: pageText.length,
-    questions: parsed.map((q) => ({
-      ...q,
-      difficulty: q.difficulty === 'Fácil' || q.difficulty === 'Difícil' ? q.difficulty : 'Média',
-      questionType: q.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
-    })),
+    questions: parsed,
     summary: `${fetchNote} ${parsed.length} questões estruturadas e comentadas para ${params.board} (${params.career}).`,
   };
 }
