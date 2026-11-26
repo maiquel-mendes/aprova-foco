@@ -164,7 +164,7 @@ Regras de hooks:
 ### 4.5 Resolução de inconsistências atuais
 
 1. ~~Escolher **um** gerenciador~~ **resolvido no ADR-0003**: npm com `package-lock.json`; `bun.lock` removido e `Containerfile` usa `npm ci`.
-2. ~~Adicionar `AUTH_SECRET` e variáveis `POSTGRES_*` ao `.env.example`, removendo placeholders fracos do compose~~ **resolvido na Branch B**.
+2. ~~Adicionar `AUTH_SECRET` e variáveis `COMPOSE_DB_*` ao `.env.example`, removendo placeholders fracos do compose~~ **resolvido na Branch B**; os nomes `COMPOSE_*` são distintos das chaves de `environment` para evitar a autorreferência do `podman-compose` 1.3.0.
 3. ~~Criar diretório `drizzle/` com migrações versionadas~~ resolvido: `drizzle/0000_init.sql` e `drizzle/meta/` versionados; `drizzle-kit push` permanece apenas para dev local.
 4. ~~Corrigir nome/versão do `package.json` para o produto e para `0.1.0`~~ **resolvido na Branch B**.
 

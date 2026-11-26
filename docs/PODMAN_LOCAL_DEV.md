@@ -34,7 +34,7 @@ podman logs aprovafoco-postgres
 
 > **Dica Debian / Rootless Podman**: O volume `aprovafoco_pgdata` em `compose.yaml` usa `:Z` para compatibilidade com SELinux/AppArmor e persiste os dados entre reinicializações do container.
 
-> **Compatibilidade com `podman-compose` 1.3.0**: o `compose.yaml` usa variáveis `COMPOSE_DB_USER`, `COMPOSE_DB_PASSWORD` e `COMPOSE_DB_NAME` (com defaults de dev local) em vez de reutilizar `POSTGRES_*`. Isso evita a autorreferência que fazia o container receber literais como `${POSTGRES_USER:-aprovafoco}` e falhar na inicialização. Se alterar algum desses valores no `.env`, recrie o container com `podman compose up -d --force-recreate db` e ajuste `DATABASE_URL`.
+> **Compatibilidade com `podman-compose` 1.3.0**: o `compose.yaml` usa variáveis `COMPOSE_DB_USER`, `COMPOSE_DB_PASSWORD` e `COMPOSE_DB_NAME` (com defaults de dev local) em vez de reutilizar `POSTGRES_*`. Isso evita a autorreferência que fazia o container receber literais como `${POSTGRES_USER:-aprovafoco}` e falhar na inicialização. Se seu `.env` ainda contiver `POSTGRES_USER`, `POSTGRES_PASSWORD` ou `POSTGRES_DB`, renomeie essas chaves para `COMPOSE_DB_*` — as antigas não têm mais efeito. Após alterar qualquer valor, recrie o container com `podman compose up -d --force-recreate db` e ajuste `DATABASE_URL`.
 
 ---
 
