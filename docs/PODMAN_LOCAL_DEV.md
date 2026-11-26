@@ -34,6 +34,8 @@ podman logs aprovafoco-postgres
 
 > **Dica Debian / Rootless Podman**: O volume `aprovafoco_pgdata` em `compose.yaml` usa `:Z` para compatibilidade com SELinux/AppArmor e persiste os dados entre reinicializações do container.
 
+> **Compatibilidade com `podman-compose` 1.3.0**: o `compose.yaml` usa variáveis `COMPOSE_DB_USER`, `COMPOSE_DB_PASSWORD` e `COMPOSE_DB_NAME` (com defaults de dev local) em vez de reutilizar `POSTGRES_*`. Isso evita a autorreferência que fazia o container receber literais como `${POSTGRES_USER:-aprovafoco}` e falhar na inicialização. Se alterar algum desses valores no `.env`, recrie o container com `podman compose up -d --force-recreate db` e ajuste `DATABASE_URL`.
+
 ---
 
 ## 3. Configurar o `.env`
@@ -97,6 +99,8 @@ Se preferir rodar tanto o servidor Node quanto o Postgres dentro do Podman:
 ```bash
 podman compose --profile full up --build -d
 ```
+
+Nesse perfil, `AUTH_SECRET` do `.env` **não** é reaproveitado automaticamente: defina `COMPOSE_AUTH_SECRET` com o mesmo valor. `COMPOSE_APP_URL`, `COMPOSE_CORS_ORIGIN`, `COMPOSE_BOOTSTRAP_ADMIN_EMAIL`, `COMPOSE_GOOGLE_CLIENT_ID`, `COMPOSE_GOOGLE_CLIENT_SECRET` e `COMPOSE_GEMINI_API_KEY` são opcionais e equivalem às variáveis de mesmo nome sem o prefixo. A `DATABASE_URL` do app é montada pelo compose com o host `db` e as variáveis `COMPOSE_DB_*`.
 
 ---
 
