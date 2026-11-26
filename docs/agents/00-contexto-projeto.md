@@ -115,7 +115,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 ## 6. API HTTP, WebSocket e PWA
 
-**`src/server/app.ts` (montado por `server.ts`):** `GET /api/health`, `app.use('/api/auth', toNodeHandler(auth))` **antes** do `express.json()`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB, filtro MIME PDF), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth` + `requireRole('user','editor','admin')`), WebSocket em `/ws`. CORS com `Allow-Credentials` só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`. Middleware de CSRF exige `Origin` confiável ou `Sec-Fetch-Site: same-origin` em métodos que mutam estado; o `upgrade` de `/ws` valida `Origin` na mesma allowlist antes da sessão.
+**`src/server/app.ts` (montado por `server.ts`):** `GET /api/health`, `app.use('/api/auth', toNodeHandler(auth))` **antes** do `express.json()`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB, filtro MIME/extensão e validação de magic bytes/trailer com 400/413), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth` + `requireRole('user','editor','admin')`), WebSocket em `/ws`. CORS com `Allow-Credentials` só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`. Middleware de CSRF exige `Origin` confiável ou `Sec-Fetch-Site: same-origin` em métodos que mutam estado; o `upgrade` de `/ws` valida `Origin` na mesma allowlist antes da sessão.
 
 **`src/server/routes/v1.ts`:** capacidade de login (`/auth/providers`), perfil (`/me`, `/me/preferences`, `/me/profiles`, `/workspace/sync`), admin (`/admin/users`), questões (CRUD + `/offline-pack` + `/attempt`), PDFs, scraper, simulados, analytics/schedules/backup, comunidade (`/forum`, `/chat/:room`). Login/registro/saída são endpoints do Better Auth em `/api/auth/*`. A antiga rota `/workspace/sync` continua existindo como hidratação de conta.
 
@@ -149,11 +149,11 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 | Item | Situação |
 |---|---|
-| Testes | Vitest 5.1.2; 30 casos: `scraper.test.ts` (7), `auth.test.ts` (12), `auth-integration.test.ts` (4, Better Auth real sobre PGlite) e `http-ws-security.test.ts` (7, CSRF/RBAC/WS via factory do servidor). Sem servidor Postgres, rede externa ou secrets |
+| Testes | Vitest 5.1.2; 58 casos: `scraper.test.ts` (20), `prompt-safety.test.ts` (8), `pdf-validation.test.ts` (6), `scraper-ai-guard.test.ts` (1), `auth.test.ts` (12), `auth-integration.test.ts` (4, Better Auth real sobre PGlite) e `http-ws-security.test.ts` (7, CSRF/RBAC/WS via factory do servidor). Sem servidor Postgres, rede externa ou secrets |
 | Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`), mas `tsconfig.json` **sem `strict`** |
 | Biome | `biome.json` substitui ESLint/Prettier; `src/**` passa a ser lintado. Regras `noExplicitAny`, `noNonNullAssertion`, `useImportType`, `noLabelWithoutControl` etc. estão desligadas até limpeza incremental |
 | CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` |
-| Git hooks | Apenas samples em `.git/hooks/`; sem Husky/lint-staged |
+| Git hooks | Husky 9 instalado via `prepare`; `pre-commit` roda `lint-staged` + typecheck, `commit-msg` valida Conventional Commits e `pre-push` roda check/typecheck/test/build. Config em `.husky/`, `.lintstagedrc.json` e `commitlint.config.js` |
 | Cobertura | `.gitignore` já ignora `coverage/`, mas não há ferramenta |
 | Migrações | `drizzle/0000_init.sql` + `drizzle/meta/` versionados; `drizzle-kit migrate` aplica, `drizzle-kit push` fica restrito ao dev local |
 | Documentação | `docs/PODMAN_LOCAL_DEV.md`, `docs/agents/` (specs), `docs/adr/` (decisões), `metadata.json`, `.env.example` |
@@ -170,9 +170,9 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 2. ~~Bootstrap admin por e-mail fixo~~ resolvido: primeiro usuário via claim `first-signup` em `auth_bootstrap_claims`, ou claim `explicit-bootstrap` para `BOOTSTRAP_ADMIN_EMAIL`; sem e-mail no código. O claim automático órfão de cadastro falho é liberado; o explícito nunca é e desativa a eleição automática de admin em cadastros posteriores. `ensureAuthBootstrapState()` falha no start se o banco tiver usuários anteriores ao Better Auth e não houver `BOOTSTRAP_ADMIN_EMAIL` válido: hashes legados não são convertidos (parâmetros scrypt diferentes), então use banco novo ou recrie as credenciais com o Better Auth.
 3. ~~`AUTH_SECRET` com fallback silencioso~~ resolvido: obrigatório, sem fallback, documentado no `.env.example`.
 4. ~~WebSocket com token na query string e identidade spoofável~~ resolvido: sessão no handshake, sala validada e identidade lida do Postgres.
-5. PDF: filtro por MIME/extensão sem verificação de magic bytes; até 15 MB em memória.
-6. ~~Scraper: `fetch` segue redirects e o allowlist valida apenas a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection)~~ resolvido: redirects manuais revalidados na allowlist (sem userinfo/portas incomuns), limites de saltos/tamanho, URL final e demais dados externos delimitados como não confiáveis em `src/server/prompt-safety.ts`, incluindo o PDF anexado, e respostas de IA com limite e validação.
-7. `correctOption`/`commentary` enviados ao cliente em `GET /api/v1/questions` — decisão de produto, mas registrar.
+5. ~~PDF: filtro por MIME/extensão sem verificação de magic bytes; até 15 MB em memória~~ resolvido: `src/server/pdf-validation.ts` exige `%PDF-x.y` e `%%EOF`, retorna 400 para arquivo inválido e 413 para acima de 15 MB; o limite de memória segue aceito no MVP.
+6. ~~Scraper: `fetch` segue redirects e o allowlist valida apenas a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection)~~ resolvido: redirects manuais revalidados na allowlist (sem userinfo/portas incomuns), limites de saltos/tamanho, URL final e demais textos externos delimitados como não confiáveis em `src/server/prompt-safety.ts`, PDF binário marcado como não confiável em `systemInstruction` antes do `inlineData`, e respostas de IA com limite e validação.
+7. ~~`correctOption`/`commentary` enviados ao cliente em `GET /api/v1/questions`~~ decisão de produto registrada: gabarito e comentário ficam visíveis a usuários autenticados porque o estudo offline e o tutor IA dependem deles; rotas de leitura exigem `requireAuth` e a escrita editorial exige `requireRole('admin','editor')`.
 8. `strict` desligado; Biome já cobre `src/**`, mas algumas regras seguem desligadas até limpeza incremental.
 
 ---

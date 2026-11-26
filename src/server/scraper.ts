@@ -117,7 +117,8 @@ export function validateOfficialScrapeUrl(rawUrl: string): URL {
     throw new Error('Endereço de rede privada ou local não permitido.');
   }
 
-  if (parsed.port && parsed.port !== '80' && parsed.port !== '443') {
+  const expectedPort = parsed.protocol === 'https:' ? '443' : '80';
+  if (parsed.port && parsed.port !== expectedPort) {
     throw new Error('Porta não permitida para portais oficiais.');
   }
 
@@ -138,7 +139,15 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-async function readLimitedText(response: Response, maxBytes: number): Promise<string> {
+async function readLimitedText(
+  response: Response,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<string> {
+  if (signal?.aborted) {
+    throw new ScrapeSecurityError('Tempo limite ao acessar o portal oficial.');
+  }
+
   const declaredLength = Number(response.headers.get('content-length') ?? '0');
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     throw new ScrapeSecurityError('Página excede o limite de tamanho permitido.');
@@ -157,6 +166,9 @@ async function readLimitedText(response: Response, maxBytes: number): Promise<st
   let totalBytes = 0;
   try {
     while (true) {
+      if (signal?.aborted) {
+        throw new ScrapeSecurityError('Tempo limite ao acessar o portal oficial.');
+      }
       const { done, value } = await reader.read();
       if (done) break;
       if (!value) continue;
@@ -182,9 +194,10 @@ export async function fetchOfficialPortalHtml(
   let current = initialUrl;
 
   for (let hop = 0; hop <= MAX_SCRAPE_REDIRECTS; hop += 1) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+      const controller = new AbortController();
+      timer = setTimeout(() => controller.abort(), 8000);
       const response = await fetchImpl(current.toString(), {
         signal: controller.signal,
         redirect: 'manual',
@@ -217,24 +230,27 @@ export async function fetchOfficialPortalHtml(
         }
         visited.add(key);
         current = next;
+        clearTimeout(timer);
+        timer = undefined;
         continue;
       }
 
       if (!response.ok) {
+        clearTimeout(timer);
+        timer = undefined;
         return { html: '', status: response.status, finalUrl: current };
       }
-      return {
-        html: await readLimitedText(response, MAX_HTML_BYTES),
-        status: response.status,
-        finalUrl: current,
-      };
+      const html = await readLimitedText(response, MAX_HTML_BYTES, controller.signal);
+      clearTimeout(timer);
+      timer = undefined;
+      return { html, status: response.status, finalUrl: current };
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') {
         throw new ScrapeSecurityError('Tempo limite ao acessar o portal oficial.');
       }
       throw error;
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
     }
   }
 
@@ -268,6 +284,8 @@ export async function scrapeOfficialPortalQuestions(
       $('script, style, noscript, svg').remove();
       pageText = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 14000);
       fetchNote = `Portal acessado com HTTP ${result.status}.`;
+    } else if (result.status === 200) {
+      fetchNote = `Portal retornou HTTP 200 sem conteúdo útil; aplicado catálogo de referência da banca ${params.board}.`;
     } else {
       fetchNote = `Portal retornou HTTP ${result.status}; aplicado catálogo de referência da banca ${params.board}.`;
     }
