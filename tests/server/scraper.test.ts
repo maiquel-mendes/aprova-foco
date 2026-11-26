@@ -58,6 +58,11 @@ describe('validateOfficialScrapeUrl', () => {
     );
     expect(() => validateOfficialScrapeUrl('https://www.cebraspe.org.br:4444/')).toThrow(/Porta/);
   });
+
+  it('rejeita porta explícita incompatível com o protocolo', () => {
+    expect(() => validateOfficialScrapeUrl('http://www.cebraspe.org.br:443/')).toThrow(/Porta/);
+    expect(() => validateOfficialScrapeUrl('https://www.cebraspe.org.br:80/')).toThrow(/Porta/);
+  });
 });
 
 interface FetchCall {
@@ -116,6 +121,39 @@ describe('fetchOfficialPortalHtml', () => {
     );
     expect(result.finalUrl.pathname).toBe('/nova-pagina');
     expect(result.html).toBe('final');
+  });
+
+  it('aceita redirect relativo, host em maiúsculas e porta padrão explícita', async () => {
+    const cases = [
+      '/pagina-relativa',
+      'https://WWW.CEBRASPE.ORG.BR/pagina-maiuscula',
+      'https://www.cebraspe.org.br:443/porta-padrao',
+    ];
+    for (const location of cases) {
+      const fetcher = fakeFetch([
+        new Response(null, { status: 302, headers: { Location: location } }),
+        new Response('final'),
+      ]);
+      await expect(fetchOfficialPortalHtml(portalUrl, fetcher)).resolves.toMatchObject({
+        status: 200,
+        html: 'final',
+      });
+      expect(fetcher.calls).toHaveLength(2);
+    }
+  });
+
+  it('rejeita redirect com credenciais na URL', async () => {
+    await expect(
+      fetchOfficialPortalHtml(
+        portalUrl,
+        fakeFetch([
+          new Response(null, {
+            status: 302,
+            headers: { Location: 'https://user:pass@www.cebraspe.org.br/admin' },
+          }),
+        ]),
+      ),
+    ).rejects.toThrow(/Credenciais/);
   });
 
   it('rejeita redirect para endereço privado', async () => {
@@ -189,24 +227,27 @@ describe('fetchOfficialPortalHtml', () => {
 });
 
 describe('scrapeOfficialPortalQuestions', () => {
-  it('propaga erro de segurança sem cair no fallback nem chamar a IA', async () => {
+  it('propaga erro de segurança sem cair no fallback', async () => {
     vi.stubEnv('GEMINI_API_KEY', '');
-    await expect(
-      scrapeOfficialPortalQuestions(
-        {
-          sourceName: 'Portal',
-          sourceUrl: 'https://www.cebraspe.org.br/concursos',
-          board: 'Cebraspe',
-          career: 'Tribunais',
-        },
-        fakeFetch([
-          new Response(null, {
-            status: 302,
-            headers: { Location: 'http://127.0.0.1:3000/admin' },
-          }),
-        ]),
-      ),
-    ).rejects.toThrow(/rede privada/);
-    vi.unstubAllEnvs();
+    try {
+      await expect(
+        scrapeOfficialPortalQuestions(
+          {
+            sourceName: 'Portal',
+            sourceUrl: 'https://www.cebraspe.org.br/concursos',
+            board: 'Cebraspe',
+            career: 'Tribunais',
+          },
+          fakeFetch([
+            new Response(null, {
+              status: 302,
+              headers: { Location: 'http://127.0.0.1:3000/admin' },
+            }),
+          ]),
+        ),
+      ).rejects.toThrow(/rede privada/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

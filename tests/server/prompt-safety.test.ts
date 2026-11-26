@@ -63,4 +63,48 @@ describe('prompt-safety', () => {
     expect(parseAdaptiveDiagnosis(valid).summary).toBe('Resumo');
     expect(() => parseAdaptiveDiagnosis('{"summary":"Resumo"}')).toThrow(/incompleto/);
   });
+
+  it('normaliza itens do diagnóstico e limita números fora da faixa', () => {
+    const raw = JSON.stringify({
+      summary: 'Resumo',
+      readinessScore: 500,
+      weakTopics: [
+        {
+          subject: 'Direito',
+          topic: 'Constitucional',
+          accuracy: -20,
+          priority: 'urgente',
+          recommendation: 'Revisar',
+        },
+      ],
+      recommendedBlocks: [
+        {
+          subject: 'Direito',
+          focusType: 'desconhecido',
+          durationMinutes: 9999,
+          reason: 'Prioridade alta',
+        },
+      ],
+    });
+    const result = parseAdaptiveDiagnosis(raw);
+    expect(result.readinessScore).toBe(100);
+    expect(result.weakTopics[0].accuracy).toBe(0);
+    expect(result.weakTopics[0].priority).toBe('Média');
+    expect(result.recommendedBlocks[0].focusType).toBe('Revisão IA');
+    expect(result.recommendedBlocks[0].durationMinutes).toBe(240);
+  });
+
+  it('rejeita alternativas malformadas e itens inválidos no diagnóstico', () => {
+    expect(() =>
+      parseQuestionItems(JSON.stringify([{ statement: 'Enunciado', options: [{ key: 'A' }] }])),
+    ).toThrow(/alternativa incompleta/);
+
+    const badDiagnosis = JSON.stringify({
+      summary: 'Resumo',
+      readinessScore: 50,
+      weakTopics: [null],
+      recommendedBlocks: [],
+    });
+    expect(() => parseAdaptiveDiagnosis(badDiagnosis)).toThrow(/tópico inválido/);
+  });
 });
