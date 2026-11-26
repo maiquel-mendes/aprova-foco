@@ -1,6 +1,6 @@
 # Desenvolvimento Local Offline no Debian com Podman + PostgreSQL
 
-O **AprovaFoco** tem **um único backend**: Express + Drizzle + PostgreSQL, com API REST em `/api/v1/*` e autenticação própria por e-mail/senha. A camada de **Repositórios de Dados** (`src/repositories/`) e o **Provedor de Autenticação** (`IAuthProvider`) isolam os componentes React do transporte HTTP; não há mais modo Firebase/Firestore nem variável de seleção de driver (ADR-0001).
+O **AprovaFoco** tem **um único backend**: Express + Drizzle + PostgreSQL, com API REST em `/api/v1/*` e autenticação pelo Better Auth em `/api/auth/*` (e-mail/senha e Google OAuth opcional). A camada de **Repositórios de Dados** (`src/repositories/`) e o **Provedor de Autenticação** (`IAuthProvider`) isolam os componentes React do transporte HTTP; não há mais modo Firebase/Firestore nem variável de seleção de driver (ADR-0001).
 
 Todo o stack roda 100% local no Debian com Podman + PostgreSQL.
 
@@ -44,10 +44,17 @@ Crie ou edite o arquivo `.env` na raiz do projeto:
 DATABASE_URL="postgres://aprovafoco:aprovafoco_dev_local@localhost:5432/aprovafoco"
 AUTH_SECRET="gere_um_segredo_aleatorio_com_openssl_rand_hex_32"
 BOOTSTRAP_ADMIN_EMAIL="seu-email@dominio.com"
+APP_URL="http://localhost:3000"
+
+# Opcional: habilita o botão "Continuar com Google"
+GOOGLE_CLIENT_ID=""
+GOOGLE_CLIENT_SECRET=""
 
 # Opcional: necessário apenas se quiser usar extração de PDF / diagnóstico com Gemini
 GEMINI_API_KEY=""
 ```
+
+`AUTH_SECRET` é obrigatório (mínimo 32 caracteres): o servidor falha no start se estiver ausente. Sem as duas variáveis do Google, o botão de login com Google não aparece.
 
 Para gerar um `AUTH_SECRET` forte no terminal Debian:
 
@@ -66,7 +73,7 @@ npm install
 npx drizzle-kit push
 ```
 
-Na primeira execução da aplicação, o backend (`ensurePostgresSeeded()`) popula automaticamente as questões iniciais comentadas caso o banco esteja vazio.
+O comando também cria as tabelas do Better Auth (`sessions`, `accounts`, `verifications`) e as colunas de papel/banimento em `users`. Na primeira execução da aplicação, o backend (`ensurePostgresSeeded()`) popula automaticamente as questões iniciais comentadas caso o banco esteja vazio.
 
 ---
 
@@ -77,8 +84,11 @@ npm run dev
 ```
 
 Acesse `http://localhost:3000`.
-- Na tela de entrada, o sistema exibirá **Entrar** e **Criar conta** com e-mail e senha (sem depender de internet ou login Google).
+- Na tela de entrada, o sistema exibirá **Entrar** e **Criar conta** com e-mail e senha; **Continuar com Google** aparece apenas se as credenciais OAuth estiverem configuradas.
 - O primeiro usuário cadastrado (ou o e-mail definido em `BOOTSTRAP_ADMIN_EMAIL`) recebe automaticamente o papel `admin`.
+- **Banco existente:** a aplicação falha no start se o Postgres já tiver usuários do auth antigo e `BOOTSTRAP_ADMIN_EMAIL` não apontar para um usuário real. A Branch B não converte hashes legados (parâmetros scrypt diferentes): use um banco novo ou recrie as contas com o Better Auth após backup.
+- Requisições que alteram estado exigem `Origin` confiável (ou `Sec-Fetch-Site: same-origin`); o WebSocket usa a mesma allowlist no handshake.
+- A sessão fica em cookie HttpOnly; não é necessário copiar tokens para o front nem para o WebSocket do chat.
 
 ### Rodar tudo containerizado (App + PostgreSQL)
 
@@ -93,7 +103,7 @@ podman compose --profile full up --build -d
 ## 6. Como apontar o frontend para uma API separada
 
 Toda a interface React consome exclusivamente os contratos em `src/repositories/contracts.ts`:
-- `IAuthProvider` (login, registro, token em memória, signOut)
+- `IAuthProvider` (login, registro, Google condicional, signOut — sessão em cookie HttpOnly)
 - `IUserRepository`, `IQuestionRepository`, `IPdfImportRepository`, `IScraperRepository`, `IMockExamRepository`, `IDashboardRepository`, `ICommunityRepository`
 
 Para apontar o frontend para uma API própria hospedada em outro servidor:

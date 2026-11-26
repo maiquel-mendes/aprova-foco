@@ -1,5 +1,5 @@
 import { BookOpen, BrainCircuit, FileText, Lock, Moon, Sun, Trophy } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { getAuthProvider } from '../repositories';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -20,6 +20,20 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ theme, onToggleTheme
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void authProvider
+      .getAuthProviders()
+      .then((providers) => {
+        if (active) setGoogleEnabled(providers.google);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [authProvider]);
 
   const handleLocalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,6 +49,20 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ theme, onToggleTheme
     } catch (err: any) {
       setError(err?.message || 'Não foi possível autenticar.');
     } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleGoogleSubmit = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      if (!authProvider.signInWithGoogle) {
+        throw new Error('Login com Google indisponível.');
+      }
+      await authProvider.signInWithGoogle();
+    } catch (err: any) {
+      setError(err?.message || 'Não foi possível iniciar o login com Google.');
       setIsLoading(false);
     }
   };
@@ -182,6 +210,24 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ theme, onToggleTheme
                       : 'Entrar na Plataforma'}
                 </button>
               </form>
+
+              {googleEnabled && (
+                <>
+                  <div className="flex items-center gap-3 text-[11px] uppercase tracking-wide text-slate-400">
+                    <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+                    ou
+                    <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGoogleSubmit}
+                    disabled={isLoading}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                  >
+                    Continuar com Google
+                  </button>
+                </>
+              )}
 
               {authTab === 'register' && (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">

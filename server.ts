@@ -1,11 +1,24 @@
 import 'dotenv/config';
 import http from 'node:http';
 import path from 'node:path';
+import { toNodeHandler } from 'better-auth/node';
 import express from 'express';
 import multer from 'multer';
 import { WebSocket, WebSocketServer } from 'ws';
-import { AuthRequest, requireAuth, requireRole } from './src/middleware/auth.ts';
-import { verifyLocalBearerToken } from './src/server/auth/localJwt.ts';
+import {
+  AuthPrincipal,
+  AuthRequest,
+  requireAuth,
+  requireRole,
+  resolveSessionPrincipal,
+} from './src/middleware/auth.ts';
+import { ensureAuthBootstrapState } from './src/server/auth/bootstrap.ts';
+import { auth } from './src/server/auth/index.ts';
+import {
+  getTrustedOrigins,
+  isCsrfRequestAllowed,
+  isTrustedOrigin,
+} from './src/server/auth/origins.ts';
 import {
   extractQuestionsFromPdf,
   generateAdaptiveDiagnosis,
@@ -15,7 +28,6 @@ import { createV1Router } from './src/server/routes/v1.ts';
 import { OFFICIAL_PORTAL_PRESETS, scrapeOfficialPortalQuestions } from './src/server/scraper.ts';
 
 const app = express();
-app.use(express.json({ limit: '4mb' }));
 
 const allowedCorsOrigin = (process.env.CORS_ORIGIN || '').trim();
 if (allowedCorsOrigin && allowedCorsOrigin !== '*') {
@@ -24,8 +36,9 @@ if (allowedCorsOrigin && allowedCorsOrigin !== '*') {
     if (origin && origin === allowedCorsOrigin) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     }
     if (req.method === 'OPTIONS') {
       return res.sendStatus(204);
@@ -33,6 +46,27 @@ if (allowedCorsOrigin && allowedCorsOrigin !== '*') {
     next();
   });
 }
+
+// O handler do Better Auth precisa da stream original: mountar antes do body parser.
+app.use('/api/auth', toNodeHandler(auth));
+app.use(express.json({ limit: '4mb' }));
+
+// Rotas próprias com cookie HttpOnly precisam de defesa CSRF explícita:
+// o middleware de CORS não impede submissões cross-site de formulários.
+const trustedOrigins = getTrustedOrigins();
+app.use((req, res, next) => {
+  if (
+    !isCsrfRequestAllowed(
+      req.method,
+      req.headers.origin,
+      req.headers['sec-fetch-site'],
+      trustedOrigins,
+    )
+  ) {
+    return res.status(403).json({ error: 'Origem não autorizada.' });
+  }
+  next();
+});
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -132,64 +166,76 @@ app.post('/api/scraper/run', requireAuth, requireRole('admin'), async (req: Auth
   }
 });
 
-app.post('/api/ai/adaptive-plan', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const {
-      profileName = 'Preparação Geral',
-      career = 'Tribunais',
-      targetBoard = 'FGV',
-      subjectStats = [],
-      recentErrors = [],
-    } = req.body ?? {};
+app.post(
+  '/api/ai/adaptive-plan',
+  requireAuth,
+  requireRole('user', 'editor', 'admin'),
+  async (req: AuthRequest, res) => {
+    try {
+      const {
+        profileName = 'Preparação Geral',
+        career = 'Tribunais',
+        targetBoard = 'FGV',
+        subjectStats = [],
+        recentErrors = [],
+      } = req.body ?? {};
 
-    const diagnosis = await generateAdaptiveDiagnosis({
-      profileName: String(profileName),
-      career: String(career),
-      targetBoard: String(targetBoard),
-      subjectStats: Array.isArray(subjectStats) ? subjectStats : [],
-      recentErrors: Array.isArray(recentErrors) ? recentErrors : [],
-    });
+      const diagnosis = await generateAdaptiveDiagnosis({
+        profileName: String(profileName),
+        career: String(career),
+        targetBoard: String(targetBoard),
+        subjectStats: Array.isArray(subjectStats) ? subjectStats : [],
+        recentErrors: Array.isArray(recentErrors) ? recentErrors : [],
+      });
 
-    res.json({ diagnosis });
-  } catch (error: any) {
-    console.error('Adaptive AI failed:', error);
-    res.status(500).json({
-      error: error?.message || 'Erro ao gerar diagnóstico adaptativo com IA.',
-    });
-  }
-});
-
-app.post('/api/ai/explain-question', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const { statement, board, subject, correctOption, commentary, userQuestion } = req.body ?? {};
-
-    if (!statement || !correctOption) {
-      return res.status(400).json({ error: 'Dados da questão ausentes.' });
+      res.json({ diagnosis });
+    } catch (error: any) {
+      console.error('Adaptive AI failed:', error);
+      res.status(500).json({
+        error: error?.message || 'Erro ao gerar diagnóstico adaptativo com IA.',
+      });
     }
+  },
+);
 
-    const reply = await generateQuestionTutorReply({
-      statement: String(statement),
-      board: String(board || 'FGV'),
-      subject: String(subject || 'Geral'),
-      correctOption: String(correctOption),
-      commentary: String(commentary || ''),
-      userQuestion: String(userQuestion || 'Explique os detalhes deste gabarito.'),
-    });
-    res.json({ reply });
-  } catch (error: any) {
-    console.error('Tutor AI failed:', error);
-    res.status(500).json({ error: error?.message || 'Erro ao consultar tutor IA.' });
-  }
-});
+app.post(
+  '/api/ai/explain-question',
+  requireAuth,
+  requireRole('user', 'editor', 'admin'),
+  async (req: AuthRequest, res) => {
+    try {
+      const { statement, board, subject, correctOption, commentary, userQuestion } = req.body ?? {};
+
+      if (!statement || !correctOption) {
+        return res.status(400).json({ error: 'Dados da questão ausentes.' });
+      }
+
+      const reply = await generateQuestionTutorReply({
+        statement: String(statement),
+        board: String(board || 'FGV'),
+        subject: String(subject || 'Geral'),
+        correctOption: String(correctOption),
+        commentary: String(commentary || ''),
+        userQuestion: String(userQuestion || 'Explique os detalhes deste gabarito.'),
+      });
+      res.json({ reply });
+    } catch (error: any) {
+      console.error('Tutor AI failed:', error);
+      res.status(500).json({ error: error?.message || 'Erro ao consultar tutor IA.' });
+    }
+  },
+);
 
 const server = http.createServer(app);
+
+const ALLOWED_CHAT_ROOMS = new Set(['geral', 'tribunais', 'fiscal', 'policial', 'bancos-ti']);
 
 interface ChatClientMeta {
   ws: WebSocket;
   room: string;
-  uid?: string;
-  displayName?: string;
-  level?: number;
+  uid: string;
+  displayName: string;
+  level: number;
 }
 
 const wsClients = new Set<ChatClientMeta>();
@@ -197,57 +243,34 @@ const wsClients = new Set<ChatClientMeta>();
 function broadcastWsEvent(type: string, payload: unknown, room?: string) {
   const frame = JSON.stringify({ type, payload });
   for (const client of wsClients) {
-    if (client.ws.readyState === WebSocket.OPEN) {
-      if (!room || client.room === room) {
-        client.ws.send(frame);
-      }
+    if (client.ws.readyState === WebSocket.OPEN && (!room || client.room === room)) {
+      client.ws.send(frame);
     }
   }
 }
 
 function broadcastPresence(room: string) {
   const onlineInRoom = Array.from(wsClients)
-    .filter((c) => c.room === room && c.displayName)
-    .map((c) => ({ name: c.displayName, level: c.level || 1 }));
+    .filter((c) => c.room === room)
+    .map((c) => ({ name: c.displayName, level: c.level }));
   broadcastWsEvent('presence:update', { room, users: onlineInRoom }, room);
 }
 
-const wss = new WebSocketServer({ noServer: true });
-
-server.on('upgrade', (request, socket, head) => {
-  try {
-    const pathname = new URL(request.url || '/', 'http://localhost:3000').pathname;
-    if (pathname === '/ws') {
-      wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit('connection', ws, request);
-      });
-    }
-  } catch {
-    socket.destroy();
-  }
-});
-
-wss.on('connection', (ws, req) => {
-  const url = new URL(req.url || '/ws', 'http://localhost:3000');
+function attachChatClient(ws: WebSocket, requestUrl: string, principal: AuthPrincipal) {
+  const url = new URL(requestUrl || '/ws', 'http://localhost:3000');
   const room = url.searchParams.get('room') || 'geral';
-  const token = url.searchParams.get('token');
-  const levelParam = Number(url.searchParams.get('level')) || 1;
-  const nameParam = url.searchParams.get('name');
-
-  const meta: ChatClientMeta = { ws, room };
-
-  if (token) {
-    try {
-      const localPayload = verifyLocalBearerToken(token);
-      if (localPayload) {
-        meta.uid = localPayload.uid;
-        meta.displayName = nameParam?.trim() || localPayload.email.split('@')[0] || 'Estudante';
-        meta.level = Math.max(1, Math.min(1000, levelParam));
-      }
-    } catch {
-      // Unauthenticated WS client stays read-only
-    }
+  if (!ALLOWED_CHAT_ROOMS.has(room)) {
+    ws.close(1008, 'Sala inválida.');
+    return;
   }
+
+  const meta: ChatClientMeta = {
+    ws,
+    room,
+    uid: principal.uid,
+    displayName: (principal.name || principal.email?.split('@')[0] || 'Estudante').slice(0, 60),
+    level: Math.max(1, Math.min(1000, principal.level || 1)),
+  };
 
   wsClients.add(meta);
   broadcastPresence(meta.room);
@@ -256,6 +279,7 @@ wss.on('connection', (ws, req) => {
     try {
       const parsed = JSON.parse(raw.toString());
       if (parsed.type === 'room:switch' && typeof parsed.room === 'string') {
+        if (!ALLOWED_CHAT_ROOMS.has(parsed.room)) return;
         const oldRoom = meta.room;
         meta.room = parsed.room;
         broadcastPresence(oldRoom);
@@ -263,15 +287,16 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
-      if (parsed.type === 'chat:send' && meta.uid && parsed.message) {
+      if (parsed.type === 'chat:send' && parsed.message) {
         const cleanMsg = String(parsed.message).trim().slice(0, 800);
         if (!cleanMsg) return;
 
+        // Identidade e nível vêm da sessão, nunca do frame do cliente.
         const payload = {
           id: String(parsed.id || `${Date.now()}`),
           room: meta.room,
-          authorName: String(parsed.authorName || meta.displayName || 'Estudante').slice(0, 60),
-          authorLevel: Number(parsed.authorLevel || meta.level || 1),
+          authorName: meta.displayName,
+          authorLevel: meta.level,
           message: cleanMsg,
           createdAt: String(parsed.createdAt || new Date().toISOString()),
         };
@@ -287,9 +312,40 @@ wss.on('connection', (ws, req) => {
     wsClients.delete(meta);
     broadcastPresence(meta.room);
   });
+}
+
+const wss = new WebSocketServer({ noServer: true });
+
+server.on('upgrade', async (request, socket, head) => {
+  try {
+    const pathname = new URL(request.url || '/', 'http://localhost:3000').pathname;
+    if (pathname !== '/ws') return;
+
+    // Websocket com cookie exige allowlist de Origin no handshake.
+    if (!isTrustedOrigin(request.headers.origin, trustedOrigins)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    // O handshake do WebSocket carrega os cookies da sessão do Better Auth.
+    const principal = await resolveSessionPrincipal(request.headers);
+    if (!principal) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      attachChatClient(ws, request.url || '/ws', principal);
+    });
+  } catch {
+    socket.destroy();
+  }
 });
 
 async function startServer() {
+  await ensureAuthBootstrapState();
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -309,8 +365,10 @@ async function startServer() {
     });
   }
 
-  server.listen(3000, '0.0.0.0', () => {
-    console.log('AprovaFoco server running on http://0.0.0.0:3000');
+  server.listen(Number(process.env.PORT || 3000), process.env.HOST || '0.0.0.0', () => {
+    console.log(
+      `AprovaFoco server running on http://${process.env.HOST || '0.0.0.0'}:${process.env.PORT || 3000}`,
+    );
   });
 }
 

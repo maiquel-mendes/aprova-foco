@@ -34,7 +34,7 @@ Leia, nesta ordem:
 2. `src/repositories/contracts.ts`, `BaseRepository.ts`, `index.ts`, `src/types.ts`.
 3. `src/repositories/postgres/PostgresRepository.ts` (cliente HTTP).
 4. `src/server/routes/v1.ts`, `src/server/repositories/PostgresRepository.ts`, `src/server/repositories/postgres.ts`, `src/server/db/schema.ts`.
-5. `server.ts`, `src/middleware/auth.ts`, `src/server/auth/localJwt.ts`.
+5. `server.ts`, `src/middleware/auth.ts`, `src/server/auth/**`.
 6. `vite.config.ts`, `tsconfig.json`, `compose.yaml`, `Containerfile`, `.env.example`.
 
 ## 4. Responsabilidades

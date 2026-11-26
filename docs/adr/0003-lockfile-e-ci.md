@@ -23,7 +23,7 @@ Um CI que começa com `--legacy-peer-deps` não é gate confiável: a instalaç�
    - `ci/build`: `vite build`;
    - `ci/diff`: `git diff --check`.
 5. O gate de merge passa a ser **duplo**: CI verde **e** parecer `APROVADO` do revisor cobrindo 100% do diff `main..HEAD`. Um não substitui o outro. Merge na `main` apenas com `--no-ff`, nunca commit direto.
-6. A primeira suíte do `ci/test` será de `validateOfficialScrapeUrl` e do middleware de sessão do Better Auth (ADR-0001). Testes de `localJwt.ts` não serão escritos, pois o módulo será removido.
+6. A primeira suíte do `ci/test` foi de `validateOfficialScrapeUrl`; na Branch B acrescentaram-se testes das funções puras de auth do Better Auth (ADR-0001). Testes de `localJwt.ts` não foram escritos, pois o módulo foi removido.
 
 ## Alternativas consideradas
 
