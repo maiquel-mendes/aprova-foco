@@ -262,6 +262,7 @@ describe('WebSocket — handshake e identidade', () => {
     expect(presence.payload.users[0]).toMatchObject({ name: 'Nome do Banco', level: 7 });
 
     const chatFrame = nextMessage(ws);
+    ws.send(JSON.stringify({ type: 'chat:send', message: '   ' }));
     ws.send(
       JSON.stringify({
         type: 'chat:send',

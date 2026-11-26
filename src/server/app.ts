@@ -295,6 +295,7 @@ export function createAppServer(): AppServerBundle {
 
         if (parsed.type === 'chat:send' && parsed.message) {
           const cleanMsg = String(parsed.message).trim().slice(0, 800);
+          if (!cleanMsg) return;
 
           // Identidade e nível vêm da sessão, nunca do frame do cliente.
           const payload = {
