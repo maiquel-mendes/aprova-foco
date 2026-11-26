@@ -157,7 +157,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 | Cobertura | `.gitignore` já ignora `coverage/`, mas não há ferramenta |
 | Migrações | `drizzle/0000_init.sql` + `drizzle/meta/` versionados; `drizzle-kit migrate` aplica, `drizzle-kit push` fica restrito ao dev local |
 | Documentação | `docs/PODMAN_LOCAL_DEV.md`, `docs/agents/` (specs), `docs/adr/` (decisões), `metadata.json`, `.env.example` |
-| `.env.example` | Lista `AUTH_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` e `POSTGRES_*`; compose não tem mais fallback fraco de segredo |
+| `.env.example` | Lista `AUTH_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `DATABASE_URL` e as variáveis `COMPOSE_*`; os placeholders `COMPOSE_*` evitam a autorreferência do `podman-compose` 1.3.0 e não há fallback fraco de segredo |
 
 ---
 
