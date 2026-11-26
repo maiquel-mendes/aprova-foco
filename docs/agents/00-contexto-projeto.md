@@ -165,7 +165,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 **Lacunas a tratar pelas specs (detalhes em `05-security.md`):**
 1. ~~`/api/ai/*` sem `requireRole`~~ resolvido: declaram `requireRole('user','editor','admin')`.
-2. ~~Bootstrap admin por e-mail fixo~~ resolvido: primeiro usuário via claim atômico em `auth_bootstrap_claims` ou `BOOTSTRAP_ADMIN_EMAIL` configurado; sem e-mail no código. `ensureAuthBootstrapState()` falha no start se o banco tiver usuários anteriores ao Better Auth e não houver `BOOTSTRAP_ADMIN_EMAIL` válido: hashes legados não são convertidos (parâmetros scrypt diferentes), então use banco novo ou recrie as credenciais com o Better Auth.
+2. ~~Bootstrap admin por e-mail fixo~~ resolvido: primeiro usuário via claim `first-signup` em `auth_bootstrap_claims`, ou claim `explicit-bootstrap` para `BOOTSTRAP_ADMIN_EMAIL`; sem e-mail no código. O claim automático órfão de cadastro falho é liberado; o explícito nunca é e desativa a eleição automática de admin em cadastros posteriores. `ensureAuthBootstrapState()` falha no start se o banco tiver usuários anteriores ao Better Auth e não houver `BOOTSTRAP_ADMIN_EMAIL` válido: hashes legados não são convertidos (parâmetros scrypt diferentes), então use banco novo ou recrie as credenciais com o Better Auth.
 3. ~~`AUTH_SECRET` com fallback silencioso~~ resolvido: obrigatório, sem fallback, documentado no `.env.example`.
 4. ~~WebSocket com token na query string e identidade spoofável~~ resolvido: sessão no handshake, sala validada e identidade lida do Postgres.
 5. PDF: filtro por MIME/extensão sem verificação de magic bytes; até 15 MB em memória.

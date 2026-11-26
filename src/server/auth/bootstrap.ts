@@ -2,12 +2,16 @@ import { eq, sql } from 'drizzle-orm';
 import { getPgDb } from '../db/client.ts';
 import { accountsTable, authBootstrapClaimsTable, usersTable } from '../db/schema.ts';
 
-export const BOOTSTRAP_CLAIM_KEY = 'bootstrap';
+/** Claim automático: primeiro cadastro bem-sucedido em banco novo. */
+export const FIRST_SIGNUP_CLAIM_KEY = 'first-signup';
+/** Claim explícito: e-mail configurado em BOOTSTRAP_ADMIN_EMAIL, inclusive em banco legado. */
+export const EXPLICIT_BOOTSTRAP_CLAIM_KEY = 'explicit-bootstrap';
 
 export type BootstrapAction = 'ok' | 'claim-existing' | 'error';
 
 export interface BootstrapDecisionInput {
-  claimExists: boolean;
+  firstSignupClaimExists: boolean;
+  explicitBootstrapClaimExists: boolean;
   userCount: number;
   bootstrapEmail: string;
   bootstrapUserId: string | null;
@@ -18,12 +22,13 @@ export interface BootstrapDecisionInput {
  * não pode eleger silenciosamente o primeiro cadastro novo como admin.
  */
 export function decideBootstrapAction({
-  claimExists,
+  firstSignupClaimExists,
+  explicitBootstrapClaimExists,
   userCount,
   bootstrapEmail,
   bootstrapUserId,
 }: BootstrapDecisionInput): BootstrapAction {
-  if (claimExists) return 'ok';
+  if (explicitBootstrapClaimExists || firstSignupClaimExists) return 'ok';
   if (userCount === 0) return 'ok';
   if (bootstrapEmail && bootstrapUserId) return 'claim-existing';
   return 'error';
@@ -33,28 +38,38 @@ function configuredBootstrapEmail(): string {
   return (process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
 }
 
-/**
- * Remove um claim órfão (usuário criado em um cadastro que falhou antes de
- * gravar a credencial). Assim o próximo cadastro válido pode virar admin.
- */
-export async function releaseUnusableBootstrapClaim(): Promise<void> {
-  const db = getPgDb();
-  const [claim] = await db
+async function findClaim(key: string): Promise<{ userId: string } | undefined> {
+  const [claim] = await getPgDb()
     .select({ userId: authBootstrapClaimsTable.userId })
     .from(authBootstrapClaimsTable)
-    .where(eq(authBootstrapClaimsTable.key, BOOTSTRAP_CLAIM_KEY))
+    .where(eq(authBootstrapClaimsTable.key, key))
     .limit(1);
+  return claim;
+}
+
+/** Um bootstrap explícito desativa a eleição automática do primeiro cadastro. */
+export async function hasExplicitBootstrapClaim(): Promise<boolean> {
+  return Boolean(await findClaim(EXPLICIT_BOOTSTRAP_CLAIM_KEY));
+}
+
+/**
+ * Remove apenas o claim automático órfão (cadastro que falhou antes de gravar
+ * a credencial). O claim explícito nunca é removido: ele representa uma decisão
+ * do operador, mesmo que o usuário legado ainda não tenha conta Better Auth.
+ */
+export async function releaseUnusableFirstSignupClaim(): Promise<void> {
+  const claim = await findClaim(FIRST_SIGNUP_CLAIM_KEY);
   if (!claim?.userId) return;
 
-  const [account] = await db
+  const [account] = await getPgDb()
     .select({ id: accountsTable.id })
     .from(accountsTable)
     .where(eq(accountsTable.userId, claim.userId))
     .limit(1);
   if (!account) {
-    await db
+    await getPgDb()
       .delete(authBootstrapClaimsTable)
-      .where(eq(authBootstrapClaimsTable.key, BOOTSTRAP_CLAIM_KEY));
+      .where(eq(authBootstrapClaimsTable.key, FIRST_SIGNUP_CLAIM_KEY));
   }
 }
 
@@ -64,14 +79,12 @@ export async function releaseUnusableBootstrapClaim(): Promise<void> {
  * o formato do Better Auth: credenciais precisam ser recriadas.
  */
 export async function ensureAuthBootstrapState(): Promise<void> {
+  await releaseUnusableFirstSignupClaim();
+
   const db = getPgDb();
   const bootstrapEmail = configuredBootstrapEmail();
-
-  const [claim] = await db
-    .select({ userId: authBootstrapClaimsTable.userId })
-    .from(authBootstrapClaimsTable)
-    .where(eq(authBootstrapClaimsTable.key, BOOTSTRAP_CLAIM_KEY))
-    .limit(1);
+  const firstSignupClaim = await findClaim(FIRST_SIGNUP_CLAIM_KEY);
+  const explicitBootstrapClaim = await findClaim(EXPLICIT_BOOTSTRAP_CLAIM_KEY);
   const [{ userCount }] = await db
     .select({ userCount: sql<number>`count(*)::int` })
     .from(usersTable);
@@ -85,7 +98,8 @@ export async function ensureAuthBootstrapState(): Promise<void> {
     : [];
 
   const action = decideBootstrapAction({
-    claimExists: Boolean(claim),
+    firstSignupClaimExists: Boolean(firstSignupClaim),
+    explicitBootstrapClaimExists: Boolean(explicitBootstrapClaim),
     userCount,
     bootstrapEmail,
     bootstrapUserId: bootstrapUser?.id ?? null,
@@ -99,10 +113,16 @@ export async function ensureAuthBootstrapState(): Promise<void> {
     );
   }
 
+  if (explicitBootstrapClaim && firstSignupClaim) {
+    await db
+      .delete(authBootstrapClaimsTable)
+      .where(eq(authBootstrapClaimsTable.key, FIRST_SIGNUP_CLAIM_KEY));
+  }
+
   if (action === 'claim-existing' && bootstrapUser) {
     await db
       .insert(authBootstrapClaimsTable)
-      .values({ key: BOOTSTRAP_CLAIM_KEY, userId: bootstrapUser.id })
+      .values({ key: EXPLICIT_BOOTSTRAP_CLAIM_KEY, userId: bootstrapUser.id })
       .onConflictDoNothing();
     await db.update(usersTable).set({ role: 'admin' }).where(eq(usersTable.id, bootstrapUser.id));
   }

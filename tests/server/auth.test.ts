@@ -33,48 +33,40 @@ describe('chooseInitialRole', () => {
 });
 
 describe('decideBootstrapAction', () => {
-  it('permite banco novo e instalações com claim registrado', () => {
+  const base = {
+    firstSignupClaimExists: false,
+    explicitBootstrapClaimExists: false,
+    userCount: 0,
+    bootstrapEmail: '',
+    bootstrapUserId: null,
+  };
+
+  it('permite banco novo e instalações com qualquer claim registrado', () => {
+    expect(decideBootstrapAction(base)).toBe('ok');
+    expect(decideBootstrapAction({ ...base, userCount: 5, firstSignupClaimExists: true })).toBe(
+      'ok',
+    );
+    // Claim explícito de usuário legado permanece válido mesmo sem conta Better Auth.
     expect(
-      decideBootstrapAction({
-        claimExists: false,
-        userCount: 0,
-        bootstrapEmail: '',
-        bootstrapUserId: null,
-      }),
-    ).toBe('ok');
-    expect(
-      decideBootstrapAction({
-        claimExists: true,
-        userCount: 5,
-        bootstrapEmail: '',
-        bootstrapUserId: null,
-      }),
+      decideBootstrapAction({ ...base, userCount: 5, explicitBootstrapClaimExists: true }),
     ).toBe('ok');
   });
 
   it('rejeita banco legado sem bootstrap explícito', () => {
+    expect(decideBootstrapAction({ ...base, userCount: 3 })).toBe('error');
     expect(
       decideBootstrapAction({
-        claimExists: false,
-        userCount: 3,
-        bootstrapEmail: '',
-        bootstrapUserId: null,
-      }),
-    ).toBe('error');
-    expect(
-      decideBootstrapAction({
-        claimExists: false,
+        ...base,
         userCount: 3,
         bootstrapEmail: 'admin@example.com',
-        bootstrapUserId: null,
       }),
     ).toBe('error');
   });
 
-  it('reivindica o claim para um usuário existente configurado', () => {
+  it('reivindica o claim explícito para um usuário existente configurado', () => {
     expect(
       decideBootstrapAction({
-        claimExists: false,
+        ...base,
         userCount: 3,
         bootstrapEmail: 'admin@example.com',
         bootstrapUserId: 'user-1',
