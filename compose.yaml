@@ -34,9 +34,13 @@ services:
       PORT: 3000
       NODE_ENV: production
       DATABASE_URL: postgres://${POSTGRES_USER:-aprovafoco}:${POSTGRES_PASSWORD:-aprovafoco_dev_local}@db:5432/${POSTGRES_DB:-aprovafoco}
-      AUTH_SECRET: ${AUTH_SECRET:-troque_este_segredo_em_producao}
-      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-maiquelbsb@gmail.com}
+      # Sem fallback fraco: a aplicação falha no start se AUTH_SECRET estiver vazio.
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      APP_URL: ${APP_URL:-http://localhost:3000}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
     ports:
       - "3000:3000"

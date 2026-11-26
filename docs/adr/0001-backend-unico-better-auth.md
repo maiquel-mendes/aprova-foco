@@ -47,7 +47,7 @@ O projeto está em MVP de custo zero e não há dados reais no Firestore. A manu
 
 **Negativas / riscos**
 
-- `localJwt.ts` e `middleware/auth.ts` serão substituídos; testes escritos para eles hoje seriam descartados. A frente de testes começa por `validateOfficialScrapeUrl` e pelo middleware de sessão novo.
+- `localJwt.ts` foi substituído pelo Better Auth e removido na Branch B; `middleware/auth.ts` agora valida sessões. A frente de testes começou por `validateOfficialScrapeUrl` e, na Branch B, pelas funções puras de bootstrap/headers/origins.
 - A remoção do Firebase é uma mudança grande e atômica: exige revisão integral e CI verde antes do merge na `main`.
 - Sem verificação de e-mail, recuperação de conta e prova de posse do e-mail ficam sem proteção até que um provedor de e-mail seja adotado. Aceito somente enquanto não houver usuários reais.
 - O `Dashboard` perde a sincronização com Google Workspace até eventual reimplementação.
@@ -59,9 +59,15 @@ O projeto está em MVP de custo zero e não há dados reais no Firestore. A manu
 3. Branch C: corte atômico do Firebase e do modo dual-driver.
 4. Apple e verificação de e-mail: ADRs futuros, quando houver custo justificável.
 
-## Estado de implementação (atualizado na Branch C)
+## Estado de implementação (atualizado na Branch B)
 
 - **Concluído na Branch A:** Biome, `package-lock.json`, CI e primeira suíte Vitest (ADR-0002 e ADR-0003).
-- **Concluído na Branch C:** corte atômico do Firebase/Firestore e do dual-driver. Restam apenas Express + Drizzle + Postgres; `DATA_DRIVER`/`VITE_DATA_DRIVER`, `DataDriver`, `IAuthProvider.mode`, `signInWithGoogle`, `getWorkspaceAccessToken`, `supportsGoogleWorkspace` e a integração Google Calendar/Drive foram removidos. `requireRole` passa a valer em todas as rotas.
-- **Ainda pendente (Branch B):** itens 2 e 6 da Decisão — Better Auth com Google, sessões no Postgres e validação da sessão no upgrade WebSocket. Até lá, `localJwt.ts` e `LocalApiAuthAdapter` continuam como auth provisória. O fallback efêmero de `AUTH_SECRET` e o token na query string do WebSocket seguem como dívida registrada em `../agents/05-security.md`.
+- **Concluído na Branch C:** corte atômico do Firebase/Firestore e do dual-driver. Restam apenas Express + Drizzle + Postgres; `DATA_DRIVER`/`VITE_DATA_DRIVER`, `DataDriver`, `getWorkspaceAccessToken`, `supportsGoogleWorkspace` e a integração Google Calendar/Drive foram removidos. `requireRole` passa a valer em todas as rotas.
+- **Concluído na Branch B:** itens 2 e 6 da Decisão. `better-auth` + `@better-auth/drizzle-adapter` com `provider: 'pg'`, tabelas `sessions`/`accounts`/`verifications`, e-mail/senha com scrypt do próprio Better Auth, Google OAuth condicional (`GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`), plugin `admin` para papéis e sessões no Postgres. `IAuthProvider` passa a `mode: 'better-auth'` e `signInWithGoogle` volta ao contrato.
+- **Transporte da sessão:** cookie HttpOnly (`credentials: 'include'` no cliente). Não há mais token em memória, `localJwt.ts`, `LocalApiAuthAdapter` nem fallback efêmero de `AUTH_SECRET` — a variável agora é obrigatória (mínimo 32 caracteres) e falha no start se ausente.
+- **WebSocket:** o `upgrade` de `/ws` chama `auth.api.getSession` com os headers do handshake; sem sessão válida o socket é encerrado com 401. Nome e nível do participante vêm do Postgres, não da query string ou do frame (fecha S4).
+- **RBAC:** `/api/ai/*` passa a declarar explicitamente `requireRole('user', 'editor', 'admin')` — a política é permitir qualquer papel autenticado, já que são features do produto; a declaração explícita impede que papéis futuros herdem acesso por omissão (fecha S1).
+- **Bootstrap:** o primeiro usuário do banco vira admin via claim atômico na tabela `auth_bootstrap_claims`; `BOOTSTRAP_ADMIN_EMAIL`, quando configurado, também promove esse e-mail. Não há mais e-mail fixo no código (fecha S2). Bancos com usuários anteriores ao Better Auth precisam definir `BOOTSTRAP_ADMIN_EMAIL` ou promover um usuário via SQL/painel admin: o claim do "primeiro usuário" já foi consumido.
+- **Defesas de cookie:** CSRF próprio exige `Origin` confiável ou `Sec-Fetch-Site: same-origin` em métodos que mutam estado; o upgrade do WebSocket também valida `Origin` contra a mesma allowlist de `APP_URL`/`CORS_ORIGIN`.
+- **Verificação de e-mail:** continua desligada no MVP, conforme item 4 da Decisão.
 - O plano original previa B antes de C; a execução real inverteu a ordem a pedido do operador. Nenhuma decisão arquitetural mudou: o corte preservou a auth local existente até a chegada do Better Auth.

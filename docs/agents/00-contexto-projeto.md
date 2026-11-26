@@ -21,7 +21,7 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 
 ## 2. Stack e comandos
 
-**Backend único (ADR-0001):** Express 4 + Drizzle ORM 0.45 + `pg` + PostgreSQL. API REST em `/api/v1/*`; autenticação própria por e-mail/senha (`localJwt.ts` + `LocalApiAuthAdapter`). Não existe Firebase, Firestore, `DATA_DRIVER` nem `VITE_DATA_DRIVER`.
+**Backend único (ADR-0001):** Express 4 + Drizzle ORM + `pg` + PostgreSQL. API REST em `/api/v1/*`; autenticação pelo Better Auth em `/api/auth/*` (e-mail/senha e Google opcional), com sessão em cookie HttpOnly. Não existe Firebase, Firestore, `DATA_DRIVER` nem `VITE_DATA_DRIVER`.
 
 **Runtime/build:** React 19, ReactDOM 19, Vite 8, `@vitejs/plugin-react` 6, TypeScript 7, Tailwind CSS 4 (`@tailwindcss/vite`), `vite-plugin-pwa` 2.
 
@@ -59,8 +59,8 @@ src/
 ├── middleware/auth.ts      # requireAuth, requireRole (sempre efetivos)
 ├── repositories/           # contracts.ts, BaseRepository.ts, index.ts (singletons)
 │   ├── postgres/           # PostgresRepository + PostgresRepositoryAdapter (cliente HTTP)
-│   └── api/                # HttpApiRepositories, LocalApiAuthAdapter
-└── server/                 # auth/localJwt.ts, db/{client,schema,seed}.ts, gemini.ts, scraper.ts,
+│   └── api/                # HttpApiRepositories, BetterAuthApiAdapter
+└── server/                 # auth/{index,roles,headers,origins}.ts, db/{client,schema,seed}.ts, gemini.ts, scraper.ts,
                             # repositories/{PostgresRepository,postgres}.ts, routes/v1.ts
 server.ts                   # Express + /api/* + /ws
 docs/PODMAN_LOCAL_DEV.md    # único guia operacional existente
@@ -89,7 +89,7 @@ Uma mudança de contrato exige, no mínimo, alteração coerente em:
 | Contrato | `src/repositories/contracts.ts` (+ `src/types.ts` se houver novo modelo) |
 | Cliente | `src/repositories/postgres/PostgresRepository.ts` (`apiFetch('/api/v1/...')`) |
 | Servidor | `src/server/routes/v1.ts`, `src/server/repositories/PostgresRepository.ts`, `src/server/repositories/postgres.ts` (`pg*`), `src/server/db/schema.ts` |
-| Auth | `LocalApiAuthAdapter.ts`, `src/server/auth/localJwt.ts`, `src/middleware/auth.ts` |
+| Auth | `src/repositories/api/BetterAuthApiAdapter.ts`, `src/server/auth/**`, `src/middleware/auth.ts` |
 
 Não existe mais implementação paralela: contrato, rota e adaptador Postgres são as únicas peças.
 
@@ -104,20 +104,20 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 ## 5. Autenticação
 
 - `getAuthProvider()` e `getRepositories()` são singletons em `src/repositories/index.ts`; nunca instancie novos adaptadores dentro de componentes.
-- **Único provedor:** `LocalApiAuthAdapter`; token mantido **apenas em memória** (nunca `localStorage`/`sessionStorage`).
-- `localJwt.ts`: HMAC-SHA256 com prefixo `af_v1.`, expiração de 7 dias, scrypt com salt de 16 bytes e `timingSafeEqual`. `AUTH_SECRET` tem fallback efêmero se ausente (dívida registrada).
-- `requireAuth` valida o token local, consulta o usuário no Postgres e preenche `req.user`. `requireRole(...)` em `src/middleware/auth.ts` vale para **todas** as rotas que o aplicam; não existe mais proteção dependente de driver.
-- Login/registro por e-mail e senha; Google e Apple ficam para o Better Auth (Branch B, ADR-0001). Verificação de e-mail desligada no MVP por ausência de SMTP.
+- **Único provedor:** `BetterAuthApiAdapter` (`mode: 'better-auth'`). A sessão é um cookie HttpOnly do Better Auth; `apiFetch` usa `credentials: 'include'`. Não há token em memória, `localStorage` ou query string.
+- `src/server/auth/index.ts`: Better Auth + adaptador Drizzle `pg`, tabelas `sessions`/`accounts`/`verifications`, e-mail/senha (scrypt próprio), Google OAuth condicional, plugin `admin` (papel `admin`) e `AUTH_SECRET` obrigatório (≥32 caracteres, sem fallback efêmero). `editor` é um papel de domínio aplicado por `requireRole`, não uma regra nativa do plugin.
+- `resolveSessionPrincipal()` em `src/middleware/auth.ts` é a fonte única de identidade: valida a sessão e lê o papel no Postgres. `requireAuth` a usa nas rotas HTTP; `requireRole(...)` vale para **todas** as rotas que o aplicam.
+- Login/registro por e-mail e senha; Google aparece na UI apenas quando `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` estão definidos. Apple adiado (US$ 99/ano); verificação de e-mail desligada no MVP por ausência de SMTP (ADR-0001).
 
 ---
 
 ## 6. API HTTP, WebSocket e PWA
 
-**`server.ts`:** `GET /api/health`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB, filtro MIME PDF), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth`, **sem `requireRole`** — lacuna conhecida), WebSocket em `/ws`. CORS só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`.
+**`server.ts`:** `GET /api/health`, `app.use('/api/auth', toNodeHandler(auth))` **antes** do `express.json()`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB, filtro MIME PDF), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth` + `requireRole('user','editor','admin')`), WebSocket em `/ws`. CORS com `Allow-Credentials` só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`. Middleware de CSRF exige `Origin` confiável ou `Sec-Fetch-Site: same-origin` em métodos que mutam estado; o `upgrade` de `/ws` valida `Origin` na mesma allowlist antes da sessão.
 
-**`src/server/routes/v1.ts`:** auth (`/auth/register`, `/auth/login`), perfil (`/me`, `/me/preferences`, `/me/profiles`, `/workspace/sync`), admin (`/admin/users`), questões (CRUD + `/offline-pack` + `/attempt`), PDFs, scraper, simulados, analytics/schedules/backup, comunidade (`/forum`, `/chat/:room`). A antiga rota `/workspace/sync` continua existindo como hidratação de conta.
+**`src/server/routes/v1.ts`:** capacidade de login (`/auth/providers`), perfil (`/me`, `/me/preferences`, `/me/profiles`, `/workspace/sync`), admin (`/admin/users`), questões (CRUD + `/offline-pack` + `/attempt`), PDFs, scraper, simulados, analytics/schedules/backup, comunidade (`/forum`, `/chat/:room`). Login/registro/saída são endpoints do Better Auth em `/api/auth/*`. A antiga rota `/workspace/sync` continua existindo como hidratação de conta.
 
-**WebSocket:** query params `room`, `token`, `name`, `level`; sala padrão `geral`; token inválido ⇒ cliente read-only; validação feita com `verifyLocalBearerToken`; eventos `room:switch`, `chat:send` (800 chars, nome 60), `chat:new`, `presence:update`. Cliente em `CommunityView.tsx`.
+**WebSocket:** apenas `room` na query string; sala padrão `geral`; o `upgrade` valida a sessão por cookie com `auth.api.getSession`, sem sessão ⇒ 401; nome e nível vêm do Postgres, não do cliente; eventos `room:switch` (sala validada), `chat:send` (800 chars), `chat:new`, `presence:update`. Cliente em `CommunityView.tsx`.
 
 **PWA/offline:** `vite.config.ts` com `registerType: 'autoUpdate'`, Workbox, plugin `copy-unbundled-src-assets`; `src/lib/offlineDb.ts` IndexedDB v2 com stores `questions` e `pending_attempts`; sincronização ao voltar online em `App.tsx`.
 
@@ -127,7 +127,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 - `src/server/gemini.ts`: modelo `gemini-4-hydrogen`; `extractQuestionsFromPdf`, `generateAdaptiveDiagnosis`, `generateQuestionTutorReply` (máx. 180 palavras). `GEMINI_API_KEY` via env.
 - `src/server/scraper.ts`: allowlist de hosts oficiais (Cebraspe, FGV, FCC, PCI, Cesgranrio, Vunesp e `www.gov.br` — `ALLOWED_SCRAPE_HOSTS`), bloqueio de localhost/IPs privados/`.local`/`.internal`, timeout de 8 s com `AbortController`, extração com Cheerio, 4 questões geradas via Gemini.
-- `validateOfficialScrapeUrl` é a única função com testes unitários hoje (`tests/server/scraper.test.ts`).
+- Testes unitários hoje: `tests/server/scraper.test.ts` (`validateOfficialScrapeUrl`) e `tests/server/auth.test.ts` (`chooseInitialRole`, `toHeaders`).
 
 ---
 
@@ -147,7 +147,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 | Item | Situação |
 |---|---|
-| Testes | Vitest 5.1.2; `tests/server/scraper.test.ts` com 7 casos de `validateOfficialScrapeUrl`. Ainda sem fixtures compartilhadas; sem testes de auth/sessão |
+| Testes | Vitest 5.1.2; `tests/server/scraper.test.ts` (7 casos) e `tests/server/auth.test.ts` (5 casos de bootstrap/headers). Ainda sem fixtures compartilhadas e sem testes de integração HTTP do Better Auth |
 | Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`), mas `tsconfig.json` **sem `strict`** |
 | Biome | `biome.json` substitui ESLint/Prettier; `src/**` passa a ser lintado. Regras `noExplicitAny`, `noNonNullAssertion`, `useImportType`, `noLabelWithoutControl` etc. estão desligadas até limpeza incremental |
 | CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` |
@@ -155,19 +155,19 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 | Cobertura | `.gitignore` já ignora `coverage/`, mas não há ferramenta |
 | Migrações | `drizzle.config.ts` aponta para `./drizzle`, diretório inexistente; fluxo atual é `drizzle-kit push` |
 | Documentação | `docs/PODMAN_LOCAL_DEV.md`, `docs/agents/` (specs), `docs/adr/` (decisões), `metadata.json`, `.env.example` |
-| `.env.example` | Não lista `AUTH_SECRET` nem as variáveis `POSTGRES_*` do compose |
+| `.env.example` | Lista `AUTH_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` e `POSTGRES_*`; compose não tem mais fallback fraco de segredo |
 
 ---
 
 ## 10. Segurança — base existente e lacunas
 
-**Base implementada:** `requireAuth`/`requireRole` no middleware Express; RBAC nas rotas que aplicam `requireRole`; scrypt + HMAC; queries parametrizadas via Drizzle; validação de e-mail em registro/login e de host no scraper; CORS restritivo quando configurado.
+**Base implementada:** `requireAuth`/`requireRole` no middleware Express com sessão do Better Auth; RBAC nas rotas que aplicam `requireRole`; scrypt gerenciado pelo Better Auth e senha forte obrigatória; queries parametrizadas via Drizzle; validação de e-mail/senha e de host no scraper; CORS restritivo com credenciais quando configurado; `upgrade` do WebSocket autenticado.
 
 **Lacunas a tratar pelas specs (detalhes em `05-security.md`):**
-1. `POST /api/ai/*` (`adaptive-plan` e `explain-question`) usa `requireAuth`, mas não `requireRole`.
-2. Bootstrap admin por e-mail em `routes/v1.ts` + primeiro usuário vira admin no Postgres.
-3. `AUTH_SECRET` com fallback silencioso; `.env.example` omite a variável; compose traz placeholders fracos.
-4. WebSocket: token na query string, `room:switch` sem validação, `authorName`/`authorLevel` vindos do cliente (spoofing).
+1. ~~`/api/ai/*` sem `requireRole`~~ resolvido: declaram `requireRole('user','editor','admin')`.
+2. ~~Bootstrap admin por e-mail fixo~~ resolvido: primeiro usuário via claim atômico em `auth_bootstrap_claims` ou `BOOTSTRAP_ADMIN_EMAIL` configurado; sem e-mail no código. Em bancos com usuários anteriores, o claim já está tomado — use `BOOTSTRAP_ADMIN_EMAIL` ou promoção via SQL/admin.
+3. ~~`AUTH_SECRET` com fallback silencioso~~ resolvido: obrigatório, sem fallback, documentado no `.env.example`.
+4. ~~WebSocket com token na query string e identidade spoofável~~ resolvido: sessão no handshake, sala validada e identidade lida do Postgres.
 5. PDF: filtro por MIME/extensão sem verificação de magic bytes; até 15 MB em memória.
 6. Scraper: `fetch` segue redirects e o allowlist valida apenas a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection).
 7. `correctOption`/`commentary` enviados ao cliente em `GET /api/v1/questions` — decisão de produto, mas registrar.

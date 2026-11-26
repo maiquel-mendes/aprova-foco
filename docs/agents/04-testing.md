@@ -28,7 +28,7 @@ Ampliar a base de testes iniciada com Vitest 5.1.2 (script `test`, suíte de `va
 
 1. `docs/agents/00-contexto-projeto.md` — seções 2, 4, 5, 6, 7, 9.
 2. `package.json` (scripts) e `tsconfig.json` (sem `strict`; atenção aos tipos).
-3. `src/server/auth/localJwt.ts` — scrypt, HMAC, expiração, `timingSafeEqual`.
+3. `src/server/auth/{roles,headers,origins}.ts` — bootstrap, conversão de headers e allowlist/CSRF.
 4. `src/server/scraper.ts` — `validateOfficialScrapeUrl`, allowlist, bloqueio de IPs privados.
 5. `src/repositories/contracts.ts`, `BaseRepository.ts`, `index.ts` — contratos para testes de coerência cliente/servidor.
 6. `src/lib/api.ts`, `src/middleware/auth.ts`, `src/server/routes/v1.ts`, `server.ts`.
@@ -46,42 +46,36 @@ Ampliar a base de testes iniciada com Vitest 5.1.2 (script `test`, suíte de `va
 
 ### 4.2 Prioridades de cobertura
 
-1. `localJwt.ts`: hash de senha, verificação de token, expiração, assinatura inválida, ausência de `AUTH_SECRET`.
-2. `validateOfficialScrapeUrl` e helpers do scraper: allowlist, localhost, IPs privados, `.local`/`.internal`, protocolos não-HTTP(S), redirects.
+1. `src/server/auth/roles.ts`, `headers.ts` e `origins.ts`: bootstrap configurado, ausência de e-mail fixo, conversão de headers/cookie, allowlist e CSRF (já em `tests/server/auth.test.ts`).
+2. `validateOfficialScrapeUrl` e helpers do scraper: allowlist, localhost, IPs privados, `.local`/`.internal`, protocolos não-HTTP(S), redirects (já em `tests/server/scraper.test.ts`).
 3. **Testes de contrato compartilhados:** suíte que compara assinatura e payload entre adaptador cliente e rotas (fake HTTP), incluindo os pontos divergentes (`createForumPost`, `saveChatMessage`, `MockExamSubmitPayload`).
-4. `apiFetch`: base URL, header Bearer, Content-Type para FormData, parser de erro.
-5. `requireAuth` / `requireRole`: token inválido, ausência de papel, acesso negado e a lacuna das rotas `/api/ai/*` sem `requireRole`.
-6. Rotas `/api/v1`: register/login, RBAC de admin, CRUD de questões, limites de tamanho, salas de chat.
-7. WebSocket: validação de sala, truncamento de mensagem/nome, cliente sem token em modo read-only, spoofing de `authorName`.
+4. `apiFetch`: base URL, `credentials: 'include'`, Content-Type para FormData, parser de erro.
+5. `requireAuth` / `requireRole`: sessão inválida/ausente, ausência de papel, acesso negado e presença de `requireRole` em `/api/ai/*`.
+6. Rotas `/api/auth/*` do Better Auth e `/api/v1/auth/providers`: registro, login, Google condicional, RBAC de admin, CRUD de questões, limites de tamanho, salas de chat.
+7. WebSocket: sessão no `upgrade`, validação de sala, truncamento de mensagem, identidade derivada do servidor (sem spoofing de `authorName`).
 8. Componentes: estados de loading/vazio/erro e acessibilidade mínima.
 9. Offline: `queueOfflineAttempt`, `getPendingAttempts` e sincronização ao voltar online.
 
 ### 4.3 Padrão de teste
 
 ```ts
-// exemplo canônico — localJwt.test.ts (API real de src/server/auth/localJwt.ts)
+// exemplo canônico — auth.test.ts (APIs puras de src/server/auth/)
 import { describe, expect, it } from 'vitest'
-import {
-  hashPassword,
-  verifyPassword,
-  signLocalBearerToken,
-  verifyLocalBearerToken,
-} from './localJwt'
+import { chooseInitialRole } from '../../src/server/auth/roles'
+import { isTrustedOrigin } from '../../src/server/auth/origins'
 
-describe('localJwt', () => {
-  it('rejeita assinatura alterada', () => {
-    const token = signLocalBearerToken({
-      uid: 'user-1',
-      email: 'usuario@example.test',
-      role: 'user',
-    })
-    expect(verifyLocalBearerToken(`${token}x`)).toBeNull()
+describe('auth', () => {
+  it('promove apenas o e-mail de bootstrap configurado', () => {
+    expect(
+      chooseInitialRole({ email: 'admin@example.test', bootstrapEmail: 'admin@example.test' }),
+    ).toBe('admin')
+    expect(chooseInitialRole({ email: 'outro@example.test' })).toBe('user')
   })
 
-  it('aceita senha correta e rejeita errada', async () => {
-    const hash = hashPassword('senha-de-teste-123')
-    expect(verifyPassword('senha-de-teste-123', hash)).toBe(true)
-    expect(verifyPassword('errada', hash)).toBe(false)
+  it('aceita apenas origens da allowlist', () => {
+    const trusted = ['http://localhost:3000']
+    expect(isTrustedOrigin('http://localhost:3000', trusted)).toBe(true)
+    expect(isTrustedOrigin('https://evil.example', trusted)).toBe(false)
   })
 })
 ```

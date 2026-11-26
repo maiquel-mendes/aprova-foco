@@ -19,7 +19,7 @@ Mapear ameaças concretas do AprovaFoco e produzir um **plano de remediação pr
 ## 2. Quando acionar
 
 - Nova rota, middleware ou regra de papel.
-- Mudança em `localJwt.ts`, `LocalApiAuthAdapter.ts`, `middleware/auth.ts`.
+- Mudança em `src/server/auth/**`, `src/repositories/api/BetterAuthApiAdapter.ts`, `middleware/auth.ts`.
 - Mudança em upload de PDF, scraper, endpoints Gemini ou WebSocket.
 - Alteração em `.env.example`, `compose.yaml`, `Containerfile`, CORS.
 - Antes de release, como complemento obrigatório à revisão geral.
@@ -27,7 +27,7 @@ Mapear ameaças concretas do AprovaFoco e produzir um **plano de remediação pr
 ## 3. Arquivos de verdade
 
 1. `docs/agents/00-contexto-projeto.md` — seção 10 (base e lacunas) e `docs/adr/`.
-2. `src/server/auth/localJwt.ts`, `src/middleware/auth.ts`, `src/repositories/api/LocalApiAuthAdapter.ts`.
+2. `src/server/auth/**` (Better Auth, `roles.ts`, `headers.ts`), `src/middleware/auth.ts`, `src/repositories/api/BetterAuthApiAdapter.ts`.
 3. `server.ts` (upload, IA, CORS, WebSocket), `src/server/routes/v1.ts`, `src/server/scraper.ts`, `src/server/gemini.ts`.
 4. `.env.example`, `compose.yaml`, `Containerfile`, `biome.json`, `tsconfig.json`.
 
@@ -37,10 +37,10 @@ Mapear ameaças concretas do AprovaFoco e produzir um **plano de remediação pr
 
 | # | Ameaça | Localização | Prioridade sugerida |
 |---|---|---|---|
-| S1 | `POST /api/ai/adaptive-plan` e `/api/ai/explain-question` usam `requireAuth`, mas não `requireRole` | `server.ts` | P0 |
-| S2 | Bootstrap admin por e-mail em `routes/v1.ts` + primeiro usuário também vira admin no Postgres | `routes/v1.ts` | P0 |
-| S3 | `AUTH_SECRET` com fallback efêmero; `.env.example` omite a variável; compose com placeholder fraco e senha de DB padrão | `localJwt.ts`, `.env.example`, `compose.yaml` | P0 |
-| S4 | WebSocket: token na query string; `room:switch` aceita qualquer string; `authorName`/`authorLevel` vindos do frame (spoofing); cliente sem token ainda recebe mensagens | `CommunityView.tsx`, `server.ts` | P1 |
+| S1 | ~~`/api/ai/*` sem `requireRole`~~ — resolvido: `requireRole('user','editor','admin')` explícito (política: qualquer papel autenticado) | `server.ts` | P0 — fechado |
+| S2 | ~~Bootstrap admin por e-mail fixo~~ — resolvido: hook `user.create.before` usa primeiro usuário ou `BOOTSTRAP_ADMIN_EMAIL`, sem e-mail no código | `src/server/auth/index.ts`, `roles.ts` | P0 — fechado |
+| S3 | ~~`AUTH_SECRET` com fallback efêmero~~ — resolvido: obrigatório (≥32 caracteres), `.env.example` documentado e compose sem fallback fraco. A senha padrão do Postgres no compose segue restrita ao dev local (dívida em aberto) | `src/server/auth/index.ts`, `.env.example`, `compose.yaml` | P0 — fechado |
+| S4 | ~~WebSocket: token na query string e identidade spoofável~~ — resolvido: sessão no `upgrade`, sala validada e nome/nível do Postgres; cliente sem sessão recebe 401 | `server.ts`, `CommunityView.tsx` | P1 — fechado |
 | S5 | PDF: filtro por MIME/extensão sem magic bytes; 15 MB em memória por upload | `server.ts` | P1 |
 | S6 | Scraper: `fetch` segue redirects e allowlist valida só a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection); resposta `JSON.parse` sem limites | `src/server/scraper.ts`, `gemini.ts` | P0 |
 | S7 | `correctOption`/`commentary` enviados ao cliente em `GET /api/v1/questions` — decisão de produto a registrar, não necessariamente defeito | `src/server/repositories/postgres.ts` | P2 |

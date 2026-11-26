@@ -164,9 +164,9 @@ Regras de hooks:
 ### 4.5 Resolução de inconsistências atuais
 
 1. ~~Escolher **um** gerenciador~~ **resolvido no ADR-0003**: npm com `package-lock.json`; `bun.lock` removido e `Containerfile` usa `npm ci`.
-2. Adicionar `AUTH_SECRET` e variáveis `POSTGRES_*` ao `.env.example`, removendo placeholders fracos do compose em produção.
-3. Criar diretório `drizzle/` com migrações versionadas em vez de depender apenas de `drizzle-kit push`.
-4. Corrigir nome/versão do `package.json` para o produto e para `0.1.0`.
+2. ~~Adicionar `AUTH_SECRET` e variáveis `POSTGRES_*` ao `.env.example`, removendo placeholders fracos do compose~~ **resolvido na Branch B**.
+3. Criar diretório `drizzle/` com migrações versionadas em vez de depender apenas de `drizzle-kit push` (em aberto).
+4. ~~Corrigir nome/versão do `package.json` para o produto e para `0.1.0`~~ **resolvido na Branch B**.
 
 ## 5. Entregáveis
 

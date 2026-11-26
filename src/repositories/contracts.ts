@@ -26,8 +26,12 @@ export interface AuthSessionUser {
   photoURL: string | null;
 }
 
+export interface AuthProviders {
+  google: boolean;
+}
+
 export interface IAuthProvider {
-  readonly mode: 'local';
+  readonly mode: 'better-auth';
   initAuthListener(
     onAuthenticated: (user: AuthSessionUser) => void,
     onUnauthenticated: () => void,
@@ -38,7 +42,8 @@ export interface IAuthProvider {
     password: string,
     displayName: string,
   ): Promise<AuthSessionUser>;
-  getAccessToken(): Promise<string | null>;
+  signInWithGoogle?(): Promise<void>;
+  getAuthProviders(): Promise<AuthProviders>;
   signOut(): Promise<void>;
 }
 

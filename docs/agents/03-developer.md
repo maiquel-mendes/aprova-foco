@@ -29,7 +29,7 @@ Converter o plano do arquiteto e a especificação de design em código que **co
 2. Artefato do arquiteto (`docs/agents/01-arquiteto.md`) e, se houver UI, do design.
 3. Contratos: `src/repositories/contracts.ts`, `BaseRepository.ts`, `index.ts`.
 4. Caminho Postgres: `PostgresRepository.ts` (cliente), `routes/v1.ts`, `server/repositories/PostgresRepository.ts`, `server/repositories/postgres.ts`, `server/db/schema.ts`.
-5. Infra: `src/lib/api.ts`, `src/middleware/auth.ts`, `src/server/auth/localJwt.ts`, `server.ts`.
+5. Infra: `src/lib/api.ts`, `src/middleware/auth.ts`, `src/server/auth/**`, `server.ts`.
 
 ## 4. Responsabilidades
 

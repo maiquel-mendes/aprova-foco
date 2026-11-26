@@ -1,6 +1,6 @@
 import { MessageCircle, MessageSquare, Send, ThumbsUp, Users } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { getAuthProvider, getRepositories } from '../repositories';
+import { getRepositories } from '../repositories';
 import type { ChatMessageItem, ForumPostItem, QuestionItem, UserProfile } from '../types';
 
 interface CommunityViewProps {
@@ -23,7 +23,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   onClearLinkedQuestion,
 }) => {
   const repos = getRepositories();
-  const authProvider = getAuthProvider();
   const [tab, setTab] = useState<'forum' | 'chat'>('forum');
 
   // Forum state
@@ -84,20 +83,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     let closed = false;
     let socket: WebSocket | null = null;
-    const displayName = user.displayName || user.email.split('@')[0];
 
     (async () => {
-      const token = await authProvider.getAccessToken();
       if (closed) return;
       const apiBase = (import.meta.env.VITE_API_BASE_URL || '').trim();
       const wsBase = apiBase
         ? apiBase.replace(/^http/i, 'ws').replace(/\/$/, '')
         : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
-      const wsUrl = `${wsBase}/ws?room=${encodeURIComponent(
-        room,
-      )}&token=${encodeURIComponent(token || '')}&name=${encodeURIComponent(
-        displayName,
-      )}&level=${encodeURIComponent(String(user.level || 1))}`;
+      // A autenticação do upgrade vem do cookie da sessão; nome e nível são
+      // derivados do usuário no servidor, não enviados pelo cliente.
+      const wsUrl = `${wsBase}/ws?room=${encodeURIComponent(room)}`;
       socket = new WebSocket(wsUrl);
       wsRef.current = socket;
 
@@ -134,7 +129,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       }
       wsRef.current = null;
     };
-  }, [tab, room, loadChatHistory, authProvider, user.displayName, user.email, user.level]);
+  }, [tab, room, loadChatHistory]);
 
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();

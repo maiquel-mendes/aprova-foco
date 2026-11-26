@@ -1,130 +1,17 @@
-import { eq, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { AuthRequest, requireAuth, requireRole } from '../../middleware/auth.ts';
-import type { UserRole } from '../../types.ts';
-import { hashPassword, signLocalBearerToken, verifyPassword } from '../auth/localJwt.ts';
-import { getPgDb } from '../db/client.ts';
-import { usersTable } from '../db/schema.ts';
+import { isGoogleSignInEnabled } from '../auth/index.ts';
 import { getPostgresServerRepositories } from '../repositories/PostgresRepository.ts';
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ALLOWED_ROOMS = new Set(['geral', 'tribunais', 'fiscal', 'policial', 'bancos-ti']);
 
 export function createV1Router(): Router {
   const router = Router();
   const repos = getPostgresServerRepositories();
 
-  // --- Auth Routes (Local/Self-Hosted Postgres Mode) ---
-  router.post('/auth/register', async (req, res) => {
-    try {
-      const email = String(req.body?.email || '')
-        .trim()
-        .toLowerCase();
-      const password = String(req.body?.password || '');
-      const displayName = String(req.body?.displayName || '').trim();
-
-      if (!EMAIL_REGEX.test(email) || email.length > 160) {
-        return res.status(400).json({ error: 'Informe um e-mail válido.' });
-      }
-      if (password.length < 8 || password.length > 128) {
-        return res.status(400).json({ error: 'A senha deve ter entre 8 e 128 caracteres.' });
-      }
-
-      const db = getPgDb();
-      const existing = await db
-        .select({ id: usersTable.id })
-        .from(usersTable)
-        .where(eq(usersTable.email, email))
-        .limit(1);
-      if (existing.length > 0) {
-        return res.status(409).json({ error: 'Já existe uma conta cadastrada com este e-mail.' });
-      }
-
-      const [{ userCount }] = await db
-        .select({ userCount: sql<number>`count(*)::int` })
-        .from(usersTable);
-
-      const bootstrapEmail = (
-        process.env.BOOTSTRAP_ADMIN_EMAIL || 'maiquelbsb@gmail.com'
-      ).toLowerCase();
-      const assignedRole: UserRole = userCount === 0 || email === bootstrapEmail ? 'admin' : 'user';
-
-      const cleanName =
-        displayName.length >= 2 && displayName.length <= 60
-          ? displayName
-          : email.split('@')[0].slice(0, 60);
-
-      const [created] = await db
-        .insert(usersTable)
-        .values({
-          email,
-          passwordHash: hashPassword(password),
-          displayName: cleanName,
-          role: assignedRole,
-          lastStudyDate: new Date().toISOString().slice(0, 10),
-        })
-        .returning();
-
-      const token = signLocalBearerToken({
-        uid: created.id,
-        email: created.email,
-        role: assignedRole,
-      });
-
-      res.status(201).json({
-        token,
-        user: {
-          uid: created.id,
-          email: created.email,
-          displayName: created.displayName,
-          photoURL: created.avatarUrl,
-        },
-      });
-    } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'Erro ao criar conta.' });
-    }
-  });
-
-  router.post('/auth/login', async (req, res) => {
-    try {
-      const email = String(req.body?.email || '')
-        .trim()
-        .toLowerCase();
-      const password = String(req.body?.password || '');
-
-      if (!EMAIL_REGEX.test(email) || !password) {
-        return res.status(400).json({ error: 'E-mail e senha inválidos.' });
-      }
-
-      const db = getPgDb();
-      const [found] = await db
-        .select()
-        .from(usersTable)
-        .where(eq(usersTable.email, email))
-        .limit(1);
-
-      if (!found || !verifyPassword(password, found.passwordHash)) {
-        return res.status(401).json({ error: 'Credenciais inválidas.' });
-      }
-
-      const token = signLocalBearerToken({
-        uid: found.id,
-        email: found.email,
-        role: (found.role as UserRole) || 'user',
-      });
-
-      res.json({
-        token,
-        user: {
-          uid: found.id,
-          email: found.email,
-          displayName: found.displayName,
-          photoURL: found.avatarUrl,
-        },
-      });
-    } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'Erro ao autenticar.' });
-    }
+  // Login/registro/saída são endpoints do Better Auth em /api/auth/*.
+  router.get('/auth/providers', (_req, res) => {
+    res.json({ google: isGoogleSignInEnabled });
   });
 
   // --- Workspace & Profile ---

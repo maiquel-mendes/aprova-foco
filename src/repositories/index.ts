@@ -1,9 +1,10 @@
-import { LocalApiAuthAdapter } from './api/LocalApiAuthAdapter';
+import { BetterAuthApiAdapter } from './api/BetterAuthApiAdapter';
 import type { IAppRepositories, IAuthProvider } from './contracts';
 import { PostgresRepository, PostgresRepositoryAdapter } from './postgres/PostgresRepository';
 
 export type { BaseRepository, RepositoryContext } from './BaseRepository';
 export type {
+  AuthProviders,
   AuthSessionUser,
   IAppRepositories,
   IAuthProvider,
@@ -22,7 +23,7 @@ let cachedRepositories: IAppRepositories | null = null;
 
 export function getAuthProvider(): IAuthProvider {
   if (!cachedAuthProvider) {
-    cachedAuthProvider = new LocalApiAuthAdapter();
+    cachedAuthProvider = new BetterAuthApiAdapter();
   }
   return cachedAuthProvider;
 }
