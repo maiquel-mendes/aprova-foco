@@ -376,7 +376,11 @@ export async function discoverProviderModels(raw: unknown): Promise<AiProviderMo
     const baseUrl = String(data.baseUrl ?? '')
       .trim()
       .replace(/\/+$/, '');
-    if (!isAllowedBaseUrl(baseUrl)) throw new Error('URL base não autorizada.');
+    if (!isAllowedBaseUrl(baseUrl)) {
+      throw new Error(
+        'URL base não autorizada. Use uma origem HTTPS pública, Ollama local ou uma URL de loopback cadastrada em AI_PROVIDER_LOCAL_BASE_URLS.',
+      );
+    }
     source = `${baseUrl}/models`;
     headers = { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' };
   }

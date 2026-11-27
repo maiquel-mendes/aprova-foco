@@ -47,6 +47,8 @@ services:
       GEMINI_API_KEY: ${COMPOSE_GEMINI_API_KEY:-}
       # Obrigatório para salvar chaves no painel de provedores; sem valor fixo.
       AI_PROVIDER_ENCRYPTION_SECRET: ${COMPOSE_AI_PROVIDER_ENCRYPTION_SECRET:-}
+      # Opcional: URLs exatas de loopback aceitas no painel (ex.: Omniroute local).
+      AI_PROVIDER_LOCAL_BASE_URLS: ${COMPOSE_AI_PROVIDER_LOCAL_BASE_URLS:-}
       APP_URL: ${COMPOSE_APP_URL:-http://localhost:3000}
       CORS_ORIGIN: ${COMPOSE_CORS_ORIGIN:-http://localhost:3000}
       TRUST_PROXY_HOPS: ${COMPOSE_TRUST_PROXY_HOPS:-0}

@@ -9,6 +9,7 @@ Decisões de arquitetura e infraestrutura. Cada ADR é curto e registra contexto
 | [0003](./0003-lockfile-e-ci.md) | Lockfile determinístico com npm e CI gratuito | Aceito | 2026-11-25 |
 | [0004](./0004-provedores-ia-e-fallback.md) | Provedores de IA configuráveis, prioridade gratuita e fallback | Supersetado por [0005](./0005-chaves-provedores-criptografadas.md) | 2026-11-26 |
 | [0005](./0005-chaves-provedores-criptografadas.md) | Chaves de provedores criptografadas no banco e descoberta de modelos | Aceito | 2026-11-27 |
+| [0006](./0006-local-base-urls-opt-in.md) | URLs locais de provedores por opt-in explícito | Aceito | 2026-11-27 |
 
 ## Convenção
 
