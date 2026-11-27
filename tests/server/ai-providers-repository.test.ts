@@ -9,40 +9,92 @@ vi.mock('../../src/server/db/client.ts', () => ({
   },
 }));
 
-process.env.AI_PROVIDER_GROQ_API_KEY = 'groq-secret-value-123';
+process.env.AI_PROVIDER_ENCRYPTION_SECRET = 'secret-com-32-caracteres-ou-mais-para-testes';
 
 const testDb = await import('../helpers/test-db.ts').then((helper) => helper.createTestDb());
 testState.db = testDb.db;
 
-const { pgCreateAiProvider, pgListAiProviders, pgReorderAiProviders } = await import(
-  '../../src/server/repositories/postgres.ts'
-);
+const { decryptProviderKey } = await import('../../src/server/ai/provider-key.ts');
+const {
+  pgCreateAiProvider,
+  pgFindAiProvider,
+  pgListAiProviders,
+  pgReorderAiProviders,
+  pgUpdateAiProvider,
+} = await import('../../src/server/repositories/postgres.ts');
 
-function input(slug: string) {
+function input(displayName: string, overrides: Record<string, unknown> = {}) {
   return {
-    slug,
-    displayName: `Provedor ${slug}`,
+    displayName,
     kind: 'gemini',
     model: 'gemini-4-hydrogen',
     baseUrl: null,
-    secretRef: 'GEMINI_API_KEY',
+    apiKey: 'sk-chave-de-teste-1234567890',
     tier: 'free',
     priority: 0,
     enabled: true,
     isRouter: false,
     timeoutMs: 20000,
     maxOutputTokens: 16384,
+    ...overrides,
   } as const;
 }
 
 describe('repositório de provedores de IA em PGlite', () => {
   beforeEach(async () => {
+    process.env.AI_PROVIDER_ENCRYPTION_SECRET = 'secret-com-32-caracteres-ou-mais-para-testes';
     await testDb.reset();
   });
 
   afterAll(async () => {
     await testDb.close();
     testState.db = null;
+  });
+
+  it('gera o slug a partir do nome e guarda apenas ciphertext com dica', async () => {
+    const created = await pgCreateAiProvider(input('Groq — Llama Gratuito!'));
+
+    expect(created.slug).toBe('groq-llama-gratuito');
+    expect(created.configured).toBe(true);
+    expect(created.keyHint).toMatch(/^•••• [0-9A-F]{8}$/);
+    expect(JSON.stringify(created)).not.toContain('sk-chave-de-teste-1234567890');
+    expect(decryptProviderKey(created.apiKeyCiphertext || null)).toBe(
+      'sk-chave-de-teste-1234567890',
+    );
+  });
+
+  it('desambigua slugs repetidos ao cadastrar e ao renomear', async () => {
+    const first = await pgCreateAiProvider(input('Provedor Comum'));
+    const second = await pgCreateAiProvider(input('Provedor Comum!'));
+    expect(first.slug).toBe('provedor-comum');
+    expect(second.slug).toBe('provedor-comum-2');
+
+    const renamed = await pgUpdateAiProvider(second.id, { displayName: 'Provedor Comum' });
+    expect(renamed.slug).toBe('provedor-comum-2');
+  });
+
+  it('exige chave ao criar e permite manter a chave ao editar sem reenvio', async () => {
+    await expect(pgCreateAiProvider({ ...input('Sem Chave'), apiKey: '' })).rejects.toThrow(
+      /Cole a chave/,
+    );
+
+    const created = await pgCreateAiProvider(input('Com Chave'));
+    const updated = await pgUpdateAiProvider(created.id, { displayName: 'Com Chave Nova' });
+    expect(updated.configured).toBe(true);
+    expect(updated.keyHint).toBe(created.keyHint);
+    expect(updated.apiKeyCiphertext).toBe(created.apiKeyCiphertext);
+
+    const rotated = await pgUpdateAiProvider(created.id, { apiKey: 'sk-chave-rotacionada-987' });
+    expect(rotated.configured).toBe(true);
+    expect(rotated.keyHint).not.toBe(created.keyHint);
+    expect(decryptProviderKey(rotated.apiKeyCiphertext || null)).toBe('sk-chave-rotacionada-987');
+  });
+
+  it('marca como não configurado se o secret de criptografia mudar', async () => {
+    const created = await pgCreateAiProvider(input('Temporario'));
+    process.env.AI_PROVIDER_ENCRYPTION_SECRET = 'outro-secret-com-32-caracteres-ou-mais';
+    const reloaded = await pgFindAiProvider(created.id);
+    expect(reloaded?.configured).toBe(false);
   });
 
   it('reordena em uma única atualização e persiste a prioridade', async () => {

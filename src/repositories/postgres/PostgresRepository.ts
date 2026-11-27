@@ -2,6 +2,7 @@ import { apiFetch } from '../../lib/api';
 import type {
   AdminUserItem,
   AiProviderItem,
+  AiProviderModelsResult,
   AiProviderMutation,
   AiProviderPresets,
   AiProviderTestResult,
@@ -437,6 +438,12 @@ export class PostgresRepositoryAdapter implements IAppRepositories {
         `/api/v1/admin/providers/${encodeURIComponent(id)}/test`,
         { method: 'POST' },
       );
+    },
+    async discoverModels(input) {
+      return apiFetch<AiProviderModelsResult>('/api/v1/admin/providers/models/discover', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
     },
   };
   readonly scraper: IScraperRepository = {

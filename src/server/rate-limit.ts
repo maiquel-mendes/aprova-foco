@@ -152,6 +152,14 @@ export function createSessionRateLimiter(rules: RateLimitRule[]): RequestHandler
 /** Regras globais da API: operações caras têm cotas próprias e bem menores. */
 export const API_RATE_LIMIT_RULES: RateLimitRule[] = [
   {
+    name: 'provider-models-discover',
+    matches: (path, method) =>
+      method.toUpperCase() === 'POST' &&
+      /^\/api\/v1\/admin\/providers\/models\/discover\/?$/.test(path),
+    limit: 6,
+    windowMs: 60_000,
+  },
+  {
     name: 'provider-test',
     matches: (path, method) =>
       method.toUpperCase() === 'POST' && /^\/api\/v1\/admin\/providers\/[^/]+\/test\/?$/.test(path),

@@ -4,9 +4,11 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../../src/server/db/schema.ts';
 
-const migrationPaths = ['0000_init.sql', '0001_ai_providers.sql'].map((file) =>
-  fileURLToPath(new URL(`../../drizzle/${file}`, import.meta.url)),
-);
+const migrationPaths = [
+  '0000_init.sql',
+  '0001_ai_providers.sql',
+  '0002_provider_key_ciphertext.sql',
+].map((file) => fileURLToPath(new URL(`../../drizzle/${file}`, import.meta.url)));
 
 /**
  * Banco Postgres em memória para testes: motor real, sem servidor, rede ou secrets.

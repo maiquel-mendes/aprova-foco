@@ -321,7 +321,7 @@ export const authBootstrapClaimsTable = pgTable('auth_bootstrap_claims', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
-/** Provedores de IA configuráveis; nunca contém chave de API em claro. */
+/** Provedores de IA; a chave colada pelo admin só existe como ciphertext (AES-256-GCM). */
 export const aiProvidersTable = pgTable(
   'ai_providers',
   {
@@ -331,7 +331,10 @@ export const aiProvidersTable = pgTable(
     kind: text('kind').notNull().default('gemini'),
     model: text('model').notNull(),
     baseUrl: text('base_url'),
-    secretRef: text('secret_ref').notNull(),
+    /** Legado: mantenido apenas para o provedor padrão via env durante a transição. */
+    secretRef: text('secret_ref').notNull().default('GEMINI_API_KEY'),
+    apiKeyCiphertext: text('api_key_ciphertext'),
+    keyHint: text('key_hint'),
     tier: text('tier').notNull().default('free'),
     priority: integer('priority').notNull().default(0),
     enabled: boolean('enabled').notNull().default(true),

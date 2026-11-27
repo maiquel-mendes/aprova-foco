@@ -29,7 +29,7 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 
 **Integrações:** `@google/genai` 3.6, `pdf-parse` 2.4.5 (texto por página), `cheerio` 1.2, `lucide-react`, `motion`.
 
-**Qualidade:** Biome 2.6.9 (`check`/`format`, lint com regras ruidosas desligadas até limpeza incremental) + `tsc --noEmit`; Vitest 5.1.2 com 97 casos (scraper, extração de PDF, auth puro, claims do Better Auth em PGlite, roteador de IA, repositório e rotas admin de providers, rate limit e HTTP/WS); CI em GitHub Actions (ADR-0002, ADR-0003).
+**Qualidade:** Biome 2.6.9 (`check`/`format`, lint com regras ruidosas desligadas até limpeza incremental) + `tsc --noEmit`; Vitest 5.1.2 (scraper, extração de PDF, auth puro, claims do Better Auth em PGlite, roteador de IA, repositório e rotas admin de providers, cifragem de chaves, descoberta de modelos, rate limit e HTTP/WS); CI em GitHub Actions (ADR-0002, ADR-0003).
 
 | Comando | O que faz de fato |
 |---|---|
@@ -61,12 +61,13 @@ src/
 ├── repositories/           # contracts.ts, BaseRepository.ts, index.ts (singletons)
 │   ├── postgres/           # PostgresRepository + PostgresRepositoryAdapter (cliente HTTP)
 │   └── api/                # HttpApiRepositories, BetterAuthApiAdapter
-└── server/                 # auth/{index,bootstrap,roles,headers,origins}.ts, db/{client,schema,seed}.ts, gemini.ts, scraper.ts,
+└── server/                 # ai/{provider-config,provider-key,router}.ts, auth/{index,bootstrap,roles,headers,origins}.ts,
+                            # db/{client,schema,seed}.ts, gemini.ts, scraper.ts, prompt-safety.ts, rate-limit.ts,
                             # repositories/{PostgresRepository,postgres}.ts, routes/v1.ts
 ├── server/app.ts           # factory createAppServer(): Express + /api/* + /ws
 server.ts                   # entrypoint: bootstrap, Vite/static e listen
 docs/PODMAN_LOCAL_DEV.md    # único guia operacional existente
-docs/adr/                   # decisões arquiteturais (ADR-0001 a 0003)
+docs/adr/                   # decisões arquiteturais (ADR-0001 a 0005; 0004 superstada pela 0005)
 docs/agents/                # especificações dos agentes
 ```
 
@@ -117,7 +118,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 **`src/server/app.ts` (montado por `server.ts`):** `GET /api/health`, `app.use('/api/auth', toNodeHandler(auth))` **antes** do `express.json()`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB por arquivo — até um PDF de prova e um PDF de gabarito —, filtro MIME/extensão e validação de magic bytes/trailer com 400/413; aceita `answerKeyText`), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth` + `requireRole('user','editor','admin')`), WebSocket em `/ws`. CORS com `Allow-Credentials` só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`. Middleware de CSRF exige `Origin` confiável ou `Sec-Fetch-Site: same-origin` em métodos que mutam estado; o `upgrade` de `/ws` valida `Origin` na mesma allowlist antes da sessão.
 
-**`src/server/routes/v1.ts`:** capacidade de login (`/auth/providers`), perfil (`/me`, `/me/preferences`, `/me/profiles`, `/workspace/sync`), admin (`/admin/users`, CRUD de `/admin/providers`, `/admin/providers/presets`, `/admin/providers/reorder` e `/admin/providers/:id/test`), questões (CRUD + `/offline-pack` + `/attempt`), PDFs, scraper, simulados, analytics/schedules/backup, comunidade (`/forum`, `/chat/:room`). Login/registro/saída são endpoints do Better Auth em `/api/auth/*`. A antiga rota `/workspace/sync` continua existindo como hidratação de conta.
+**`src/server/routes/v1.ts`:** capacidade de login (`/auth/providers`), perfil (`/me`, `/me/preferences`, `/me/profiles`, `/workspace/sync`), admin (`/admin/users`, CRUD de `/admin/providers`, `/admin/providers/presets`, `/admin/providers/reorder`, `/admin/providers/models/discover` — admin-only, 6/min — e `/admin/providers/:id/test`), questões (CRUD + `/offline-pack` + `/attempt`), PDFs, scraper, simulados, analytics/schedules/backup, comunidade (`/forum`, `/chat/:room`). Login/registro/saída são endpoints do Better Auth em `/api/auth/*`. A antiga rota `/workspace/sync` continua existindo como hidratação de conta.
 
 **WebSocket:** apenas `room` na query string; sala padrão `geral`; o `upgrade` valida a sessão por cookie com `auth.api.getSession`, sem sessão ⇒ 401; nome e nível vêm do Postgres, não do cliente; eventos `room:switch` (sala validada), `chat:send` (800 chars), `chat:new`, `presence:update`. Cliente em `CommunityView.tsx`.
 
@@ -127,10 +128,11 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 ## 7. Provedores de IA, Gemini e scraper
 
-- `src/server/ai/provider-config.ts`: allowlist de `baseUrl` (OpenRouter, Groq, Cerebras, OpenAI, Ollama local), validação de `secretRef` (`GEMINI_API_KEY` ou `AI_PROVIDER_<NOME>_API_KEY`), normalização de payloads, redação de segredos em mensagens, cache de 15 s invalidado por escrita e tetos (`MAX_PROVIDERS=30`, `MAX_FALLBACK_ATTEMPTS=6`).
-- `src/server/ai/router.ts`: roteador único, ordenação gratuito → paid → prioridade → slug, timeout por provedor e fallback sequencial sem retry interno. Log e erro nunca contêm chave; `baseUrl` é revalidado na chamada.
-- `src/server/gemini.ts`: funções `extractQuestionsFromPdf`, `generateAdaptiveDiagnosis`, `generateQuestionTutorReply` (máx. 180 palavras) usam o roteador; modelo padrão `gemini-4-hydrogen` no provedor implícito de `GEMINI_API_KEY`.
-- Painel `Administração > Providers`: CRUD de provedores, ordenação manual, indicador "Chave configurada/ausente", status do último teste e teste de conexão mínimo e mascarado. A chave nunca trafega no navegador. Ver ADR-0004.
+- `src/server/ai/provider-config.ts`: slug automático derivado do nome exibido (normalização Unicode, minúsculas, hífen, sufixo numérico em colisão), `baseUrl` digitado em campo de texto e revalidado no servidor (HTTPS público em `/v1`, `/api/v1`, `/api`, `/openai/v1` ou presets explícitos, inclusive Ollama local; bloqueio de IP privado, localhost arbitrário, userinfo, query/fragment e portas não-443), normalização de payloads, redação de segredos em mensagens, cache de 15 s invalidado por escrita e tetos (`MAX_PROVIDERS=30`, `MAX_FALLBACK_ATTEMPTS=6`).
+- `src/server/ai/provider-key.ts`: cifragem AES-256-GCM com IV aleatório e tag (`api_key_ciphertext`), chave mestra derivada por SHA-256 de `AI_PROVIDER_ENCRYPTION_SECRET` (obrigatório, ≥32 caracteres, sem fallback), dica `keyHint` (`•••• A1B2`) e `configured` calculado na leitura. Trocar o secret exige recolagem das chaves.
+- `src/server/ai/router.ts`: roteador único, ordenação gratuito → paid → prioridade → slug, timeout por provedor e fallback sequencial sem retry interno. Log e erro nunca contêm chave; `baseUrl` é revalidado na chamada. Também implementa `discoverProviderModels` (Gemini `v1beta/models` com `x-goog-api-key` ou `${baseUrl}/models` com `Bearer`), sem gravar/devolver/logar a chave.
+- `src/server/gemini.ts`: funções `extractQuestionsFromPdf`, `generateAdaptiveDiagnosis`, `generateQuestionTutorReply` (máx. 180 palavras) usam o roteador; `GEMINI_API_KEY` segue apenas como fallback legado do provedor sintético `gemini-env`.
+- Painel `Administração > Providers`: CRUD de provedores, ordenação manual, slug gerado no servidor (não editável pelo usuário), campo de chave write-only, indicador `configured`/`keyHint`, descoberta de modelos (`POST /api/v1/admin/providers/models/discover`, admin-only, 6/min) com digitação manual como fallback, status do último teste e teste de conexão mascarado. A chave trafega uma vez no request, é gravada como ciphertext e não volta em nenhuma resposta; cadastrar/atualizar não exige restart. Ver ADR-0005.
 - `src/server/pdf-extraction.ts`: lê o texto por página com `pdf-parse`, separa blocos nos itens numerados, agrupa trechos de até 24 mil caracteres (máx. 20 trechos), deduplica enunciados, parseia gabarito textual (`1-C`, `02) E`, etc.) e mescla metadados detectados com os valores informados no formulário.
 - Extração de PDF: com camada de texto, cada trecho vira uma chamada Gemini (até 40 itens por chamada, teto de 200 no total); sem camada de texto, o PDF completo vai como `inlineData` (teto de 200). O gabarito pode vir em segundo PDF ou texto, é delimitado como dado não confiável na prompt e aplicado por número original do item (com deslocamento entre trechos); quando não há gabarito externo, a IA infere e a prévia sinaliza. Resposta estruturada com `detectedMetadata` (título, disciplina, assunto, banca, carreira, órgão, ano) e validação de tamanho/limites.
 - Cliente (`PdfAndScraperView.tsx`): múltiplos PDFs em fila, uma prévia consolidada com progresso, campos detectados auto-preenchidos (edição manual prevalece), gabarito opcional e edição de **todos** os campos de cada questão via `QuestionFormModal` em modo rascunho; o banco só é alterado no commit final.
@@ -155,21 +157,21 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 | Item | Situação |
 |---|---|
-| Testes | Vitest 5.1.2; 97 casos: `scraper.test.ts` (20), `pdf-extraction.test.ts` (13), `ai-providers.test.ts` (15, ordenação/validação/fallback/redação/cache/PDF inline/schema array), `prompt-safety.test.ts` (8), `pdf-validation.test.ts` (6), `admin-providers-routes.test.ts` (7, RBAC/CSRF/limite por sessão, rotação de cookie e URL em maiúsculas), `ai-providers-repository.test.ts` (3, reorder em PGlite), `rate-limit.test.ts` (1, evicão sem limpar bloqueios), `scraper-ai-guard.test.ts` (1), `auth.test.ts` (12), `auth-integration.test.ts` (4, Better Auth real sobre PGlite) e `http-ws-security.test.ts` (7, CSRF/RBAC/WS via factory do servidor). Sem servidor Postgres, rede externa ou secrets |
+| Testes | Vitest 5.1.2; suítes cobrem scraper, extração de PDF, auth puro, claims do Better Auth em PGlite, roteador de IA, cifragem de chaves, descoberta de modelos, repositório e rotas admin de providers, rate limit e HTTP/WS. PGlite aplica `0000`/`0001`/`0002` com `AI_PROVIDER_ENCRYPTION_SECRET` determinístico de teste; sem servidor Postgres, rede externa ou segredos reais |
 | Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`), mas `tsconfig.json` **sem `strict`** |
 | Biome | `biome.json` substitui ESLint/Prettier; `src/**` passa a ser lintado. Regras `noExplicitAny`, `noNonNullAssertion`, `useImportType`, `noLabelWithoutControl` etc. estão desligadas até limpeza incremental |
 | CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` |
 | Git hooks | Husky 9 instalado via `prepare`; `pre-commit` roda `lint-staged` + typecheck, `commit-msg` valida Conventional Commits e `pre-push` roda check/typecheck/test/build. Config em `.husky/`, `.lintstagedrc.json` e `commitlint.config.js` |
 | Cobertura | `.gitignore` já ignora `coverage/`, mas não há ferramenta |
-| Migrações | `drizzle/0000_init.sql` + `drizzle/0001_ai_providers.sql` + `drizzle/meta/` versionados; `drizzle-kit migrate` aplica, `drizzle-kit push` fica restrito ao dev local |
+| Migrações | `drizzle/0000_init.sql` + `drizzle/0001_ai_providers.sql` + `drizzle/0002_provider_key_ciphertext.sql` + `drizzle/meta/` versionados; `drizzle-kit migrate` aplica, `drizzle-kit push` fica restrito ao dev local |
 | Documentação | `docs/PODMAN_LOCAL_DEV.md`, `docs/agents/` (specs), `docs/adr/` (decisões), `metadata.json`, `.env.example` |
-| `.env.example` | Lista `AUTH_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `DATABASE_URL`, `AI_PROVIDER_*_API_KEY`, `TRUST_PROXY_HOPS` e as variáveis `COMPOSE_*`; os placeholders `COMPOSE_*` evitam a autorreferência do `podman-compose` 1.3.0 e não há fallback fraco de segredo |
+| `.env.example` | Lista `AUTH_SECRET`, `AI_PROVIDER_ENCRYPTION_SECRET` (obrigatório para o painel, ≥32 caracteres), `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `DATABASE_URL`, `GEMINI_API_KEY` (fallback legado opcional), `TRUST_PROXY_HOPS` e as variáveis `COMPOSE_*`, incluindo `COMPOSE_AI_PROVIDER_ENCRYPTION_SECRET`; os placeholders `COMPOSE_*` evitam a autorreferência do `podman-compose` 1.3.0 e não há fallback fraco de segredo |
 
 ---
 
 ## 10. Segurança — base existente e lacunas
 
-**Base implementada:** `requireAuth`/`requireRole` no middleware Express com sessão do Better Auth; RBAC nas rotas que aplicam `requireRole`; scrypt gerenciado pelo Better Auth e senha forte obrigatória; queries parametrizadas via Drizzle; validação de e-mail/senha e de host no scraper; CORS restritivo com credenciais quando configurado; CSRF explícito em toda mutação própria; rate limit em duas camadas (`src/server/rate-limit.ts`): teto agregado por IP antes do parser e do Better Auth, depois cota por sessão **validada** após o CSRF (cookie rotacionado cai no bucket anônimo do IP e não renova a cota); 240 req/min global, 20 req/min em IA, 30 req/min em escrita de providers, 8 req/min em teste de conexão; evicão LRU sem zerar bloqueios de terceiros, casamento de caminho em minúsculas e `X-Forwarded-For` aceito somente com `TRUST_PROXY_HOPS > 0`; `upgrade` do WebSocket autenticado; chaves de IA apenas em variáveis de ambiente, com redação em logs e respostas.
+**Base implementada:** `requireAuth`/`requireRole` no middleware Express com sessão do Better Auth; RBAC nas rotas que aplicam `requireRole`; scrypt gerenciado pelo Better Auth e senha forte obrigatória; queries parametrizadas via Drizzle; validação de e-mail/senha e de host no scraper; CORS restritivo com credenciais quando configurado; CSRF explícito em toda mutação própria; rate limit em duas camadas (`src/server/rate-limit.ts`): teto agregado por IP antes do parser e do Better Auth, depois cota por sessão **validada** após o CSRF (cookie rotacionado cai no bucket anônimo do IP e não renova a cota); 240 req/min global, 20 req/min em IA, 30 req/min em escrita de providers, 8 req/min em teste de conexão e 6 req/min em descoberta de modelos; evicão LRU sem zerar bloqueios de terceiros, casamento de caminho em minúsculas e `X-Forwarded-For` aceito somente com `TRUST_PROXY_HOPS > 0`; `upgrade` do WebSocket autenticado; chaves de provedores cadastrados como ciphertext AES-256-GCM no Postgres, com `AI_PROVIDER_ENCRYPTION_SECRET` obrigatório e `GEMINI_API_KEY` restrito ao fallback legado `gemini-env`, com redação em logs e respostas.
 
 **Lacunas a tratar pelas specs (detalhes em `05-security.md`):**
 1. ~~`/api/ai/*` sem `requireRole`~~ resolvido: declaram `requireRole('user','editor','admin')`.
@@ -179,7 +181,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 5. ~~PDF: filtro por MIME/extensão sem verificação de magic bytes; até 15 MB em memória~~ resolvido: `src/server/pdf-validation.ts` exige `%PDF-x.y` e `%%EOF`, retorna 400 para arquivo inválido e 413 para acima de 15 MB; o limite de memória segue aceito no MVP.
 6. ~~Scraper: `fetch` segue redirects e o allowlist valida apenas a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection)~~ resolvido: redirects manuais revalidados na allowlist (sem userinfo/portas incomuns), limites de saltos/tamanho, URL final e demais textos externos delimitados como não confiáveis em `src/server/prompt-safety.ts`, PDF binário marcado como não confiável em `systemInstruction` antes do `inlineData`, e respostas de IA com limite e validação.
 7. ~~`correctOption`/`commentary` enviados ao cliente em `GET /api/v1/questions`~~ decisão de produto registrada: gabarito e comentário ficam visíveis a usuários autenticados porque o estudo offline e o tutor IA dependem deles; rotas de leitura exigem `requireAuth` e a escrita editorial exige `requireRole('admin','editor')`.
-8. ~~Provedores de IA com `baseUrl` arbitrária e chaves no banco/UI (SSRF e vazamento)~~ resolvido (ADR-0004): allowlist de origens revalidada na chamada, `secretRef` restrito, snapshot sem valor de chave, limite de provedores e de tentativas, redator de segredos em mensagens.
+8. ~~Provedores de IA com `baseUrl` arbitrária e credenciais apenas em env (SSRF e vazamento)~~ resolvido (ADR-0004 e ADR-0005): `baseUrl` digitado revalidado no servidor e na chamada, chave colada no painel e salva como ciphertext AES-256-GCM, `AI_PROVIDER_ENCRYPTION_SECRET` obrigatório, snapshot sem chave/ciphertext (somente `configured` e `keyHint`), descoberta admin-only com cota própria, limites de provedores e de tentativas, redator de segredos em mensagens.
 9. Rate limit em memória é por instância: em múltiplas réplicas cada processo tem sua própria janela. Para produção com balanceador, migrar para contador compartilhado (ex.: Redis) se a pressão exigir.
 10. `strict` desligado; Biome já cobre `src/**`, mas algumas regras seguem desligadas até limpeza incremental.
 
@@ -204,5 +206,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 - [ ] Toda rota sensível com `requireAuth` + `requireRole` adequado?
 - [ ] Validação de entrada e limites aplicados em novas funções `pg*`?
 - [ ] UI em pt-BR, dark mode, responsiva, com estados de loading/erro/vazio?
-- [ ] Testes cobrindo a mudança, sem rede e sem secrets?
+- [ ] Testes cobrindo a mudança, sem rede e sem secrets (PGlite + secret determinístico de teste)?
+- [ ] `AI_PROVIDER_ENCRYPTION_SECRET` obrigatório, sem fallback, e rotação documentada (recolagem de chaves)?
+- [ ] Nenhuma chave ou ciphertext em resposta da API, log, snapshot ou storage; `baseUrl` revalidado no servidor?
 - [ ] Manifesto emitido e revisão delegada (nunca auto-revisão)?

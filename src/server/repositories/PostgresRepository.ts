@@ -12,6 +12,8 @@ import type {
 import type {
   AdminUserItem,
   AiProviderItem,
+  AiProviderKind,
+  AiProviderModelsResult,
   AiProviderMutation,
   AiProviderPresets,
   AiProviderTestResult,
@@ -351,6 +353,15 @@ class PostgresAiProviderRepository implements IAiProvidersRepository {
   async test(id: string): Promise<AiProviderTestResult> {
     const { testAiProvider } = await import('../ai/router.ts');
     return testAiProvider(id);
+  }
+
+  async discoverModels(input: {
+    kind: AiProviderKind;
+    baseUrl?: string | null;
+    apiKey: string;
+  }): Promise<AiProviderModelsResult> {
+    const { discoverProviderModels } = await import('../ai/router.ts');
+    return discoverProviderModels(input);
   }
 }
 

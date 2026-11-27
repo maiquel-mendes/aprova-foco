@@ -1,9 +1,36 @@
 import { Router } from 'express';
 import { AuthRequest, requireAuth, requireRole } from '../../middleware/auth.ts';
+import type { AiProviderItem } from '../../types.ts';
+import { discoverProviderModels } from '../ai/router.ts';
 import { isGoogleSignInEnabled } from '../auth/index.ts';
 import { getPostgresServerRepositories } from '../repositories/PostgresRepository.ts';
 
 const ALLOWED_ROOMS = new Set(['geral', 'tribunais', 'fiscal', 'policial', 'bancos-ti']);
+
+/** Whitelist explícita: ciphertext e qualquer segredo nunca saem da camada servidor. */
+function publicProvider(provider: AiProviderItem): AiProviderItem {
+  return {
+    id: provider.id,
+    slug: provider.slug,
+    displayName: provider.displayName,
+    kind: provider.kind,
+    model: provider.model,
+    baseUrl: provider.baseUrl,
+    keyHint: provider.keyHint,
+    tier: provider.tier,
+    priority: provider.priority,
+    enabled: provider.enabled,
+    isRouter: provider.isRouter,
+    timeoutMs: provider.timeoutMs,
+    maxOutputTokens: provider.maxOutputTokens,
+    configured: provider.configured,
+    lastTestStatus: provider.lastTestStatus,
+    lastTestedAt: provider.lastTestedAt,
+    lastTestError: provider.lastTestError,
+    createdAt: provider.createdAt,
+    updatedAt: provider.updatedAt,
+  };
+}
 
 export function createV1Router(): Router {
   const router = Router();
@@ -102,7 +129,7 @@ export function createV1Router(): Router {
   router.get('/admin/providers', requireAuth, requireRole('admin'), async (_req, res) => {
     try {
       const providers = await repos.aiProviders.list();
-      res.json({ providers });
+      res.json({ providers: providers.map(publicProvider) });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Erro ao listar provedores de IA.' });
     }
@@ -112,16 +139,29 @@ export function createV1Router(): Router {
     try {
       const provider = await repos.aiProviders.findById(String(req.params.id));
       if (!provider) return res.status(404).json({ error: 'Provedor não encontrado.' });
-      res.json({ provider });
+      res.json({ provider: publicProvider(provider) });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Erro ao carregar provedor.' });
     }
   });
 
+  router.post(
+    '/admin/providers/models/discover',
+    requireAuth,
+    requireRole('admin'),
+    async (req, res) => {
+      try {
+        res.json(await discoverProviderModels(req.body || {}));
+      } catch (err: any) {
+        res.status(400).json({ error: err?.message || 'Erro ao buscar modelos.' });
+      }
+    },
+  );
+
   router.post('/admin/providers', requireAuth, requireRole('admin'), async (req, res) => {
     try {
       const provider = await repos.aiProviders.create(req.body || {});
-      res.status(201).json({ provider });
+      res.status(201).json({ provider: publicProvider(provider) });
     } catch (err: any) {
       res.status(400).json({ error: err?.message || 'Erro ao criar provedor.' });
     }
@@ -130,7 +170,7 @@ export function createV1Router(): Router {
   router.patch('/admin/providers/:id', requireAuth, requireRole('admin'), async (req, res) => {
     try {
       const provider = await repos.aiProviders.update(String(req.params.id), req.body || {});
-      res.json({ provider });
+      res.json({ provider: publicProvider(provider) });
     } catch (err: any) {
       res.status(400).json({ error: err?.message || 'Erro ao atualizar provedor.' });
     }
@@ -148,7 +188,7 @@ export function createV1Router(): Router {
   router.post('/admin/providers/reorder', requireAuth, requireRole('admin'), async (req, res) => {
     try {
       const providers = await repos.aiProviders.reorder(req.body?.ids || []);
-      res.json({ providers });
+      res.json({ providers: providers.map(publicProvider) });
     } catch (err: any) {
       res.status(400).json({ error: err?.message || 'Erro ao reordenar provedores.' });
     }

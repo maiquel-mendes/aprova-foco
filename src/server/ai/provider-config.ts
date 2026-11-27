@@ -83,19 +83,22 @@ function text(value: unknown, fallback: string, min: number, max: number): strin
   return clean.slice(0, max);
 }
 
+/** Alias usado pelo roteador na revalidação da origem antes de cada chamada. */
 export function isAllowedBaseUrl(value: unknown): boolean {
-  return typeof value === 'string' && ALLOWED_BASE_URLS.has(value.trim().replace(/\/+$/, ''));
+  return typeof value === 'string' && isAllowedProviderBaseUrl(value);
 }
 
 /** Remove qualquer segredo conhecido antes de logar ou devolver mensagens ao cliente. */
-export function redactSecrets(message: string): string {
+export function redactSecrets(message: string, extraSecrets: string[] = []): string {
   let clean = message;
-  for (const name of Object.keys(process.env)) {
-    if (!SECRET_NAME_PATTERN.test(name)) continue;
+  const names = new Set([...Object.keys(process.env), 'AI_PROVIDER_ENCRYPTION_SECRET']);
+  for (const name of names) {
+    if (!SECRET_NAME_PATTERN.test(name) && name !== 'AI_PROVIDER_ENCRYPTION_SECRET') continue;
     const secret = process.env[name];
-    if (secret && secret.trim().length >= 4) {
-      clean = clean.split(secret).join('[REDACTED]');
-    }
+    if (secret && secret.trim().length >= 4) clean = clean.split(secret).join('[REDACTED]');
+  }
+  for (const secret of extraSecrets) {
+    if (secret.trim().length >= 4) clean = clean.split(secret).join('[REDACTED]');
   }
   clean = clean.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]');
   clean = clean.replace(/([?&](?:key|api_key|apikey|token)=)[^&\s]+/gi, '$1[REDACTED]');
@@ -125,80 +128,129 @@ export async function getCachedAiProviders(
   return value;
 }
 
-export function isAllowedSecretRef(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
-  if (value === 'GEMINI_API_KEY') return true;
-  return /^AI_PROVIDER_[A-Z0-9_]{2,47}$/.test(value);
+/** Slug é derivado do nome exibido: nunca aceito do navegador. */
+export function slugifyProviderName(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
 }
 
-export function resolveProviderSecret(secretRef: string): string | undefined {
-  if (!isAllowedSecretRef(secretRef)) return undefined;
-  const value = process.env[secretRef];
-  return value && value.trim() ? value : undefined;
+function parseApiKey(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') throw new Error('Chave de API inválida.');
+  const value = raw.trim();
+  if (!value) return null;
+  if (value.length > 512 || /[\r\n]/.test(value)) {
+    throw new Error('Chave de API inválida (muito longa ou com quebras de linha).');
+  }
+  return value;
 }
 
-/** Normaliza e valida o payload administrativo; nunca recebe nem devolve chave de API. */
-export function normalizeProviderInput(raw: unknown): AiProviderMutation {
+/** Normaliza e valida o payload administrativo; a chave é write-only. */
+export function normalizeProviderInput(
+  raw: unknown,
+  options: { forcedSlug?: string; requireApiKey?: boolean } = {},
+): { input: AiProviderMutation; apiKey: string | null } {
   if (!raw || typeof raw !== 'object') {
     throw new Error('Dados do provedor inválidos.');
   }
-  const input = raw as Record<string, unknown>;
+  const data = raw as Record<string, unknown>;
 
-  const slug = text(input.slug, '', 2, 40).toLowerCase();
+  const displayName = text(data.displayName, '', 2, 80);
+  const slug = options.forcedSlug || slugifyProviderName(displayName);
   if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(slug)) {
-    throw new Error('Identificador deve usar apenas letras minúsculas, números e hífen.');
+    throw new Error('Nome inválido: use ao menos duas letras ou números.');
   }
 
-  const kindRaw = String(input.kind ?? 'gemini');
+  const kindRaw = String(data.kind ?? 'gemini');
   if (!PROVIDER_KINDS.has(kindRaw)) {
     throw new Error('Tipo de provedor inválido.');
   }
   const kind = kindRaw as AiProviderKind;
 
-  const tierRaw = String(input.tier ?? 'free');
+  const tierRaw = String(data.tier ?? 'free');
   if (!PROVIDER_TIERS.has(tierRaw)) {
     throw new Error('Categoria de plano inválida.');
   }
   const tier = tierRaw as AiProviderTier;
 
-  const baseUrl = String(input.baseUrl ?? '')
+  const baseUrl = String(data.baseUrl ?? '')
     .trim()
     .replace(/\/+$/, '');
-  if (kind === 'openai_compatible' && !ALLOWED_BASE_URLS.has(baseUrl)) {
-    throw new Error('URL base não autorizada. Escolha uma origem da lista permitida.');
+  if (kind === 'openai_compatible' && !isAllowedProviderBaseUrl(baseUrl)) {
+    throw new Error(
+      'URL base não autorizada. Informe uma origem HTTPS pública permitida ou Ollama local.',
+    );
   }
   if (kind === 'gemini' && baseUrl) {
     throw new Error('Provedores Gemini não aceitam URL base personalizada.');
   }
 
-  const secretRef = text(input.secretRef, '', 2, 60);
-  if (!isAllowedSecretRef(secretRef)) {
-    throw new Error(
-      'Variável de chave inválida: use GEMINI_API_KEY ou AI_PROVIDER_<NOME>_API_KEY.',
-    );
-  }
-
-  const model = text(input.model, '', 2, 120);
+  const model = text(data.model, '', 2, 120);
   if (!/^[A-Za-z0-9._:/-]{2,120}$/.test(model)) {
     throw new Error(
       'Modelo inválido: use letras, números, ponto, hífen, underscore, barra ou dois-pontos.',
     );
   }
+  const apiKey = parseApiKey(data.apiKey);
+  if (options.requireApiKey && !apiKey) {
+    throw new Error('Cole a chave de API antes de salvar o provedor.');
+  }
 
   return {
-    slug,
-    displayName: text(input.displayName, '', 2, 80),
-    kind,
-    model,
-    baseUrl: baseUrl || null,
-    secretRef,
-    tier,
-    priority: clampInt(input.priority, 0, 0, 9999),
-    enabled: input.enabled === undefined ? true : Boolean(input.enabled),
-    isRouter: Boolean(input.isRouter),
-    timeoutMs: clampInt(input.timeoutMs, 20000, 2000, 120000),
-    maxOutputTokens: clampInt(input.maxOutputTokens, 16384, 16, 65536),
+    input: {
+      displayName,
+      kind,
+      model,
+      baseUrl: baseUrl || null,
+      tier,
+      priority: clampInt(data.priority, 0, 0, 9999),
+      enabled: data.enabled === undefined ? true : Boolean(data.enabled),
+      isRouter: Boolean(data.isRouter),
+      timeoutMs: clampInt(data.timeoutMs, 20000, 2000, 120000),
+      maxOutputTokens: clampInt(data.maxOutputTokens, 16384, 16, 65536),
+    },
+    apiKey,
   };
+}
+
+/**
+ * URL digitada livremente só é aceita se pertencer a uma origem explicitamente
+ * permitida. Bloqueia IP privado, credenciais na URL, ports arbitrários e SSRF.
+ */
+const SAFE_API_PATHS = new Set(['/v1', '/api/v1', '/api', '/openai/v1']);
+
+export function isAllowedProviderBaseUrl(raw: unknown): boolean {
+  const value = String(raw ?? '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (!value || value.length > 200) return false;
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.search || url.hash) return false;
+    if (ALLOWED_BASE_URLS.has(value)) return true;
+    if (url.protocol !== 'https:' || (url.port && url.port !== '443')) return false;
+    const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    if (host.length < 4 || host.length > 253 || !/^[a-z0-9.-]+$/.test(host)) return false;
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(':')) return false;
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === 'metadata.google.internal'
+    ) {
+      return false;
+    }
+    return SAFE_API_PATHS.has(url.pathname.replace(/\/+$/, ''));
+  } catch {
+    return false;
+  }
 }
 
 /** Converte os enum strings do `@google/genai` em JSON Schema legível por outros provedores. */

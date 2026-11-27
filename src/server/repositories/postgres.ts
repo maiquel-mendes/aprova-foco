@@ -23,8 +23,15 @@ import {
   invalidateProviderCache,
   MAX_PROVIDERS,
   normalizeProviderInput,
-  resolveProviderSecret,
+  slugifyProviderName,
 } from '../ai/provider-config.ts';
+import {
+  assertProviderEncryptionConfigured,
+  decryptProviderKey,
+  encryptProviderKey,
+  type ProviderWithKey,
+  providerKeyHint,
+} from '../ai/provider-key.ts';
 import { getPgDb } from '../db/client.ts';
 import {
   achievementsTable,
@@ -1632,7 +1639,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3
 
 type AiProviderRow = typeof aiProvidersTable.$inferSelect;
 
-function mapAiProvider(row: AiProviderRow): AiProviderItem {
+function mapAiProvider(row: AiProviderRow): ProviderWithKey {
   return {
     id: row.id,
     slug: row.slug,
@@ -1640,23 +1647,40 @@ function mapAiProvider(row: AiProviderRow): AiProviderItem {
     kind: row.kind as AiProviderItem['kind'],
     model: row.model,
     baseUrl: row.baseUrl,
-    secretRef: row.secretRef,
+    keyHint: row.keyHint,
     tier: row.tier as AiProviderItem['tier'],
     priority: row.priority,
     enabled: row.enabled,
     isRouter: row.isRouter,
     timeoutMs: row.timeoutMs,
     maxOutputTokens: row.maxOutputTokens,
-    configured: Boolean(resolveProviderSecret(row.secretRef)),
+    configured: Boolean(decryptProviderKey(row.apiKeyCiphertext)),
     lastTestStatus: row.lastTestStatus as AiProviderItem['lastTestStatus'],
     lastTestedAt: row.lastTestedAt ? row.lastTestedAt.toISOString() : null,
     lastTestError: row.lastTestError,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    // Campo interno: nunca deve sair da camada servidor (as rotas fazem sanitização).
+    apiKeyCiphertext: row.apiKeyCiphertext,
   };
 }
 
-export async function pgListAiProviders(): Promise<AiProviderItem[]> {
+async function uniqueProviderSlug(desired: string, excludeId?: string): Promise<string> {
+  const base = desired.replace(/-+$/, '').slice(0, 40);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const suffix = attempt === 0 ? '' : `-${attempt + 1}`;
+    const candidate = `${base.slice(0, 40 - suffix.length)}${suffix}`;
+    const [existing] = await getPgDb()
+      .select({ id: aiProvidersTable.id })
+      .from(aiProvidersTable)
+      .where(eq(aiProvidersTable.slug, candidate))
+      .limit(1);
+    if (!existing || existing.id === excludeId) return candidate;
+  }
+  throw new Error('Não foi possível gerar um identificador único para o provedor.');
+}
+
+export async function pgListAiProviders(): Promise<ProviderWithKey[]> {
   const rows = await getPgDb()
     .select()
     .from(aiProvidersTable)
@@ -1668,7 +1692,7 @@ export async function pgListAiProviders(): Promise<AiProviderItem[]> {
   return rows.map(mapAiProvider);
 }
 
-export async function pgFindAiProvider(id: string): Promise<AiProviderItem | null> {
+export async function pgFindAiProvider(id: string): Promise<ProviderWithKey | null> {
   if (!UUID_PATTERN.test(id)) return null;
   const [row] = await getPgDb()
     .select()
@@ -1678,23 +1702,26 @@ export async function pgFindAiProvider(id: string): Promise<AiProviderItem | nul
   return row ? mapAiProvider(row) : null;
 }
 
-export async function pgCreateAiProvider(input: AiProviderMutation): Promise<AiProviderItem> {
-  const payload = normalizeProviderInput(input);
+export async function pgCreateAiProvider(input: AiProviderMutation): Promise<ProviderWithKey> {
+  const { input: payload, apiKey } = normalizeProviderInput(input, { requireApiKey: true });
+  assertProviderEncryptionConfigured();
   const [{ count }] = await getPgDb()
     .select({ count: sql<number>`count(*)::int` })
     .from(aiProvidersTable);
   if (count >= MAX_PROVIDERS) {
     throw new Error(`Limite de ${MAX_PROVIDERS} provedores atingido.`);
   }
+  const slug = await uniqueProviderSlug(slugifyProviderName(payload.displayName));
   const [row] = await getPgDb()
     .insert(aiProvidersTable)
     .values({
-      slug: payload.slug,
+      slug,
       displayName: payload.displayName,
       kind: payload.kind,
       model: payload.model,
       baseUrl: payload.baseUrl,
-      secretRef: payload.secretRef,
+      apiKeyCiphertext: encryptProviderKey(apiKey as string),
+      keyHint: providerKeyHint(apiKey as string),
       tier: payload.tier,
       priority: payload.priority,
       enabled: payload.enabled,
@@ -1710,22 +1737,33 @@ export async function pgCreateAiProvider(input: AiProviderMutation): Promise<AiP
 export async function pgUpdateAiProvider(
   id: string,
   patch: Partial<AiProviderMutation>,
-): Promise<AiProviderItem> {
-  const existing = await pgFindAiProvider(id);
-  if (!existing) throw new Error('Provedor não encontrado.');
-  const payload = normalizeProviderInput({
-    ...existing,
-    ...patch,
-    slug: existing.slug,
-  });
+): Promise<ProviderWithKey> {
+  if (!UUID_PATTERN.test(id)) throw new Error('Provedor não encontrado.');
+  const [current] = await getPgDb()
+    .select()
+    .from(aiProvidersTable)
+    .where(eq(aiProvidersTable.id, id))
+    .limit(1);
+  if (!current) throw new Error('Provedor não encontrado.');
+  const { input: payload, apiKey } = normalizeProviderInput(
+    { ...mapAiProvider(current), ...patch },
+    { forcedSlug: current.slug },
+  );
+  const desiredSlug = slugifyProviderName(payload.displayName);
+  const slug =
+    desiredSlug === current.slug ? current.slug : await uniqueProviderSlug(desiredSlug, current.id);
+  if (apiKey) assertProviderEncryptionConfigured();
   const [row] = await getPgDb()
     .update(aiProvidersTable)
     .set({
+      slug,
       displayName: payload.displayName,
       kind: payload.kind,
       model: payload.model,
       baseUrl: payload.baseUrl,
-      secretRef: payload.secretRef,
+      ...(apiKey
+        ? { apiKeyCiphertext: encryptProviderKey(apiKey), keyHint: providerKeyHint(apiKey) }
+        : {}),
       tier: payload.tier,
       priority: payload.priority,
       enabled: payload.enabled,

@@ -2,6 +2,8 @@ import type {
   AchievementBadge,
   AdminUserItem,
   AiProviderItem,
+  AiProviderKind,
+  AiProviderModelsResult,
   AiProviderMutation,
   AiProviderPresets,
   AiProviderTestResult,
@@ -311,6 +313,11 @@ export interface IAiProvidersRepository {
   delete(id: string): Promise<void>;
   reorder(orderedIds: string[]): Promise<AiProviderItem[]>;
   test(id: string): Promise<AiProviderTestResult>;
+  discoverModels(input: {
+    kind: AiProviderKind;
+    baseUrl?: string | null;
+    apiKey: string;
+  }): Promise<AiProviderModelsResult>;
 }
 
 export interface IAppRepositories {
