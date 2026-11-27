@@ -31,6 +31,7 @@ export interface ExtractedQuestionItem {
   commentary: string;
   sourceNumber?: string;
   answerKeyApplied?: boolean;
+  aiSuggestion?: string;
 }
 
 export interface PdfExtractionResult {

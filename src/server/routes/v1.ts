@@ -4,6 +4,14 @@ import type { AiProviderItem } from '../../types.ts';
 import { discoverProviderModels } from '../ai/router.ts';
 import { isGoogleSignInEnabled } from '../auth/index.ts';
 import { getPostgresServerRepositories } from '../repositories/PostgresRepository.ts';
+import {
+  pgApproveQuestionAnswer,
+  pgDecideDuplicate,
+  pgDecideQuestionReview,
+  pgListDuplicateCandidates,
+  pgListQuestionRevisions,
+  pgListReviewQueue,
+} from '../repositories/question-curation.ts';
 
 const ALLOWED_ROOMS = new Set(['geral', 'tribunais', 'fiscal', 'policial', 'bancos-ti']);
 
@@ -214,14 +222,21 @@ export function createV1Router(): Router {
           difficulty: req.query.difficulty ? String(req.query.difficulty) : undefined,
           sourceType: req.query.sourceType ? String(req.query.sourceType) : undefined,
           status: req.query.status ? String(req.query.status) : undefined,
+          reviewStatus: req.query.reviewStatus ? String(req.query.reviewStatus) : undefined,
+          origin: req.query.origin ? String(req.query.origin) : undefined,
+          sourceKind: req.query.sourceKind ? String(req.query.sourceKind) : undefined,
           search: req.query.search ? String(req.query.search) : undefined,
           limitCount: req.query.limit ? Number(req.query.limit) : 40,
+          cursor: req.query.cursor ? String(req.query.cursor) : undefined,
+          includeTotal: req.query.includeTotal !== '0',
+          viewerRole: req.user!.role,
         },
         { uid: req.user!.uid },
       );
       res.json(result);
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'Erro ao buscar questões.' });
+      const message = err?.message || 'Erro ao buscar questões.';
+      res.status(message === 'Cursor inválido.' ? 400 : 500).json({ error: message });
     }
   });
 
@@ -234,6 +249,51 @@ export function createV1Router(): Router {
     }
   });
 
+  router.get(
+    '/questions/review-queue',
+    requireAuth,
+    requireRole('admin', 'editor'),
+    async (req, res) => {
+      try {
+        const items = await pgListReviewQueue(req.query.limit ? Number(req.query.limit) : 50);
+        res.json({ items });
+      } catch (err: any) {
+        res.status(500).json({ error: err?.message || 'Erro na fila de curadoria.' });
+      }
+    },
+  );
+
+  router.get(
+    '/questions/duplicates',
+    requireAuth,
+    requireRole('admin', 'editor'),
+    async (req, res) => {
+      try {
+        const items = await pgListDuplicateCandidates(
+          req.query.limit ? Number(req.query.limit) : 50,
+        );
+        res.json({ items });
+      } catch (err: any) {
+        res.status(500).json({ error: err?.message || 'Erro nas duplicatas.' });
+      }
+    },
+  );
+
+  router.post(
+    '/questions/duplicates/:id/decide',
+    requireAuth,
+    requireRole('admin', 'editor'),
+    async (req: AuthRequest, res) => {
+      try {
+        const decision = req.body?.decision === 'merge' ? 'merge' : 'keep_both';
+        await pgDecideDuplicate(String(req.params.id), req.user!.uid, decision);
+        res.json({ ok: true });
+      } catch (err: any) {
+        res.status(400).json({ error: err?.message || 'Erro ao decidir duplicata.' });
+      }
+    },
+  );
+
   router.get('/questions/:id', requireAuth, async (req: AuthRequest, res) => {
     try {
       const question = await repos.questions.findById(String(req.params.id), {
@@ -244,6 +304,61 @@ export function createV1Router(): Router {
       res.status(500).json({ error: err?.message || 'Erro ao buscar questão.' });
     }
   });
+
+  router.get(
+    '/questions/:id/revisions',
+    requireAuth,
+    requireRole('admin', 'editor'),
+    async (req, res) => {
+      try {
+        const items = await pgListQuestionRevisions(String(req.params.id));
+        res.json({ items });
+      } catch (err: any) {
+        res.status(500).json({ error: err?.message || 'Erro no histórico de revisões.' });
+      }
+    },
+  );
+
+  router.post(
+    '/questions/:id/approve-answer',
+    requireAuth,
+    requireRole('admin', 'editor'),
+    async (req: AuthRequest, res) => {
+      try {
+        const result = await pgApproveQuestionAnswer(
+          String(req.params.id),
+          req.user!.uid,
+          req.body?.note ? String(req.body.note) : undefined,
+        );
+        res.json(result);
+      } catch (err: any) {
+        res.status(400).json({ error: err?.message || 'Erro ao aprovar resposta.' });
+      }
+    },
+  );
+
+  router.post(
+    '/questions/:id/review',
+    requireAuth,
+    requireRole('admin', 'editor'),
+    async (req: AuthRequest, res) => {
+      try {
+        const allowed = ['approved', 'rejected', 'in_review'];
+        const decision = allowed.includes(String(req.body?.decision))
+          ? (String(req.body.decision) as 'approved' | 'rejected' | 'in_review')
+          : 'in_review';
+        const result = await pgDecideQuestionReview(
+          String(req.params.id),
+          req.user!.uid,
+          decision,
+          req.body?.note ? String(req.body.note) : undefined,
+        );
+        res.json(result);
+      } catch (err: any) {
+        res.status(400).json({ error: err?.message || 'Erro na revisão.' });
+      }
+    },
+  );
 
   router.post(
     '/questions',
@@ -261,23 +376,35 @@ export function createV1Router(): Router {
     },
   );
 
-  router.put('/questions/:id', requireAuth, requireRole('admin', 'editor'), async (req, res) => {
-    try {
-      const question = await repos.questions.update(String(req.params.id), req.body || {});
-      res.json({ question });
-    } catch (err: any) {
-      res.status(400).json({ error: err?.message || 'Erro ao editar questão.' });
-    }
-  });
+  router.put(
+    '/questions/:id',
+    requireAuth,
+    requireRole('admin', 'editor'),
+    async (req: AuthRequest, res) => {
+      try {
+        const question = await repos.questions.update(String(req.params.id), req.body || {}, {
+          uid: req.user!.uid,
+        });
+        res.json({ question });
+      } catch (err: any) {
+        res.status(400).json({ error: err?.message || 'Erro ao editar questão.' });
+      }
+    },
+  );
 
-  router.delete('/questions/:id', requireAuth, requireRole('admin', 'editor'), async (req, res) => {
-    try {
-      await repos.questions.delete(String(req.params.id));
-      res.json({ ok: true });
-    } catch (err: any) {
-      res.status(400).json({ error: err?.message || 'Erro ao excluir.' });
-    }
-  });
+  router.delete(
+    '/questions/:id',
+    requireAuth,
+    requireRole('admin', 'editor'),
+    async (req: AuthRequest, res) => {
+      try {
+        await repos.questions.delete(String(req.params.id), { uid: req.user!.uid });
+        res.json({ ok: true });
+      } catch (err: any) {
+        res.status(400).json({ error: err?.message || 'Erro ao excluir.' });
+      }
+    },
+  );
 
   router.post('/questions/:id/attempt', requireAuth, async (req: AuthRequest, res) => {
     try {

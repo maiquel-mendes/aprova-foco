@@ -1,0 +1,173 @@
+import { AddressInfo } from 'node:net';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const APP_URL = 'http://localhost:3000';
+const AUTHOR_ID = '11111111-1111-4111-8111-111111111111';
+const REVIEWER_ID = '22222222-2222-4222-8222-222222222222';
+
+const state = vi.hoisted(() => ({
+  sessionUserId: null as string | null,
+  db: null as any,
+}));
+
+vi.mock('../../src/server/db/client.ts', () => ({
+  getPgDb: () => state.db,
+  getPgPool: () => {
+    throw new Error('getPgPool não deve ser usado neste teste');
+  },
+}));
+
+vi.mock('../../src/server/auth/index.ts', () => ({
+  auth: {
+    api: {
+      getSession: async () => (state.sessionUserId ? { user: { id: state.sessionUserId } } : null),
+    },
+    handler: async () => new Response('{}', { status: 200 }),
+  },
+  isGoogleSignInEnabled: false,
+}));
+
+vi.mock('../../src/server/repositories/PostgresRepository.ts', () => ({
+  getPostgresServerRepositories: () => ({}),
+}));
+
+process.env.APP_URL = APP_URL;
+process.env.CORS_ORIGIN = APP_URL;
+delete process.env.GOOGLE_CLIENT_ID;
+delete process.env.GOOGLE_CLIENT_SECRET;
+delete process.env.DATABASE_URL;
+
+const testDb = await import('../helpers/test-db.ts').then((helper) => helper.createTestDb());
+state.db = testDb.db;
+const schema = await import('../../src/server/db/schema.ts');
+const { createAppServer } = await import('../../src/server/app.ts');
+
+const headers = {
+  origin: APP_URL,
+  cookie: 'better-auth.session_token=test-only',
+  'content-type': 'application/json',
+};
+
+async function setSession(userId: string | null, role: 'admin' | 'editor' | 'user' = 'editor') {
+  state.sessionUserId = userId;
+  if (userId) {
+    await testDb.db.update(schema.usersTable).set({ role }).where(eq(schema.usersTable.id, userId));
+  }
+}
+
+async function seedQuestion(createdByUserId: string) {
+  const [question] = await testDb.db
+    .insert(schema.questionsTable)
+    .values({
+      code: `Q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      board: 'FGV',
+      career: 'Direito',
+      subject: 'Direito Constitucional',
+      topic: 'Direitos fundamentais',
+      organ: 'FGV',
+      year: 2025,
+      difficulty: 'Média',
+      statement: 'Questão de teste sobre direitos fundamentais.',
+      optionsJson: [
+        { key: 'A', text: 'Correta' },
+        { key: 'B', text: 'Incorreta' },
+      ],
+      correctOption: 'A',
+      commentary: 'Comentário de teste.',
+      sourceType: 'pdf_import',
+      status: 'in_review',
+      answerOrigin: 'ai_inferred',
+      createdByUserId,
+    })
+    .returning();
+  return question;
+}
+
+describe('rotas de curadoria de questões', () => {
+  let bundle: Awaited<ReturnType<typeof createAppServer>>;
+  let baseUrl: string;
+
+  beforeEach(async () => {
+    await testDb.reset();
+    await testDb.db.insert(schema.usersTable).values([
+      { id: AUTHOR_ID, email: 'autor@example.test', role: 'editor' },
+      { id: REVIEWER_ID, email: 'curador@example.test', role: 'editor' },
+    ]);
+    bundle = createAppServer();
+    await new Promise<void>((resolve) => bundle.server.listen(0, '127.0.0.1', resolve));
+    baseUrl = `http://127.0.0.1:${(bundle.server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await testDb.close();
+  });
+
+  const closeServer = async () => {
+    bundle.wss.close();
+    bundle.server.closeAllConnections?.();
+    await new Promise<void>((resolve) => bundle.server.close(() => resolve()));
+  };
+
+  it('exige papel editorial e sessão', async () => {
+    const question = await seedQuestion(AUTHOR_ID);
+
+    await setSession(null);
+    const anonymous = await fetch(`${baseUrl}/api/v1/questions/review-queue`, { headers });
+    expect(anonymous.status).toBe(401);
+
+    await setSession(REVIEWER_ID, 'user');
+    const denied = await fetch(`${baseUrl}/api/v1/questions/review-queue`, { headers });
+    expect(denied.status).toBe(403);
+
+    await setSession(REVIEWER_ID);
+    const queue = await fetch(`${baseUrl}/api/v1/questions/review-queue`, { headers });
+    expect(queue.status).toBe(200);
+    const payload = (await queue.json()) as { items: { id: string }[] };
+    expect(payload.items.some((item) => item.id === question.id)).toBe(true);
+
+    await closeServer();
+  });
+
+  it('impede que o autor aprove a própria resposta', async () => {
+    const question = await seedQuestion(AUTHOR_ID);
+    await setSession(AUTHOR_ID);
+
+    const response = await fetch(`${baseUrl}/api/v1/questions/${question.id}/approve-answer`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: string };
+    expect(body.error).toMatch(/independente/);
+
+    const rows = await testDb.db.select().from(schema.questionsTable);
+    expect(rows[0]?.status).toBe('in_review');
+
+    await closeServer();
+  });
+
+  it('aprova resposta com revisor independente e grava auditoria', async () => {
+    const question = await seedQuestion(AUTHOR_ID);
+    await setSession(REVIEWER_ID);
+
+    const response = await fetch(`${baseUrl}/api/v1/questions/${question.id}/approve-answer`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ note: 'Gabarito conferido.' }),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { status: string; version: number };
+    expect(body.status).toBe('approved');
+    expect(body.version).toBe(2);
+
+    const revisions = await testDb.db.select().from(schema.questionRevisionsTable);
+    expect(revisions).toHaveLength(1);
+    expect(revisions[0]?.editorId).toBe(REVIEWER_ID);
+    const reviews = await testDb.db.select().from(schema.questionReviewsTable);
+    expect(reviews[0]?.decision).toBe('answer_approved');
+
+    await closeServer();
+  });
+});

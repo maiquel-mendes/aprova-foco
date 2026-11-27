@@ -26,6 +26,8 @@ export interface AnswerKeyTarget {
   correctOption: string;
   sourceNumber?: string;
   answerKeyApplied?: boolean;
+  /** Resposta inferida antes de o gabarito prevalecer (divergência). */
+  aiSuggestion?: string;
 }
 
 const QUESTION_START = /(?:^|\n)\s*(?:\d{1,3}\s*[.)-]|quest(?:ã|a)o\s*\d{1,3}\b)/gi;
@@ -162,7 +164,9 @@ export function applyAnswerKeyToQuestions<T extends AnswerKeyTarget>(
     if (!letter || !item.options.some((option) => option.key === letter)) return item;
 
     applied += 1;
-    return { ...item, correctOption: letter, answerKeyApplied: true };
+    const aiSuggestion =
+      item.correctOption.trim().toUpperCase() === letter ? item.aiSuggestion : item.correctOption;
+    return { ...item, correctOption: letter, answerKeyApplied: true, aiSuggestion };
   });
 
   return { questions, applied };

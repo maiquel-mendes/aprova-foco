@@ -1,0 +1,386 @@
+import { createHash } from 'node:crypto';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { getPgDb } from '../db/client.ts';
+import {
+  questionBatchesTable,
+  questionDuplicatesTable,
+  questionRawItemsTable,
+  questionReviewsTable,
+  questionRevisionsTable,
+  questionSourcesTable,
+  questionsTable,
+  usersTable,
+} from '../db/schema.ts';
+import {
+  assertIndependentReviewer,
+  canonicalQuestionKey,
+  type QuestionStatus,
+} from '../questions/curation.ts';
+
+const clamp = (value: unknown, fallback: string, min: number, max: number) => {
+  const text = String(value ?? '').trim();
+  return (text.length >= min ? text : fallback).slice(0, max);
+};
+
+/** Hash de origem: o mesmo arquivo reenviado não gera novo lote. */
+export function sourceFileHash(input: {
+  fileName: string;
+  title: string;
+  board: string;
+  career: string;
+  year: number;
+}): string {
+  return createHash('sha256')
+    .update([input.fileName, input.title, input.board, input.career, String(input.year)].join('|'))
+    .digest('hex');
+}
+
+/**
+ * Cria (ou reaproveita) a origem e o lote idempotente de uma importação.
+ * Nunca grava segredos: apenas hash e metadados editoriais.
+ */
+export async function pgEnsureQuestionBatch(input: {
+  sourceType: 'pdf' | 'scrape' | 'manual';
+  fileHash: string;
+  fileName: string;
+  title: string;
+  board: string;
+  career: string;
+  year: number;
+  origin: string;
+  sourceKind: string;
+  requestedCount: number;
+  createdBy: string;
+}): Promise<{ id: string; reused: boolean }> {
+  const db = getPgDb();
+  const fileHash = input.fileHash.slice(0, 128);
+  const [existingSource] = await db
+    .select({ id: questionSourcesTable.id })
+    .from(questionSourcesTable)
+    .where(
+      and(
+        eq(questionSourcesTable.sourceType, input.sourceType),
+        eq(questionSourcesTable.fileHash, fileHash),
+      ),
+    )
+    .limit(1);
+
+  const sourceId =
+    existingSource?.id ??
+    (
+      await db
+        .insert(questionSourcesTable)
+        .values({
+          sourceType: input.sourceType,
+          fileHash,
+          fileName: clamp(input.fileName, 'origem', 2, 200),
+          title: clamp(input.title, 'Importação', 2, 200),
+          board: clamp(input.board, 'Todas', 2, 60),
+          career: clamp(input.career, 'Todas', 2, 80),
+          year: input.year,
+          uploadedBy: input.createdBy,
+        })
+        .onConflictDoNothing({
+          target: [questionSourcesTable.sourceType, questionSourcesTable.fileHash],
+        })
+        .returning({ id: questionSourcesTable.id })
+    )[0]?.id;
+
+  const idempotencyKey = `${input.createdBy}:${input.sourceType}:${fileHash}:${input.requestedCount}`;
+  const [existingBatch] = await db
+    .select({ id: questionBatchesTable.id, importedCount: questionBatchesTable.importedCount })
+    .from(questionBatchesTable)
+    .where(eq(questionBatchesTable.idempotencyKey, idempotencyKey))
+    .limit(1);
+
+  if (existingBatch && existingBatch.importedCount > 0) {
+    return { id: existingBatch.id, reused: true };
+  }
+
+  if (existingBatch) {
+    return { id: existingBatch.id, reused: false };
+  }
+
+  const [batch] = await db
+    .insert(questionBatchesTable)
+    .values({
+      sourceId,
+      idempotencyKey,
+      origin: input.origin,
+      sourceKind: input.sourceKind,
+      status: 'draft',
+      requestedCount: input.requestedCount,
+      createdBy: input.createdBy,
+    })
+    .onConflictDoNothing({ target: [questionBatchesTable.idempotencyKey] })
+    .returning({ id: questionBatchesTable.id });
+
+  if (batch) return { id: batch.id, reused: false };
+  const [found] = await db
+    .select({ id: questionBatchesTable.id })
+    .from(questionBatchesTable)
+    .where(eq(questionBatchesTable.idempotencyKey, idempotencyKey))
+    .limit(1);
+  return { id: found.id, reused: true };
+}
+
+/** Marca o lote como concluído com contadores atualizados. */
+export async function pgFinishQuestionBatch(
+  batchId: string,
+  counters: { imported: number; rejected: number },
+): Promise<void> {
+  const db = getPgDb();
+  await db
+    .update(questionBatchesTable)
+    .set({
+      status: 'in_review',
+      importedCount: counters.imported,
+      rejectedCount: counters.rejected,
+      updatedAt: new Date(),
+    })
+    .where(eq(questionBatchesTable.id, batchId));
+}
+
+/** Payload bruto preservado para auditoria e reprocessamento do lote. */
+export async function pgSaveRawItems(
+  batchId: string,
+  items: { sourceNumber?: string; statement: string; payload: unknown; questionId?: string }[],
+): Promise<void> {
+  if (items.length === 0) return;
+  const db = getPgDb();
+  await db
+    .insert(questionRawItemsTable)
+    .values(
+      items.map((item) => ({
+        batchId,
+        sourceNumber: item.sourceNumber ? Number(item.sourceNumber) || null : null,
+        fingerprint: canonicalQuestionKey(item.statement, []).slice(0, 64),
+        payload: item.payload as object,
+        questionId: item.questionId,
+        status: item.questionId ? 'normalized' : 'rejected',
+      })),
+    )
+    .onConflictDoNothing();
+}
+
+export interface ReviewQueueItem {
+  id: string;
+  code: string;
+  statement: string;
+  status: string;
+  origin: string;
+  sourceKind: string;
+  answerOrigin: string | null;
+  answerConfidence: number | null;
+  aiSuggestion: string | null;
+  correctOption: string;
+  warnings: string[];
+  createdByUserId: string | null;
+  batchCreatedBy: string | null;
+  createdAt: string;
+}
+
+/** Fila de curadoria: apenas itens que ainda não foram publicados. */
+export async function pgListReviewQueue(limitCount = 50): Promise<ReviewQueueItem[]> {
+  const db = getPgDb();
+  const limit = Math.max(1, Math.min(200, Math.round(Number(limitCount) || 50)));
+  const rows = await db
+    .select({
+      question: questionsTable,
+      batchCreatedBy: questionBatchesTable.createdBy,
+    })
+    .from(questionsTable)
+    .leftJoin(questionBatchesTable, eq(questionsTable.batchId, questionBatchesTable.id))
+    .where(inArray(questionsTable.status, ['draft', 'needs_key', 'in_review'] as QuestionStatus[]))
+    .orderBy(desc(questionsTable.createdAt))
+    .limit(limit);
+
+  return rows.map(({ question, batchCreatedBy }) => ({
+    id: question.id,
+    code: question.code,
+    statement: question.statement,
+    status: question.status,
+    origin: question.origin,
+    sourceKind: question.sourceKind,
+    answerOrigin: question.answerOrigin,
+    answerConfidence: question.answerConfidence,
+    aiSuggestion: question.aiSuggestion,
+    correctOption: question.correctOption,
+    warnings: Array.isArray(question.warnings) ? question.warnings : [],
+    createdByUserId: question.createdByUserId,
+    batchCreatedBy,
+    createdAt: question.createdAt.toISOString(),
+  }));
+}
+
+async function assertCanReview(
+  db: ReturnType<typeof getPgDb>,
+  questionId: string,
+  reviewerId: string,
+) {
+  const [row] = await db
+    .select({
+      createdBy: questionsTable.createdByUserId,
+      batchCreatedBy: questionBatchesTable.createdBy,
+    })
+    .from(questionsTable)
+    .leftJoin(questionBatchesTable, eq(questionsTable.batchId, questionBatchesTable.id))
+    .where(eq(questionsTable.id, questionId))
+    .limit(1);
+  if (!row) throw new Error('Questão não encontrada.');
+  assertIndependentReviewer({
+    reviewerId,
+    createdBy: row.createdBy,
+    batchCreatedBy: row.batchCreatedBy,
+  });
+  return row;
+}
+
+async function recordRevision(
+  db: ReturnType<typeof getPgDb>,
+  questionId: string,
+  editorId: string,
+  version: number,
+  snapshot: Record<string, unknown>,
+) {
+  await db.insert(questionRevisionsTable).values({
+    questionId,
+    editorId,
+    version,
+    snapshot,
+  });
+}
+
+/** Aprova a resposta inferida: é isso que habilita simulado e XP. */
+export async function pgApproveQuestionAnswer(
+  questionId: string,
+  reviewerId: string,
+  note?: string,
+): Promise<{ status: string; version: number }> {
+  const db = getPgDb();
+  await assertCanReview(db, questionId, reviewerId);
+  const [updated] = await db
+    .update(questionsTable)
+    .set({
+      answerOrigin: 'ai_inferred',
+      answerApprovedBy: reviewerId,
+      answerApprovedAt: new Date(),
+      status: 'approved',
+      version: sql`${questionsTable.version} + 1`,
+      updatedAt: new Date(),
+    })
+    .where(eq(questionsTable.id, questionId))
+    .returning({ status: questionsTable.status, version: questionsTable.version });
+
+  await db.insert(questionReviewsTable).values({
+    questionId,
+    reviewerId,
+    decision: 'answer_approved',
+    note: clamp(note || '', '', 0, 400) || null,
+  });
+  await recordRevision(db, questionId, reviewerId, updated.version, {
+    decision: 'answer_approved',
+  });
+  return updated;
+}
+
+/** Aprova ou rejeita o item inteiro. Revisores diferentes do autor. */
+export async function pgDecideQuestionReview(
+  questionId: string,
+  reviewerId: string,
+  decision: 'approved' | 'rejected' | 'in_review',
+  note?: string,
+): Promise<{ status: string; version: number }> {
+  const db = getPgDb();
+  await assertCanReview(db, questionId, reviewerId);
+  const status: QuestionStatus = decision;
+  const [updated] = await db
+    .update(questionsTable)
+    .set({ status, version: sql`${questionsTable.version} + 1`, updatedAt: new Date() })
+    .where(eq(questionsTable.id, questionId))
+    .returning({ status: questionsTable.status, version: questionsTable.version });
+
+  await db.insert(questionReviewsTable).values({
+    questionId,
+    reviewerId,
+    decision,
+    note: clamp(note || '', '', 0, 400) || null,
+  });
+  await recordRevision(db, questionId, reviewerId, updated.version, { decision });
+  return updated;
+}
+
+/** Arquivamento é lógico: histórico e tentativas permanecem intactos. */
+export async function pgArchiveQuestion(
+  questionId: string,
+  reviewerId: string,
+  reason?: string,
+): Promise<void> {
+  const db = getPgDb();
+  await assertCanReview(db, questionId, reviewerId);
+  const [updated] = await db
+    .update(questionsTable)
+    .set({ status: 'archived', version: sql`${questionsTable.version} + 1`, updatedAt: new Date() })
+    .where(eq(questionsTable.id, questionId))
+    .returning({ version: questionsTable.version });
+  await db.insert(questionReviewsTable).values({
+    questionId,
+    reviewerId,
+    decision: 'archived',
+    note: clamp(reason || '', '', 0, 400) || null,
+  });
+  await recordRevision(db, questionId, reviewerId, updated.version, { decision: 'archived' });
+}
+
+export async function pgListQuestionRevisions(questionId: string) {
+  const db = getPgDb();
+  const rows = await db
+    .select({
+      id: questionRevisionsTable.id,
+      version: questionRevisionsTable.version,
+      snapshot: questionRevisionsTable.snapshot,
+      editorName: usersTable.displayName,
+      createdAt: questionRevisionsTable.createdAt,
+    })
+    .from(questionRevisionsTable)
+    .leftJoin(usersTable, eq(questionRevisionsTable.editorId, usersTable.id))
+    .where(eq(questionRevisionsTable.questionId, questionId))
+    .orderBy(desc(questionRevisionsTable.version));
+  return rows.map((row) => ({
+    id: row.id,
+    version: row.version,
+    snapshot: row.snapshot,
+    editorName: row.editorName,
+    createdAt: row.createdAt.toISOString(),
+  }));
+}
+
+export async function pgListDuplicateCandidates(limitCount = 50) {
+  const db = getPgDb();
+  const limit = Math.max(1, Math.min(200, Math.round(Number(limitCount) || 50)));
+  const rows = await db
+    .select()
+    .from(questionDuplicatesTable)
+    .where(eq(questionDuplicatesTable.decision, 'pending'))
+    .orderBy(desc(questionDuplicatesTable.score))
+    .limit(limit);
+  return rows.map((row) => ({
+    id: row.id,
+    questionId: row.questionId,
+    candidateId: row.candidateId,
+    score: row.score,
+    decision: row.decision,
+  }));
+}
+
+export async function pgDecideDuplicate(
+  duplicateId: string,
+  reviewerId: string,
+  decision: 'merge' | 'keep_both',
+): Promise<void> {
+  const db = getPgDb();
+  await db
+    .update(questionDuplicatesTable)
+    .set({ decision, decidedBy: reviewerId })
+    .where(eq(questionDuplicatesTable.id, duplicateId));
+}
