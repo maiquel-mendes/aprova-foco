@@ -22,7 +22,7 @@ import { PdfAndScraperView } from './components/PdfAndScraperView';
 import { QuestionBankView } from './components/QuestionBankView';
 import { SignInScreen } from './components/SignInScreen';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
-import { clearPendingAttempts, getPendingAttempts, loadOfflineQuestions } from './lib/offlineDb';
+import { getPendingAttempts, loadOfflineQuestions, removePendingAttempt } from './lib/offlineDb';
 import { type AuthSessionUser, getAuthProvider, getRepositories } from './repositories';
 import type {
   AchievementBadge,
@@ -114,22 +114,24 @@ function AppShell() {
     setIsSyncingOffline(true);
     try {
       const cached = await loadOfflineQuestions().catch(() => []);
-      const cloudPack =
-        cached.length > 0 ? cached : await repos.questions.fetchOfflinePack().catch(() => []);
-      const qMap = new Map(cloudPack.map((q) => [q.id, q]));
+      const cloudPack = await repos.questions.fetchOfflinePack().catch(() => []);
+      const qMap = new Map([...cloudPack, ...cached].map((q) => [q.id, q]));
 
       for (const att of pending) {
         const question = qMap.get(att.questionId);
-        if (question) {
-          await repos.questions.submitAttempt(sessionUser.uid, {
-            question,
-            selectedOption: att.selectedOption,
-            timeSpentSec: att.timeSpentSec,
-          });
-        }
+        if (!question) continue;
+        await repos.questions.submitAttempt(sessionUser.uid, {
+          question,
+          selectedOption: att.selectedOption,
+          timeSpentSec: att.timeSpentSec,
+          profileId: att.profileId ?? null,
+          isBookmarked: Boolean(att.isBookmarked),
+        });
+        if (att.id !== undefined) await removePendingAttempt(att.id);
       }
-      await clearPendingAttempts();
-      setPendingOfflineCount(0);
+
+      const remaining = await getPendingAttempts().catch(() => []);
+      setPendingOfflineCount(remaining.length);
       await loadAccountState();
     } finally {
       setIsSyncingOffline(false);

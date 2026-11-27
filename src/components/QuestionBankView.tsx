@@ -187,6 +187,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
           selectedOption: chosen,
           timeSpentSec: 45,
           createdAt: new Date().toISOString(),
+          profileId: activeProfileId,
+          isBookmarked: Boolean(bookmarkedIds[q.id]),
         });
         onPendingOfflineChange();
         setQuestions((prev) =>
