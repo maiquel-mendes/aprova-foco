@@ -1,0 +1,87 @@
+# Modelo de dados de questões
+
+Este documento descreve o estado alvo após a migração `drizzle/0003_question_scale.sql`. A fonte da verdade para colunas e índices é `src/server/db/schema.ts` + o SQL da migração; este texto é o guia de manutenção.
+
+## Visão geral
+
+| Tabela | Papel | Chave |
+|---|---|---|
+| `questions` | Acervo e estado editorial de cada questão | `id uuid` |
+| `question_sources` | Arquivo/portal de origem (hash + metadados) | `id`, único `(source_type, file_hash)` |
+| `question_batches` | Lote idempotente de importação | `id`, único `idempotency_key` |
+| `question_raw_items` | Payload bruto preservado para auditoria/reprocessamento | `id`, único `(batch_id, fingerprint)` |
+| `question_reviews` | Decisões humanas (aprovar/rejeitar/arquivar) | `id` |
+| `question_revisions` | Snapshot versionado por edição | `id`, `(question_id, version)` |
+| `question_duplicates` | Candidatos a duplicata e decisão humana | `id`, único `(question_id, candidate_id)` |
+| `user_question_state` | Estado consolidado do aluno por questão | `(user_id, question_id)` |
+| `question_attempts` | Log append-only de tentativas (histórico) | `id` |
+
+## `questions` — colunas editoriais
+
+| Coluna | Valores | Significado |
+|---|---|---|
+| `origin` | `official_exam`, `doctrine`, `manual`, `scrape` | Tipo da fonte. `doctrine` = fonte de estudo. |
+| `source_kind` | `concurso`, `estudo` | Define o rótulo visível ao aluno. |
+| `status` | `draft`, `needs_key`, `in_review`, `approved`, `rejected`, `archived` | Estado editorial. Padrão `approved` para linhas legadas. |
+| `answer_origin` | `answer_key`, `ai_inferred`, `null` | Autoridade da resposta. `null` = legado pontuável. |
+| `answer_confidence` | `0..1` | Confiança interna da inferência; nunca exibida ao aluno. |
+| `answer_approved_by` / `answer_approved_at` | uuid / timestamp | Curador que validou a resposta inferida. |
+| `ai_suggestion` | letra | Resposta inferida quando divergiu do gabarito. |
+| `warnings` | `text[]` em jsonb | `AI_DIVERGENCE`, `NO_ANSWER_KEY`, `LOW_CONFIDENCE`, `DUPLICATE_CANDIDATE`. |
+| `canonical_key` | sha256 | Dedupe: enunciado normalizado + opções ordenadas. Índice único parcial. |
+| `version` | inteiro | Incrementado a cada edição/decisão. |
+| `batch_id` / `pdf_import_id` / `created_by_user_id` | uuid | Rastreabilidade de origem e autoria. |
+
+### `search_vector`
+
+Coluna gerada `STORED` (não declarada no Drizzle):
+
+```sql
+to_tsvector('portuguese', translate(
+  coalesce(code,'') || ' ' || coalesce(subject,'') || ' ' || coalesce(topic,'') || ' ' ||
+  coalesce(organ,'') || ' ' || coalesce(statement,'') || ' ' || coalesce(commentary,''),
+  'áàâãéèêíìîóòôõúùûçÁÀÂÃÉÈÊÍÌÎÓÒÔÕÚÙÛÇ',
+  'aaaaeeeeiiioooouuucAAAAEEEEIIIOOOOUUUC'))
+```
+
+Índice GIN `questions_search_idx`. Edição direta da coluna é impossível por ser gerada; altere os campos de origem.
+
+## Regras de pontuação
+
+`canScoreQuestion(q)` em `src/server/questions/curation.ts`:
+
+```text
+status === 'approved'
+E ( answer_origin é null         // legado
+    OU answer_origin = answer_key
+    OU (answer_origin = ai_inferred E answer_approved_by não nulo) )
+```
+
+Qualquer outra combinação registra tentativa, mas não concede XP, streak ou conquista. O mesmo critério filtra `mock_exams` e `offline-pack`.
+
+## Índices que sustentam a leitura
+
+- `questions_feed_idx` — `(status, created_at DESC, id DESC)`
+- `questions_filter_idx` — `(status, board, career, subject, year, created_at DESC, id DESC)`
+- `questions_search_idx` — GIN em `search_vector`
+- `questions_canonical_key_idx` — único parcial
+- `user_question_state_bookmark_idx` / `_correct_idx`
+- `question_batches_idempotency_idx`, `question_raw_items_fingerprint_idx`
+
+## Mutação e auditoria
+
+- Nunca `DELETE` de `questions`: use `archived` (`pgDeleteQuestion`, `pgArchiveQuestion`).
+- Toda decisão editorial escreve em `question_reviews` **e** `question_revisions`.
+- `pgUpdateQuestion(..., editorId)` grava snapshot quando o editor é informado.
+- Revisor não pode ser `createdByUserId` nem `batchCreatedBy` da questão.
+
+## Migrações
+
+```bash
+npx drizzle-kit generate --name <nome>
+cat drizzle/<nova>.sql        # revisar sempre
+npx drizzle-kit migrate
+npm test                      # PGlite aplica todas as migrações em memória
+```
+
+A migração 0003 foi complementada manualmente com `search_vector` e o índice GIN porque o Drizzle não gera colunas geradas com `translate()` desta forma; mantenha esse trecho ao gerar snapshots posteriores.
