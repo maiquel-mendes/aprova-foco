@@ -179,7 +179,7 @@ describe('rotas administrativas de provedores de IA', () => {
   });
 
   it('aplica o limite também com a URL em maiúsculas', async () => {
-    setSession('admin-1', 'admin');
+    setSession('uppercase-admin', 'admin');
     const url = `${baseUrl}/API/V1/ADMIN/PROVIDERS/${safeProvider.id}/TEST`;
     const sessionHeaders = withCookie('uppercase-path');
 
@@ -193,10 +193,11 @@ describe('rotas administrativas de provedores de IA', () => {
   });
 
   it('não compartilha a cota entre sessões atrás do mesmo IP', async () => {
-    setSession('admin-1', 'admin');
     const url = `${baseUrl}/api/v1/admin/providers/${safeProvider.id}/test`;
 
     for (const cookie of ['sessao-a', 'sessao-b']) {
+      const uid = `${cookie}-admin`;
+      setSession(uid, 'admin');
       for (let index = 0; index < 8; index += 1) {
         const response = await fetch(url, { method: 'POST', headers: withCookie(cookie) });
         expect(response.status).toBe(200);
@@ -205,6 +206,25 @@ describe('rotas administrativas de provedores de IA', () => {
       expect(blocked.status).toBe(429);
     }
     expect(state.testCalls).toBe(16);
+  });
+
+  it('não renova a cota ao rotacionar cookies sem sessão válida', async () => {
+    setSession(null);
+    const url = `${baseUrl}/api/v1/admin/providers/${safeProvider.id}/test`;
+
+    for (let index = 0; index < 8; index += 1) {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: withCookie(`invalido-${index}`),
+      });
+      expect(response.status).toBe(401);
+    }
+    const blocked = await fetch(url, {
+      method: 'POST',
+      headers: withCookie('invalido-8'),
+    });
+    expect(blocked.status).toBe(429);
+    expect(state.testCalls).toBe(0);
   });
 
   it('rejeita mutação sem Origin confiável mesmo com sessão de admin', async () => {

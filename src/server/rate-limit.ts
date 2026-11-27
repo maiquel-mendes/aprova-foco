@@ -1,16 +1,23 @@
 import { createHash } from 'node:crypto';
 import type { RequestHandler } from 'express';
+import { type AuthRequest, resolveSessionPrincipal } from '../middleware/auth.ts';
 
 export interface RateLimitRule {
   name: string;
   matches: (path: string, method: string) => boolean;
+  /** Cota por sessão autenticada (ou por IP quando não há sessão válida). */
   limit: number;
+  /** Teto agregado por IP; padrão: 10x a cota por sessão. */
+  ipLimit?: number;
   windowMs: number;
 }
 
 interface RateBucket {
   count: number;
   resetAt: number;
+  lastSeen: number;
+  /** Buckets bloqueados sobrevivem à evicão para não renovar cota de abusador. */
+  blocked: boolean;
 }
 
 /** Janela fixa em memória, sem dependências e sem timers pendurados no processo. */
@@ -22,54 +29,123 @@ function normalizePath(path: string): string {
   return path.toLowerCase();
 }
 
-function pruneExpired(now: number): void {
-  if (buckets.size < MAX_TRACKED_KEYS) {
-    for (const [key, bucket] of buckets) {
-      if (bucket.resetAt <= now) buckets.delete(key);
-    }
-    return;
+function prune(now: number): void {
+  // Varredura completa só perto do teto; buckets expirados abaixo disso são
+  // inofensivos e são removidos antes de qualquer evicão.
+  if (buckets.size < MAX_TRACKED_KEYS - 500) return;
+  for (const [key, bucket] of buckets) {
+    if (bucket.resetAt <= now) buckets.delete(key);
   }
-  // Sob pressão, descarta todo o estado em vez de crescer sem limite.
-  buckets.clear();
+  if (buckets.size < MAX_TRACKED_KEYS) return;
+
+  // Nunca zera as cotas de terceiros: remove apenas as chaves menos usadas e
+  // que não estejam bloqueadas (assim um flood não renova a cota de um abusador).
+  const candidates = [...buckets.entries()].filter(([, bucket]) => !bucket.blocked);
+  const oldest = (candidates.length > 0 ? candidates : [...buckets.entries()])
+    .sort((left, right) => left[1].lastSeen - right[1].lastSeen)
+    .slice(0, Math.max(1, Math.ceil(MAX_TRACKED_KEYS * 0.05)));
+  for (const [key] of oldest) buckets.delete(key);
 }
 
-/** Identifica a sessão por hash do cookie, sem guardar ou logar o token em claro. */
-function sessionFingerprint(cookie: string | undefined): string {
-  if (!cookie) return 'anon';
-  return createHash('sha256').update(cookie).digest('hex').slice(0, 16);
+interface Consumption {
+  allowed: boolean;
+  remaining: number;
+  resetAt: number;
 }
 
+function consume(key: string, limit: number, windowMs: number, now: number): Consumption {
+  prune(now);
+  let bucket = buckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    bucket = { count: 0, resetAt: now + windowMs, lastSeen: now, blocked: false };
+  }
+  bucket.count += 1;
+  bucket.lastSeen = now;
+  bucket.blocked = bucket.count > limit;
+  buckets.set(key, bucket);
+  return {
+    allowed: bucket.count <= limit,
+    remaining: Math.max(0, limit - bucket.count),
+    resetAt: bucket.resetAt,
+  };
+}
+
+function reject(res: Parameters<RequestHandler>[1], result: Consumption, limit: number): boolean {
+  res.setHeader('X-RateLimit-Limit', String(limit));
+  res.setHeader('X-RateLimit-Remaining', String(result.remaining));
+  if (result.allowed) return false;
+  res.setHeader(
+    'Retry-After',
+    String(Math.max(1, Math.ceil((result.resetAt - Date.now()) / 1000))),
+  );
+  res.status(429).json({ error: 'Muitas requisições. Aguarde antes de tentar novamente.' });
+  return true;
+}
+
+function findRule(rules: RateLimitRule[], req: Parameters<RequestHandler>[0]) {
+  const path = normalizePath(req.path);
+  if (path === '/api/health') return null;
+  return rules.find((candidate) => candidate.matches(path, req.method)) ?? null;
+}
+
+function clientIp(req: Parameters<RequestHandler>[0]): string {
+  // req.ip usa X-Forwarded-For somente quando trust proxy foi configurado.
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+function fingerprint(value: string): string {
+  return createHash('sha256').update(value).digest('hex').slice(0, 16);
+}
+
+/**
+ * Camada 1 (antes do parser e do Better Auth): teto agregado por IP, sem
+ * consultar sessão. Impede flood de body e limita o custo de validações ruins.
+ */
 export function createRateLimiter(rules: RateLimitRule[]): RequestHandler {
   return (req, res, next) => {
-    const path = normalizePath(req.path);
-    if (path === '/api/health') return next();
-    const rule = rules.find((candidate) => candidate.matches(path, req.method));
+    const rule = findRule(rules, req);
     if (!rule) return next();
-
-    // req.ip usa X-Forwarded-For somente quando trust proxy foi configurado
-    // explicitamente; a sessão evita que um usuário bloqueie os demais atrás
-    // do mesmo proxy.
-    const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    const key = `${rule.name}:${ip}:${sessionFingerprint(req.headers.cookie)}`;
-    const now = Date.now();
-    pruneExpired(now);
-
-    let bucket = buckets.get(key);
-    if (!bucket || bucket.resetAt <= now) {
-      bucket = { count: 0, resetAt: now + rule.windowMs };
-    }
-    bucket.count += 1;
-    buckets.set(key, bucket);
-
-    res.setHeader('X-RateLimit-Limit', String(rule.limit));
-    res.setHeader('X-RateLimit-Remaining', String(Math.max(0, rule.limit - bucket.count)));
-    if (bucket.count > rule.limit) {
-      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
-      return res
-        .status(429)
-        .json({ error: 'Muitas requisições. Aguarde antes de tentar novamente.' });
-    }
+    const result = consume(
+      `${rule.name}:ip:${clientIp(req)}`,
+      rule.ipLimit ?? rule.limit * 10,
+      rule.windowMs,
+      Date.now(),
+    );
+    if (reject(res, result, rule.ipLimit ?? rule.limit * 10)) return;
     next();
+  };
+}
+
+/**
+ * Camada 2 (depois do CSRF): cota por sessão validada. Cookie inválido ou
+ * rotacionado cai no bucket `anon:<ip>`, então trocar o cabeçalho não renova a
+ * cota. A identidade resolvida é reaproveitada por `requireAuth`.
+ */
+export function createSessionRateLimiter(rules: RateLimitRule[]): RequestHandler {
+  return (req, res, next) => {
+    void (async () => {
+      const rule = findRule(rules, req);
+      if (!rule) return next();
+
+      const authReq = req as AuthRequest & { sessionResolved?: boolean };
+      if (req.headers.cookie && !authReq.sessionResolved) {
+        let principal = null;
+        try {
+          principal = await resolveSessionPrincipal(req.headers);
+        } catch {
+          principal = null;
+        }
+        authReq.sessionResolved = true;
+        authReq.user = principal ?? undefined;
+      }
+
+      const identity = authReq.user
+        ? `u:${fingerprint(authReq.user.uid)}`
+        : `anon:${clientIp(req)}`;
+      const result = consume(`${rule.name}:${identity}`, rule.limit, rule.windowMs, Date.now());
+      if (reject(res, result, rule.limit)) return;
+      next();
+    })().catch(next);
   };
 }
 

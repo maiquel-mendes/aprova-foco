@@ -238,11 +238,14 @@ describe('roteador com fallback', () => {
     expect(message).not.toContain('gemini-secret-abcdefgh');
   });
 
-  it('falha sem provedor configurado', async () => {
+  it('mantém o Gemini implícito quando nenhum cadastrado tem chave', async () => {
     state.providers = [provider({ configured: false })];
-    await expect(generateWithFallback({ prompt: 'teste' })).rejects.toThrow(
-      /Nenhum provedor de IA habilitado/,
-    );
+    state.generateContent.mockResolvedValue({ text: '{"ok":true}' });
+
+    const result = await generateWithFallback({ prompt: 'teste' });
+
+    expect(result.provider).toBe('gemini-env');
+    expect(state.generateContent).toHaveBeenCalledTimes(1);
   });
 
   it('teste de conexão registra sucesso sem expor a chave', async () => {

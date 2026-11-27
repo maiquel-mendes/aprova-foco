@@ -66,7 +66,11 @@ async function loadAiProviders(): Promise<AiProviderItem[]> {
   if (!process.env.DATABASE_URL) return [envProvider()];
   try {
     const providers = await getPostgresServerRepositories().aiProviders.list();
-    return providers.length > 0 ? providers : [envProvider()];
+    // Um provedor cadastrado sem chave não pode inutilizar uma GEMINI_API_KEY válida.
+    if (providers.every((provider) => !provider.enabled || !provider.configured)) {
+      return [...providers, envProvider()];
+    }
+    return providers;
   } catch (error) {
     console.error(
       'ai/providers: falha ao carregar configuração; usando provedor de ambiente:',
@@ -179,6 +183,9 @@ async function callOpenAiCompatible(
     },
     body: JSON.stringify(body),
     signal,
+    // Nunca segue redirects: uma origem allowlistada não pode redirecionar o
+    // POST (e seu payload) para um serviço interno.
+    redirect: 'error',
   });
   if (!response.ok) throw new Error(`Provedor respondeu HTTP ${response.status}.`);
 

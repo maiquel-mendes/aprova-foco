@@ -19,7 +19,7 @@ import {
 } from './gemini.ts';
 import { PdfValidationError, validatePdfBuffer } from './pdf-validation.ts';
 import { sanitizePromptData } from './prompt-safety.ts';
-import { API_RATE_LIMIT_RULES, createRateLimiter } from './rate-limit.ts';
+import { API_RATE_LIMIT_RULES, createRateLimiter, createSessionRateLimiter } from './rate-limit.ts';
 import { createV1Router } from './routes/v1.ts';
 import { OFFICIAL_PORTAL_PRESETS, scrapeOfficialPortalQuestions } from './scraper.ts';
 
@@ -94,6 +94,10 @@ export function createAppServer(): AppServerBundle {
     }
     next();
   });
+
+  // Depois do CSRF: separa as cotas por sessão validada, sem confiar no valor
+  // bruto do cookie (que qualquer cliente pode rotacionar para burlar o limite).
+  app.use(createSessionRateLimiter(API_RATE_LIMIT_RULES));
 
   const upload = multer({
     storage: multer.memoryStorage(),

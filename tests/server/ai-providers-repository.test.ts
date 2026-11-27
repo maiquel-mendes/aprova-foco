@@ -58,6 +58,10 @@ describe('repositório de provedores de IA em PGlite', () => {
     expect(persisted.find((provider) => provider.id === first.id)?.priority).toBe(1);
   });
 
+  it('aceita lista vazia quando não há provedores cadastrados', async () => {
+    await expect(pgReorderAiProviders([])).resolves.toEqual([]);
+  });
+
   it('rejeita lista maior que o teto, duplicada, com ID inexistente ou fora do formato', async () => {
     const provider = await pgCreateAiProvider(input('unico'));
     const uuid = '00000000-0000-4000-8000-000000000000';

@@ -1763,6 +1763,7 @@ export async function pgReorderAiProviders(ids: string[]): Promise<AiProviderIte
   ) {
     throw new Error('A ordem deve conter exatamente os provedores cadastrados.');
   }
+  if (unique.length === 0) return [];
 
   // Uma única UPDATE com CASE: evita transação longa e contenção de lock.
   const cases = sql.join(

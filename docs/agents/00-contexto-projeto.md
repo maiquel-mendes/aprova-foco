@@ -29,7 +29,7 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 
 **Integrações:** `@google/genai` 3.6, `pdf-parse` 2.4.5 (texto por página), `cheerio` 1.2, `lucide-react`, `motion`.
 
-**Qualidade:** Biome 2.6.9 (`check`/`format`, lint com regras ruidosas desligadas até limpeza incremental) + `tsc --noEmit`; Vitest 5.1.2 com 94 casos (scraper, extração de PDF, auth puro, claims do Better Auth em PGlite, roteador de IA, repositório e rotas admin de providers, rate limit e HTTP/WS); CI em GitHub Actions (ADR-0002, ADR-0003).
+**Qualidade:** Biome 2.6.9 (`check`/`format`, lint com regras ruidosas desligadas até limpeza incremental) + `tsc --noEmit`; Vitest 5.1.2 com 97 casos (scraper, extração de PDF, auth puro, claims do Better Auth em PGlite, roteador de IA, repositório e rotas admin de providers, rate limit e HTTP/WS); CI em GitHub Actions (ADR-0002, ADR-0003).
 
 | Comando | O que faz de fato |
 |---|---|
@@ -135,7 +135,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 - Extração de PDF: com camada de texto, cada trecho vira uma chamada Gemini (até 40 itens por chamada, teto de 200 no total); sem camada de texto, o PDF completo vai como `inlineData` (teto de 200). O gabarito pode vir em segundo PDF ou texto, é delimitado como dado não confiável na prompt e aplicado por número original do item (com deslocamento entre trechos); quando não há gabarito externo, a IA infere e a prévia sinaliza. Resposta estruturada com `detectedMetadata` (título, disciplina, assunto, banca, carreira, órgão, ano) e validação de tamanho/limites.
 - Cliente (`PdfAndScraperView.tsx`): múltiplos PDFs em fila, uma prévia consolidada com progresso, campos detectados auto-preenchidos (edição manual prevalece), gabarito opcional e edição de **todos** os campos de cada questão via `QuestionFormModal` em modo rascunho; o banco só é alterado no commit final.
 - `src/server/scraper.ts`: allowlist de hosts oficiais (Cebraspe, FGV, FCC, PCI, Cesgranrio, Vunesp e `www.gov.br` — `ALLOWED_SCRAPE_HOSTS`), bloqueio de localhost/IPs privados/`.local`/`.internal`, timeout de 8 s com `AbortController`, extração com Cheerio, 4 questões geradas via Gemini.
-- Testes unitários hoje: `tests/server/scraper.test.ts`, `tests/server/pdf-extraction.test.ts`, `tests/server/ai-providers.test.ts`, `tests/server/admin-providers-routes.test.ts`, `tests/server/ai-providers-repository.test.ts`, `tests/server/prompt-safety.test.ts`, `tests/server/auth.test.ts` e demais suítes listadas na seção 9.
+- Testes unitários hoje: `tests/server/scraper.test.ts`, `tests/server/pdf-extraction.test.ts`, `tests/server/ai-providers.test.ts`, `tests/server/admin-providers-routes.test.ts`, `tests/server/ai-providers-repository.test.ts`, `tests/server/rate-limit.test.ts`, `tests/server/prompt-safety.test.ts`, `tests/server/auth.test.ts` e demais suítes listadas na seção 9.
 
 ---
 
@@ -155,7 +155,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 | Item | Situação |
 |---|---|
-| Testes | Vitest 5.1.2; 94 casos: `scraper.test.ts` (20), `pdf-extraction.test.ts` (13), `ai-providers.test.ts` (15, ordenação/validação/fallback/redação/cache/PDF inline/schema array), `prompt-safety.test.ts` (8), `pdf-validation.test.ts` (6), `admin-providers-routes.test.ts` (6, RBAC/CSRF/limite por sessão e URL em maiúsculas), `ai-providers-repository.test.ts` (2, reorder em PGlite), `scraper-ai-guard.test.ts` (1), `auth.test.ts` (12), `auth-integration.test.ts` (4, Better Auth real sobre PGlite) e `http-ws-security.test.ts` (7, CSRF/RBAC/WS via factory do servidor). Sem servidor Postgres, rede externa ou secrets |
+| Testes | Vitest 5.1.2; 97 casos: `scraper.test.ts` (20), `pdf-extraction.test.ts` (13), `ai-providers.test.ts` (15, ordenação/validação/fallback/redação/cache/PDF inline/schema array), `prompt-safety.test.ts` (8), `pdf-validation.test.ts` (6), `admin-providers-routes.test.ts` (7, RBAC/CSRF/limite por sessão, rotação de cookie e URL em maiúsculas), `ai-providers-repository.test.ts` (3, reorder em PGlite), `rate-limit.test.ts` (1, evicão sem limpar bloqueios), `scraper-ai-guard.test.ts` (1), `auth.test.ts` (12), `auth-integration.test.ts` (4, Better Auth real sobre PGlite) e `http-ws-security.test.ts` (7, CSRF/RBAC/WS via factory do servidor). Sem servidor Postgres, rede externa ou secrets |
 | Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`), mas `tsconfig.json` **sem `strict`** |
 | Biome | `biome.json` substitui ESLint/Prettier; `src/**` passa a ser lintado. Regras `noExplicitAny`, `noNonNullAssertion`, `useImportType`, `noLabelWithoutControl` etc. estão desligadas até limpeza incremental |
 | CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` |
@@ -169,7 +169,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 ## 10. Segurança — base existente e lacunas
 
-**Base implementada:** `requireAuth`/`requireRole` no middleware Express com sessão do Better Auth; RBAC nas rotas que aplicam `requireRole`; scrypt gerenciado pelo Better Auth e senha forte obrigatória; queries parametrizadas via Drizzle; validação de e-mail/senha e de host no scraper; CORS restritivo com credenciais quando configurado; CSRF explícito em toda mutação própria; rate limit em janelas fixas por IP + sessão (`src/server/rate-limit.ts`: 240 req/min global, 20 req/min em IA, 30 req/min em escrita de providers, 8 req/min em teste de conexão), aplicado antes do parser e do Better Auth, com casamento de caminho em minúsculas e `X-Forwarded-For` aceito somente com `TRUST_PROXY_HOPS > 0`; `upgrade` do WebSocket autenticado; chaves de IA apenas em variáveis de ambiente, com redação em logs e respostas.
+**Base implementada:** `requireAuth`/`requireRole` no middleware Express com sessão do Better Auth; RBAC nas rotas que aplicam `requireRole`; scrypt gerenciado pelo Better Auth e senha forte obrigatória; queries parametrizadas via Drizzle; validação de e-mail/senha e de host no scraper; CORS restritivo com credenciais quando configurado; CSRF explícito em toda mutação própria; rate limit em duas camadas (`src/server/rate-limit.ts`): teto agregado por IP antes do parser e do Better Auth, depois cota por sessão **validada** após o CSRF (cookie rotacionado cai no bucket anônimo do IP e não renova a cota); 240 req/min global, 20 req/min em IA, 30 req/min em escrita de providers, 8 req/min em teste de conexão; evicão LRU sem zerar bloqueios de terceiros, casamento de caminho em minúsculas e `X-Forwarded-For` aceito somente com `TRUST_PROXY_HOPS > 0`; `upgrade` do WebSocket autenticado; chaves de IA apenas em variáveis de ambiente, com redação em logs e respostas.
 
 **Lacunas a tratar pelas specs (detalhes em `05-security.md`):**
 1. ~~`/api/ai/*` sem `requireRole`~~ resolvido: declaram `requireRole('user','editor','admin')`.
