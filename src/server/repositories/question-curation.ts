@@ -188,6 +188,7 @@ export interface ReviewQueueItem {
   answerConfidence: number | null;
   aiSuggestion: string | null;
   correctOption: string;
+  optionsJson: { key: string; text: string }[];
   warnings: string[];
   createdByUserId: string | null;
   batchCreatedBy: string | null;
@@ -220,6 +221,7 @@ export async function pgListReviewQueue(limitCount = 50): Promise<ReviewQueueIte
     answerConfidence: question.answerConfidence,
     aiSuggestion: question.aiSuggestion,
     correctOption: question.correctOption,
+    optionsJson: Array.isArray(question.optionsJson) ? question.optionsJson : [],
     warnings: Array.isArray(question.warnings) ? question.warnings : [],
     createdByUserId: question.createdByUserId,
     batchCreatedBy,
