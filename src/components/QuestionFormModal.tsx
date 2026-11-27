@@ -164,6 +164,11 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
     e.preventDefault();
     setError(null);
 
+    if (draftMode && !onSaveDraft) {
+      setError('Prévia indisponível: callback de salvamento não informado.');
+      return;
+    }
+
     const cleanedOptions = options
       .map((o) => ({ key: o.key.trim().toUpperCase(), text: o.text.trim() }))
       .filter((o) => o.key && o.text);
@@ -508,7 +513,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || (draftMode && !onSaveDraft)}
               className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}

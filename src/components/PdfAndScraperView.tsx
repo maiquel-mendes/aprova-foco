@@ -1,5 +1,6 @@
 import {
   CheckCircle2,
+  FileCheck2,
   FileUp,
   Globe,
   Loader2,
@@ -246,6 +247,8 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     let chunks = 0;
     let textLayerUsed = false;
     let keySource: 'provided' | 'inferred' | undefined;
+    let keyProvided = false;
+    const failures: string[] = [];
 
     try {
       for (let i = 0; i < selectedFiles.length; i += 1) {
@@ -280,23 +283,26 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
           setDrafts([...accumulated]);
           applyDetectedMetadata(data.detected);
+          if (data.answerKeySource === 'provided') keyProvided = true;
           if (data.answerKeySource) keySource = data.answerKeySource;
           duplicates += data.duplicateCount || 0;
           chunks += data.chunksProcessed || 0;
           textLayerUsed = textLayerUsed || Boolean(data.textLayerUsed);
           successes += 1;
         } catch (err: any) {
-          setErrorMsg(`${file.name}: ${err?.message || 'falha na extração'}`);
+          failures.push(`${file.name}: ${err?.message || 'falha na extração'}`);
         }
       }
 
+      setErrorMsg(failures.length > 0 ? failures.join(' · ') : null);
       if (successes > 0) {
-        setAnswerKeySource(keySource || null);
+        setAnswerKeySource(keyProvided ? 'provided' : keySource || null);
         const details = [`${accumulated.length} questões extraídas de ${successes} PDF(s)`];
         if (duplicates > 0) details.push(`${duplicates} repetições removidas`);
         if (textLayerUsed) details.push(`${chunks} trecho(s) processado(s)`);
         else details.push('PDF sem camada de texto: análise direta da IA');
-        if (keySource === 'provided') details.push('gabarito externo aplicado');
+        if (keyProvided) details.push('gabarito externo aplicado');
+        else if (keySource === 'inferred') details.push('gabarito inferido pela IA — revise');
         setStatusMsg(`${details.join(' · ')}. Revise e edite abaixo antes de gravar.`);
       }
     } finally {
@@ -660,45 +666,60 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
               />
             </label>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-              <label className="flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={hasAnswerKey}
-                  onChange={(e) => setHasAnswerKey(e.target.checked)}
-                  className="h-4 w-4 accent-blue-600"
-                />
-                O material possui gabarito oficial
-              </label>
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2.5 text-sm font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hasAnswerKey}
+                    onChange={(e) => setHasAnswerKey(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+                  />
+                  O material possui gabarito oficial
+                </label>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Envie um PDF separado ou cole a sequência de respostas
+                </span>
+              </div>
+
               {hasAnswerKey && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                      PDF do gabarito (opcional)
-                    </label>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 cursor-pointer hover:border-blue-500 transition-colors">
+                    <FileCheck2 className="w-6 h-6 text-blue-600 dark:text-blue-400" />
+                    <span className="mt-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {answerKeyFile ? answerKeyFile.name : 'Selecionar PDF do gabarito'}
+                    </span>
+                    <span className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      {answerKeyFile
+                        ? `${Math.round(answerKeyFile.size / 1024)} KB · clique para trocar`
+                        : 'Opcional · até 15 MB'}
+                    </span>
                     <input
                       type="file"
                       accept="application/pdf,.pdf"
+                      className="hidden"
                       onChange={(e) => setAnswerKeyFile(e.target.files?.[0] || null)}
-                      className="w-full text-xs text-slate-600 dark:text-slate-300"
                     />
-                    {answerKeyFile && (
-                      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                        {answerKeyFile.name}
-                      </p>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                  </label>
+
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2">
+                    <label
+                      htmlFor="answer-key-text"
+                      className="block text-xs font-semibold text-slate-600 dark:text-slate-300"
+                    >
                       Ou cole a sequência (ex.: 1-C 2-E 3-C)
                     </label>
                     <textarea
+                      id="answer-key-text"
                       value={answerKeyText}
                       onChange={(e) => setAnswerKeyText(e.target.value)}
-                      rows={2}
+                      rows={3}
                       placeholder="1-C, 2-E, 3-C, 4-E..."
                       className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
                     />
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Aceito também como 01) C, 2. E etc. O gabarito é aplicado por número do item.
+                    </p>
                   </div>
                 </div>
               )}
