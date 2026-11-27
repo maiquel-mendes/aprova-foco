@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { getPgDb } from '../db/client.ts';
 import {
   questionBatchesTable,
@@ -413,7 +413,10 @@ export async function pgDecideDuplicate(
       .select()
       .from(questionDuplicatesTable)
       .where(
-        and(eq(questionDuplicatesTable.id, duplicateId), isNull(questionDuplicatesTable.decision)),
+        and(
+          eq(questionDuplicatesTable.id, duplicateId),
+          eq(questionDuplicatesTable.decision, 'pending'),
+        ),
       )
       .limit(1);
     if (!duplicate) throw new Error('Duplicata não encontrada ou já decidida.');

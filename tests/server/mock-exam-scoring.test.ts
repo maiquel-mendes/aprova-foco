@@ -1,3 +1,4 @@
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ db: null as any }));
@@ -127,10 +128,14 @@ describe('pontuação autorizada em simulado e pacote offline', () => {
   it('não pontua tentativa isolada em questão fora do estado aprovado', async () => {
     const question = await seedQuestion('Q-REV', 'ai_inferred', false, 'in_review');
 
-    const result = await pgSubmitAttempt(USER_ID, {
-      questionId: question.id,
-      selectedOption: 'A',
-    });
+    const result = await pgSubmitAttempt(
+      USER_ID,
+      {
+        questionId: question.id,
+        selectedOption: 'A',
+      },
+      'editor',
+    );
 
     expect(result.scored).toBe(false);
     expect(result.xpEarned).toBe(0);
@@ -216,5 +221,62 @@ describe('pontuação autorizada em simulado e pacote offline', () => {
     expect(await pgFindQuestionById(question.id, USER_ID, 'editor')).toMatchObject({
       id: question.id,
     });
+  });
+
+  it('preserva bookmark persistido quando a resposta não informa o campo', async () => {
+    const question = await seedQuestion('Q-KEEP-BKM', 'answer_key', false);
+    await pgSetQuestionBookmark(USER_ID, question.id, true);
+
+    await pgSubmitAttempt(USER_ID, {
+      questionId: question.id,
+      selectedOption: 'B',
+    });
+
+    const bookmarked = await pgQueryQuestions(USER_ID, { status: 'bookmarked' });
+    expect(bookmarked.questions.map((q) => q.id)).toEqual([question.id]);
+    const [attempt] = await testDb.db
+      .select()
+      .from(schema.questionAttemptsTable)
+      .where(
+        and(
+          eq(schema.questionAttemptsTable.userId, USER_ID),
+          eq(schema.questionAttemptsTable.questionId, question.id),
+        ),
+      );
+    expect(attempt.isBookmarked).toBe(true);
+  });
+
+  it('nega tentativa e bookmark em questão em curadoria para o aluno', async () => {
+    const question = await seedQuestion('Q-LOCKED', 'ai_inferred', false, 'in_review');
+
+    await expect(
+      pgSubmitAttempt(USER_ID, { questionId: question.id, selectedOption: 'A' }, 'user'),
+    ).rejects.toThrow(/não encontrada/);
+    await expect(pgSetQuestionBookmark(USER_ID, question.id, true, 'user')).rejects.toThrow(
+      /não encontrada/,
+    );
+    const attempts = await testDb.db.select().from(schema.questionAttemptsTable);
+    expect(attempts).toHaveLength(0);
+  });
+
+  it('não expõe metadados internos de curadoria ao aluno', async () => {
+    const question = await seedQuestion('Q-INTERNAL', 'ai_inferred', true);
+    await testDb.db
+      .update(schema.questionsTable)
+      .set({
+        answerConfidence: 0.42,
+        aiSuggestion: 'B',
+        answerApprovedBy: USER_ID,
+      })
+      .where(eq(schema.questionsTable.id, question.id));
+
+    const student = await pgFindQuestionById(question.id, USER_ID, 'user');
+    expect(student).not.toHaveProperty('answerConfidence');
+    expect(student).not.toHaveProperty('aiSuggestion');
+    expect(student).not.toHaveProperty('answerApprovedBy');
+
+    const editor = await pgFindQuestionById(question.id, USER_ID, 'editor');
+    expect(editor?.answerConfidence).toBe(0.42);
+    expect(editor?.aiSuggestion).toBe('B');
   });
 });

@@ -174,6 +174,12 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     setEliminatedMap((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const currentBookmark = (question: QuestionItem) =>
+    bookmarkedIds[question.id] ??
+    question.isBookmarked ??
+    question.userAttempt?.isBookmarked ??
+    false;
+
   const toggleBookmark = async (question: QuestionItem, current: boolean) => {
     const next = !current;
     setBookmarkedIds((prev) => ({ ...prev, [question.id]: next }));
@@ -192,6 +198,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
     setSubmittingId(q.id);
     try {
+      const bookmarked = currentBookmark(q);
       if (!isOnline) {
         const isCorrect = chosen.trim().toUpperCase() === q.correctOption.trim().toUpperCase();
         await queueOfflineAttempt({
@@ -200,7 +207,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
           timeSpentSec: 45,
           createdAt: new Date().toISOString(),
           profileId: activeProfileId,
-          isBookmarked: Boolean(bookmarkedIds[q.id]),
+          isBookmarked: bookmarked,
         });
         onPendingOfflineChange();
         setQuestions((prev) =>
@@ -211,7 +218,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                   userAttempt: {
                     selectedOption: chosen,
                     isCorrect,
-                    isBookmarked: Boolean(bookmarkedIds[q.id]),
+                    isBookmarked: bookmarked,
                   },
                 }
               : item,
@@ -225,7 +232,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         selectedOption: chosen,
         timeSpentSec: 45,
         profileId: activeProfileId,
-        isBookmarked: Boolean(bookmarkedIds[q.id]),
+        isBookmarked: bookmarked,
       });
 
       if (res.user) {
@@ -241,7 +248,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                 userAttempt: {
                   selectedOption: chosen,
                   isCorrect: res.isCorrect,
-                  isBookmarked: Boolean(bookmarkedIds[q.id]),
+                  isBookmarked: bookmarked,
                 },
               }
             : item,
@@ -530,8 +537,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
           {questions.map((q) => {
             const answered = q.userAttempt;
             const currentSelection = selectedOptions[q.id] ?? answered?.selectedOption ?? '';
-            const isBookmarked =
-              bookmarkedIds[q.id] ?? q.isBookmarked ?? answered?.isBookmarked ?? false;
+            const isBookmarked = currentBookmark(q);
 
             return (
               <article

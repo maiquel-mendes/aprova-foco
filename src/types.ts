@@ -28,7 +28,8 @@ export interface QuestionItem {
   /** Rótulo pt-BR derivado de origin/sourceKind/answerOrigin. */
   sourceLabel: string;
   answerOrigin: 'answer_key' | 'ai_inferred' | null;
-  answerConfidence: number | null;
+  /** Campo interno: presente apenas em respostas para admin/editor. */
+  answerConfidence?: number | null;
   answerApprovedBy?: string;
   answerApprovedAt?: string;
   aiSuggestion?: string;

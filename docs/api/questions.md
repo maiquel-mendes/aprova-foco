@@ -42,11 +42,11 @@ Detalhe de uma questão visível ao papel do solicitante. Usuários comuns só v
 
 ## `PUT /questions/:id/bookmark`
 
-Marca ou desmarca favorito explicitamente. Corpo: `{ isBookmarked: boolean }`. O valor é atribuído exatamente (desmarcar apaga o estado), independente de haver tentativa. Um erro em simulado **não** cria favorito.
+Marca ou desmarca favorito explicitamente. Corpo: `{ isBookmarked: boolean }`. O valor é atribuído exatamente (desmarcar apaga o estado), independente de haver tentativa. Um erro em simulado **não** cria favorito. Alunos só podem favoritar itens `approved`; `admin`/`editor` também podem operar em itens em curadoria.
 
 ## `POST /questions/:id/attempt`
 
-Registra tentativa. Corpo: `{ question, selectedOption, timeSpentSec, profileId?, isBookmarked? }`. Quando `isBookmarked` é enviado, ele reflete a intenção atual do aluno (marcar **ou** desmarcar); quando omitido, o bookmark já consolidado é preservado.
+Registra tentativa em questão `approved`; para alunos, um UUID de item em curadoria retorna `400` sem devolver gabarito ou comentário. Corpo: `{ question, selectedOption, timeSpentSec, profileId?, isBookmarked? }`. Quando `isBookmarked` é enviado, ele reflete a intenção atual do aluno (marcar **ou** desmarcar); quando omitido, o bookmark já consolidado é preservado no estado e no log de tentativas.
 
 Resposta inclui `isCorrect`, `correctOption`, `commentary`, `xpEarned`, `scored` e `user`. Quando `scored=false` (questão em revisão ou resposta inferida não aprovada), `xpEarned` é `0` e XP/streak não mudam.
 

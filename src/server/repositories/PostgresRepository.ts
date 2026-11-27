@@ -185,7 +185,7 @@ export class PostgresQuestionRepository extends PostgresRepository<
     isBookmarked: boolean,
     context?: RepositoryContext,
   ): Promise<void> {
-    return pgSetQuestionBookmark(this.requireUid(context), questionId, isBookmarked);
+    return pgSetQuestionBookmark(this.requireUid(context), questionId, isBookmarked, context?.role);
   }
 
   create(data: QuestionMutationPayload, context?: RepositoryContext): Promise<QuestionItem> {
@@ -221,8 +221,9 @@ export class PostgresQuestionRepository extends PostgresRepository<
       profileId?: string | null;
       isBookmarked?: boolean;
     },
+    role?: string,
   ) {
-    return pgSubmitAttempt(uid, payload);
+    return pgSubmitAttempt(uid, payload, role);
   }
 }
 

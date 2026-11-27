@@ -298,6 +298,7 @@ export function createV1Router(): Router {
     try {
       await repos.questions.setBookmark(String(req.params.id), req.body?.isBookmarked === true, {
         uid: req.user!.uid,
+        role: req.user!.role,
       });
       res.json({ ok: true });
     } catch (err: any) {
@@ -424,13 +425,19 @@ export function createV1Router(): Router {
 
   router.post('/questions/:id/attempt', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const result = await repos.questions.submitAttempt(req.user!.uid, {
-        questionId: String(req.params.id),
-        selectedOption: String(req.body?.selectedOption || ''),
-        timeSpentSec: req.body?.timeSpentSec,
-        profileId: req.body?.profileId || null,
-        isBookmarked: Boolean(req.body?.isBookmarked),
-      });
+      const result = await repos.questions.submitAttempt(
+        req.user!.uid,
+        {
+          questionId: String(req.params.id),
+          selectedOption: String(req.body?.selectedOption || ''),
+          timeSpentSec: req.body?.timeSpentSec,
+          profileId: req.body?.profileId || null,
+          ...(typeof req.body?.isBookmarked === 'boolean'
+            ? { isBookmarked: req.body.isBookmarked }
+            : {}),
+        },
+        req.user!.role,
+      );
       res.json(result);
     } catch (err: any) {
       res.status(400).json({ error: err?.message || 'Erro ao registrar.' });

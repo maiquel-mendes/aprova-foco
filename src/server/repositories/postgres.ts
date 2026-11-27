@@ -118,6 +118,7 @@ function mapQuestion(
     isBookmarked: boolean;
   } | null,
   isBookmarked?: boolean | null,
+  includeInternal = false,
 ): QuestionItem {
   return {
     id: row.id,
@@ -140,10 +141,14 @@ function mapQuestion(
     sourceKind: row.sourceKind,
     sourceLabel: sourceLabelFor(row.origin, row.sourceKind, row.answerOrigin),
     answerOrigin: row.answerOrigin as QuestionItem['answerOrigin'],
-    answerConfidence: row.answerConfidence,
-    answerApprovedBy: row.answerApprovedBy ?? undefined,
-    answerApprovedAt: row.answerApprovedAt?.toISOString(),
-    aiSuggestion: row.aiSuggestion ?? undefined,
+    ...(includeInternal
+      ? {
+          answerConfidence: row.answerConfidence,
+          answerApprovedBy: row.answerApprovedBy ?? undefined,
+          answerApprovedAt: row.answerApprovedAt?.toISOString(),
+          aiSuggestion: row.aiSuggestion ?? undefined,
+        }
+      : {}),
     warnings: Array.isArray(row.warnings) ? row.warnings : [],
     version: row.version,
     pdfImportId: row.pdfImportId ?? undefined,
@@ -751,7 +756,7 @@ export async function pgQueryQuestions(
   const last = pageRows.at(-1);
   return {
     questions: pageRows.map((row) =>
-      mapQuestion(row, attemptMap.get(row.id) || null, bookmarkMap.get(row.id) ?? null),
+      mapQuestion(row, attemptMap.get(row.id) || null, bookmarkMap.get(row.id) ?? null, isEditor),
     ),
     total,
     hasMore,
@@ -838,7 +843,7 @@ export async function pgCreateManualQuestion(
     })
     .returning();
 
-  return mapQuestion(created, null);
+  return mapQuestion(created, null, null, true);
 }
 
 export async function pgUpdateQuestion(
@@ -860,90 +865,92 @@ export async function pgUpdateQuestion(
   editorId?: string,
 ): Promise<QuestionItem> {
   const db = getPgDb();
-  const current = editorId ? await assertCanReview(db, questionId, editorId) : null;
+  return db.transaction(async (tx) => {
+    const current = editorId ? await assertCanReview(tx, questionId, editorId) : null;
 
-  const statement = clampStr(payload.statement, 'Enunciado da questão.', 10, 5000);
-  const optionsJson = payload.optionsJson.slice(0, 5);
-  const correctOption = clampStr(payload.correctOption.toUpperCase(), 'A', 1, 5);
-  const answerEdited = current
-    ? statement !== current.statement ||
-      correctOption !== current.correctOption ||
-      JSON.stringify(optionsJson) !== JSON.stringify(current.optionsJson)
-    : false;
+    const statement = clampStr(payload.statement, 'Enunciado da questão.', 10, 5000);
+    const optionsJson = payload.optionsJson.slice(0, 5);
+    const correctOption = clampStr(payload.correctOption.toUpperCase(), 'A', 1, 5);
+    const answerEdited = current
+      ? statement !== current.statement ||
+        correctOption !== current.correctOption ||
+        JSON.stringify(optionsJson) !== JSON.stringify(current.optionsJson)
+      : false;
 
-  // Trocar enunciado/opções/gabarito invalida a aprovação anterior: o curador
-  // aprovou um conteúdo diferente do que passa a valer agora.
-  const invalidation =
-    answerEdited && (Boolean(current?.answerApprovedBy) || current?.status === 'approved')
-      ? {
-          answerApprovedBy: null,
-          answerApprovedAt: null,
-          // Gabarito oficial continua sendo gabarito; apenas perde a aprovação
-          // e exige nova revisão porque o conteúdo avaliado mudou.
-          answerOrigin: current?.answerOrigin === 'answer_key' ? 'answer_key' : 'ai_inferred',
-          aiSuggestion: null,
-          status: 'in_review',
-        }
-      : {};
+    // Trocar enunciado/opções/gabarito invalida a aprovação anterior: o curador
+    // aprovou um conteúdo diferente do que passa a valer agora.
+    const invalidation =
+      answerEdited && (Boolean(current?.answerApprovedBy) || current?.status === 'approved')
+        ? {
+            answerApprovedBy: null,
+            answerApprovedAt: null,
+            // Gabarito oficial continua sendo gabarito; apenas perde a aprovação
+            // e exige nova revisão porque o conteúdo avaliado mudou.
+            answerOrigin: current?.answerOrigin === 'answer_key' ? 'answer_key' : 'ai_inferred',
+            aiSuggestion: null,
+            status: 'in_review',
+          }
+        : {};
 
-  const [updated] = await db
-    .update(questionsTable)
-    .set({
-      ...invalidation,
-      canonicalKey: canonicalQuestionKey(statement, optionsJson),
-      version: sql`${questionsTable.version} + 1`,
-      board: clampStr(payload.board, 'FGV', 2, 40),
-      career: clampStr(payload.career, 'Tribunais', 2, 60),
-      subject: clampStr(payload.subject, 'Direito Constitucional', 2, 80),
-      topic: clampStr(payload.topic, 'Tópico Geral', 2, 140),
-      organ: clampStr(payload.organ, 'Órgão Público', 2, 100),
-      year: Math.max(1990, Math.min(2035, Math.round(Number(payload.year) || 2025))),
-      difficulty:
-        payload.difficulty === 'Fácil' || payload.difficulty === 'Difícil'
-          ? payload.difficulty
-          : 'Média',
-      questionType: payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
-      statement,
-      optionsJson,
-      correctOption,
-      commentary: clampStr(
-        payload.commentary,
-        'Comentário cadastrado pela equipe editorial.',
-        5,
-        5000,
-      ),
-      updatedAt: new Date(),
-    })
-    .where(
-      current
-        ? and(eq(questionsTable.id, questionId), eq(questionsTable.version, current.version))
-        : eq(questionsTable.id, questionId),
-    )
-    .returning();
+    const [updated] = await tx
+      .update(questionsTable)
+      .set({
+        ...invalidation,
+        canonicalKey: canonicalQuestionKey(statement, optionsJson),
+        version: sql`${questionsTable.version} + 1`,
+        board: clampStr(payload.board, 'FGV', 2, 40),
+        career: clampStr(payload.career, 'Tribunais', 2, 60),
+        subject: clampStr(payload.subject, 'Direito Constitucional', 2, 80),
+        topic: clampStr(payload.topic, 'Tópico Geral', 2, 140),
+        organ: clampStr(payload.organ, 'Órgão Público', 2, 100),
+        year: Math.max(1990, Math.min(2035, Math.round(Number(payload.year) || 2025))),
+        difficulty:
+          payload.difficulty === 'Fácil' || payload.difficulty === 'Difícil'
+            ? payload.difficulty
+            : 'Média',
+        questionType: payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+        statement,
+        optionsJson,
+        correctOption,
+        commentary: clampStr(
+          payload.commentary,
+          'Comentário cadastrado pela equipe editorial.',
+          5,
+          5000,
+        ),
+        updatedAt: new Date(),
+      })
+      .where(
+        current
+          ? and(eq(questionsTable.id, questionId), eq(questionsTable.version, current.version))
+          : eq(questionsTable.id, questionId),
+      )
+      .returning();
 
-  if (!updated) throw new Error('Questão não encontrada ou alterada por outro editor.');
-  if (editorId) {
-    await db.insert(questionRevisionsTable).values({
-      questionId,
-      editorId,
-      version: updated.version,
-      snapshot: {
-        statement: updated.statement,
-        correctOption: updated.correctOption,
-        commentary: updated.commentary,
-        ...(answerEdited ? { approvalInvalidated: true } : {}),
-      },
-    });
-    if (answerEdited) {
-      await db.insert(questionReviewsTable).values({
+    if (!updated) throw new Error('Questão não encontrada ou alterada por outro editor.');
+    if (editorId) {
+      await tx.insert(questionRevisionsTable).values({
         questionId,
-        reviewerId: editorId,
-        decision: 'answer_invalidated',
-        note: 'Enunciado, opções ou gabarito alterados após aprovação.',
+        editorId,
+        version: updated.version,
+        snapshot: {
+          statement: updated.statement,
+          correctOption: updated.correctOption,
+          commentary: updated.commentary,
+          ...(answerEdited ? { approvalInvalidated: true } : {}),
+        },
       });
+      if (answerEdited) {
+        await tx.insert(questionReviewsTable).values({
+          questionId,
+          reviewerId: editorId,
+          decision: 'answer_invalidated',
+          note: 'Enunciado, opções ou gabarito alterados após aprovação.',
+        });
+      }
     }
-  }
-  return mapQuestion(updated, null);
+    return mapQuestion(updated, null, null, true);
+  });
 }
 
 /**
@@ -971,6 +978,7 @@ export async function pgSubmitAttempt(
     profileId?: string | null;
     isBookmarked?: boolean;
   },
+  viewerRole?: string,
 ): Promise<{
   isCorrect: boolean;
   correctOption: string;
@@ -980,10 +988,15 @@ export async function pgSubmitAttempt(
   user: UserProfile | null;
 }> {
   const db = getPgDb();
+  const conditions = [eq(questionsTable.id, payload.questionId)];
+  // Gabarito/comentário de itens em curadoria não podem vazar por UUID.
+  if (viewerRole !== 'admin' && viewerRole !== 'editor') {
+    conditions.push(eq(questionsTable.status, 'approved'));
+  }
   const [question] = await db
     .select()
     .from(questionsTable)
-    .where(eq(questionsTable.id, payload.questionId))
+    .where(and(...conditions))
     .limit(1);
   if (!question) throw new Error('Questão não encontrada.');
 
@@ -992,6 +1005,19 @@ export async function pgSubmitAttempt(
   // Quando o cliente informa o bookmark, ele é a intenção atual (marcar OU
   // desmarcar). Sem o campo, preserva-se o estado já consolidado.
   const bookmarkProvided = typeof payload.isBookmarked === 'boolean';
+  const [priorState] = await db
+    .select({ isBookmarked: userQuestionStateTable.isBookmarked })
+    .from(userQuestionStateTable)
+    .where(
+      and(
+        eq(userQuestionStateTable.userId, userId),
+        eq(userQuestionStateTable.questionId, question.id),
+      ),
+    )
+    .limit(1);
+  const effectiveBookmark = bookmarkProvided
+    ? payload.isBookmarked!
+    : Boolean(priorState?.isBookmarked);
 
   await db.insert(questionAttemptsTable).values({
     userId,
@@ -1003,7 +1029,7 @@ export async function pgSubmitAttempt(
     selectedOption: cleanOption,
     isCorrect,
     timeSpentSec: Math.max(1, Math.min(3600, Math.round(Number(payload.timeSpentSec) || 45))),
-    isBookmarked: Boolean(payload.isBookmarked),
+    isBookmarked: effectiveBookmark,
   });
 
   await db
@@ -1012,7 +1038,7 @@ export async function pgSubmitAttempt(
       userId,
       questionId: question.id,
       isCorrect,
-      isBookmarked: Boolean(payload.isBookmarked),
+      isBookmarked: effectiveBookmark,
       attemptCount: 1,
       lastSelectedOption: cleanOption,
     })
@@ -1020,9 +1046,7 @@ export async function pgSubmitAttempt(
       target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
       set: {
         isCorrect,
-        isBookmarked: bookmarkProvided
-          ? sql.raw('excluded."is_bookmarked"')
-          : sql`${userQuestionStateTable.isBookmarked}`,
+        isBookmarked: sql.raw('excluded."is_bookmarked"'),
         attemptCount: sql`${userQuestionStateTable.attemptCount} + 1`,
         lastSelectedOption: cleanOption,
         updatedAt: new Date(),
@@ -1061,12 +1085,17 @@ export async function pgSetQuestionBookmark(
   userId: string,
   questionId: string,
   isBookmarked: boolean,
+  viewerRole?: string,
 ): Promise<void> {
   const db = getPgDb();
+  const conditions = [eq(questionsTable.id, questionId)];
+  if (viewerRole !== 'admin' && viewerRole !== 'editor') {
+    conditions.push(eq(questionsTable.status, 'approved'));
+  }
   const [question] = await db
     .select({ id: questionsTable.id })
     .from(questionsTable)
-    .where(eq(questionsTable.id, questionId))
+    .where(and(...conditions))
     .limit(1);
   if (!question) throw new Error('Questão não encontrada.');
 
@@ -1393,7 +1422,7 @@ export async function pgSaveScrapedQuestions(
       )
       .onConflictDoNothing()
       .returning();
-    insertedQuestions = qRows.map((r) => mapQuestion(r, null));
+    insertedQuestions = qRows.map((r) => mapQuestion(r, null, null, true));
     await pgFinishQuestionBatch(batch.id, {
       imported: insertedQuestions.length,
       rejected: items.length - insertedQuestions.length,
@@ -2099,7 +2128,12 @@ export async function pgFindQuestionById(
     bookmarkState = state?.isBookmarked ?? null;
   }
 
-  return mapQuestion(row, attempt, bookmarkState);
+  return mapQuestion(
+    row,
+    attempt,
+    bookmarkState,
+    viewerRole === 'admin' || viewerRole === 'editor',
+  );
 }
 
 export async function pgFindMockExamById(

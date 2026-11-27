@@ -240,6 +240,7 @@ export class PostgresQuestionRepository
       profileId?: string | null;
       isBookmarked?: boolean;
     },
+    _role?: string,
   ) {
     return this.request<{
       isCorrect: boolean;

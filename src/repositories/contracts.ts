@@ -159,6 +159,7 @@ export interface IQuestionRepository
       profileId?: string | null;
       isBookmarked?: boolean;
     },
+    role?: string,
   ): Promise<{
     isCorrect: boolean;
     correctOption: string;
