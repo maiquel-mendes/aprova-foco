@@ -3,6 +3,7 @@ import {
   FileUp,
   Globe,
   Loader2,
+  Pencil,
   Plus,
   PlusCircle,
   ShieldCheck,
@@ -11,6 +12,7 @@ import {
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../lib/api';
 import { getRepositories } from '../repositories';
+import type { QuestionMutationPayload } from '../repositories/contracts';
 import type {
   AdminUserItem,
   PdfImportHistory,
@@ -21,7 +23,7 @@ import type {
   UserRole,
 } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
-import { QuestionFormModal } from './QuestionFormModal';
+import { type QuestionFormInitial, QuestionFormModal } from './QuestionFormModal';
 
 interface ExtractedDraft {
   subject: string;
@@ -33,6 +35,82 @@ interface ExtractedDraft {
   options: { key: string; text: string }[];
   correctOption: string;
   commentary: string;
+  sourceNumber?: string;
+  answerKeyApplied?: boolean;
+}
+
+interface DetectedPdfMetadata {
+  title: string;
+  subject: string;
+  topic: string;
+  board: string;
+  career: string;
+  organ: string;
+  year: string;
+  answerKeyDetected: boolean;
+}
+
+interface PdfExtractResponse {
+  fileName: string;
+  title: string;
+  board: string;
+  career: string;
+  year: number;
+  questions: ExtractedDraft[];
+  extracted?: ExtractedDraft[];
+  detected?: DetectedPdfMetadata;
+  answerKeySource?: 'provided' | 'inferred';
+  chunksProcessed?: number;
+  duplicateCount?: number;
+  textLayerUsed?: boolean;
+}
+
+const MAX_DRAFTS = 200;
+const PDF_BOARDS = ['FGV', 'Cebraspe', 'FCC', 'Vunesp', 'Cesgranrio', 'IBFC', 'IDECAN'];
+const PDF_CAREERS = ['Tribunais', 'Fiscal', 'Administrativo', 'Policial', 'Bancos', 'TI'];
+const PDF_SUBJECTS = [
+  'Direito Constitucional',
+  'Direito Administrativo',
+  'Língua Portuguesa',
+  'Raciocínio Lógico',
+  'Direito Tributário',
+  'Direito Penal',
+  'Processo Penal',
+  'Conhecimentos Bancários',
+  'Informática e TI',
+  'Contabilidade Pública',
+];
+
+function draftFingerprint(statement: string): string {
+  return statement
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .slice(0, 300);
+}
+
+function draftToFormInitial(
+  draft: ExtractedDraft,
+  board: string,
+  career: string,
+  year: number,
+): QuestionFormInitial {
+  return {
+    board,
+    career,
+    year,
+    subject: draft.subject,
+    topic: draft.topic,
+    organ: draft.organ,
+    difficulty: draft.difficulty,
+    questionType: draft.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+    statement: draft.statement,
+    optionsJson: draft.options.map((option) => ({ ...option })),
+    correctOption: draft.correctOption,
+    commentary: draft.commentary,
+  };
 }
 
 interface PdfAndScraperViewProps {
@@ -53,15 +131,28 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   const [mode, setMode] = useState<'pdf' | 'scraper' | 'users'>('pdf');
 
   // PDF Import states
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [title, setTitle] = useState('');
   const [board, setBoard] = useState('FGV');
   const [career, setCareer] = useState('Tribunais');
   const [year, setYear] = useState(2025);
+  const [subject, setSubject] = useState('Direito Constitucional');
+  const [topic, setTopic] = useState('');
+  const [manualMeta, setManualMeta] = useState<Record<string, boolean>>({});
+  const [hasAnswerKey, setHasAnswerKey] = useState(false);
+  const [answerKeyFile, setAnswerKeyFile] = useState<File | null>(null);
+  const [answerKeyText, setAnswerKeyText] = useState('');
+  const [answerKeySource, setAnswerKeySource] = useState<'provided' | 'inferred' | null>(null);
+  const [extractProgress, setExtractProgress] = useState<{
+    current: number;
+    total: number;
+    fileName: string;
+  } | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [drafts, setDrafts] = useState<ExtractedDraft[]>([]);
   const [pdfHistory, setPdfHistory] = useState<PdfImportHistory[]>([]);
+  const [editingDraftIndex, setEditingDraftIndex] = useState<number | null>(null);
 
   // Official Scraper states
   const [sources, setSources] = useState<ScrapeSourcePreset[]>([]);
@@ -115,51 +206,121 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     loadMetadata();
   }, [loadMetadata]);
 
+  const markManual = (field: string) => {
+    setManualMeta((prev) => ({ ...prev, [field]: true }));
+  };
+
+  const applyDetectedMetadata = (detected?: DetectedPdfMetadata) => {
+    if (!detected) return;
+    if (!manualMeta.title && detected.title) setTitle(detected.title.slice(0, 300));
+    if (!manualMeta.board && detected.board) setBoard(detected.board.slice(0, 100));
+    if (!manualMeta.career && detected.career) setCareer(detected.career.slice(0, 100));
+    if (!manualMeta.subject && detected.subject) setSubject(detected.subject.slice(0, 120));
+    if (!manualMeta.topic && detected.topic) setTopic(detected.topic.slice(0, 200));
+    const detectedYear = Number(detected.year);
+    if (!manualMeta.year && detectedYear >= 1990 && detectedYear <= 2035) {
+      setYear(Math.trunc(detectedYear));
+    }
+  };
+
   const handleExtractPdf = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedFile) {
-      setErrorMsg('Selecione um arquivo PDF de prova ou material antes de continuar.');
+    if (selectedFiles.length === 0) {
+      setErrorMsg('Selecione ao menos um arquivo PDF de prova ou material antes de continuar.');
+      return;
+    }
+    if (hasAnswerKey && !answerKeyFile && !answerKeyText.trim()) {
+      setErrorMsg('Marque o gabarito e envie o PDF ou cole a sequência de respostas.');
       return;
     }
 
+    const formTitle = title.trim() || selectedFiles[0].name.replace(/\.pdf$/i, '');
     setExtracting(true);
     setErrorMsg(null);
     setStatusMsg(null);
+
+    const accumulated: ExtractedDraft[] = [];
+    const seen = new Set<string>();
+    let successes = 0;
+    let duplicates = 0;
+    let chunks = 0;
+    let textLayerUsed = false;
+    let keySource: 'provided' | 'inferred' | undefined;
+
     try {
-      const formData = new FormData();
-      formData.append('file', selectedFile);
-      formData.append('title', title.trim() || selectedFile.name.replace(/\.pdf$/i, ''));
-      formData.append('board', board);
-      formData.append('career', career);
-      formData.append('year', String(year));
+      for (let i = 0; i < selectedFiles.length; i += 1) {
+        const file = selectedFiles[i];
+        setExtractProgress({ current: i + 1, total: selectedFiles.length, fileName: file.name });
 
-      const data = await apiFetch<{
-        title: string;
-        extracted: ExtractedDraft[];
-      }>('/api/pdfs/extract', {
-        method: 'POST',
-        body: formData,
-      });
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('title', formTitle);
+        formData.append('board', board);
+        formData.append('career', career);
+        formData.append('year', String(year));
+        formData.append('subject', subject);
+        formData.append('topic', topic);
+        if (hasAnswerKey) {
+          if (answerKeyFile) formData.append('answerKeyFile', answerKeyFile);
+          if (answerKeyText.trim()) formData.append('answerKeyText', answerKeyText.trim());
+        }
 
-      setDrafts(data.extracted);
-      setStatusMsg(
-        `${data.extracted.length} questões extraídas e comentadas pela IA. Revise abaixo antes de gravar no banco de questões.`,
-      );
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Erro ao analisar PDF.');
+        try {
+          const data = await apiFetch<PdfExtractResponse>('/api/pdfs/extract', {
+            method: 'POST',
+            body: formData,
+          });
+
+          for (const item of data.questions || data.extracted || []) {
+            const fingerprint = draftFingerprint(item.statement);
+            if (!fingerprint || seen.has(fingerprint) || accumulated.length >= MAX_DRAFTS) continue;
+            seen.add(fingerprint);
+            accumulated.push(item);
+          }
+
+          setDrafts([...accumulated]);
+          applyDetectedMetadata(data.detected);
+          if (data.answerKeySource) keySource = data.answerKeySource;
+          duplicates += data.duplicateCount || 0;
+          chunks += data.chunksProcessed || 0;
+          textLayerUsed = textLayerUsed || Boolean(data.textLayerUsed);
+          successes += 1;
+        } catch (err: any) {
+          setErrorMsg(`${file.name}: ${err?.message || 'falha na extração'}`);
+        }
+      }
+
+      if (successes > 0) {
+        setAnswerKeySource(keySource || null);
+        const details = [`${accumulated.length} questões extraídas de ${successes} PDF(s)`];
+        if (duplicates > 0) details.push(`${duplicates} repetições removidas`);
+        if (textLayerUsed) details.push(`${chunks} trecho(s) processado(s)`);
+        else details.push('PDF sem camada de texto: análise direta da IA');
+        if (keySource === 'provided') details.push('gabarito externo aplicado');
+        setStatusMsg(`${details.join(' · ')}. Revise e edite abaixo antes de gravar.`);
+      }
     } finally {
+      setExtractProgress(null);
       setExtracting(false);
     }
   };
 
   const handleCommitDrafts = async () => {
     if (drafts.length === 0) return;
+    if (drafts.length > MAX_DRAFTS) {
+      setErrorMsg(`Remova questões até atingir o limite de ${MAX_DRAFTS} por importação.`);
+      return;
+    }
     setCommitting(true);
     setErrorMsg(null);
     try {
       const res = await repos.pdfImports.commitExtracted(user.uid, {
-        title: title.trim() || selectedFile?.name.replace(/\.pdf$/i, '') || 'Prova Importada',
-        fileName: selectedFile?.name || 'prova.pdf',
+        title: title.trim() || selectedFiles[0]?.name.replace(/\.pdf$/i, '') || 'Prova Importada',
+        fileName:
+          selectedFiles
+            .map((file) => file.name)
+            .join(', ')
+            .slice(0, 300) || 'prova.pdf',
         board,
         career,
         year,
@@ -168,8 +329,13 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
       if (res.user) onUserUpdated(res.user);
       setStatusMsg(`${res.insertedCount} questões salvas no banco (+60 XP conquistados).`);
       setDrafts([]);
-      setSelectedFile(null);
+      setSelectedFiles([]);
+      setAnswerKeyFile(null);
+      setAnswerKeyText('');
+      setHasAnswerKey(false);
+      setAnswerKeySource(null);
       setTitle('');
+      setEditingDraftIndex(null);
       onQuestionsAdded();
       await loadMetadata();
     } catch (err: any) {
@@ -361,15 +527,18 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
             onSubmit={handleExtractPdf}
             className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5"
           >
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="md:col-span-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   Nome da Prova ou Material
                 </label>
                 <input
                   type="text"
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => {
+                    markManual('title');
+                    setTitle(e.target.value);
+                  }}
                   placeholder="Ex.: Prova TRF-1 Analista Judiciário"
                   className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100"
                 />
@@ -377,76 +546,179 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                  Banca Organizadora
+                  Banca Organizadora (preenchida pela IA)
                 </label>
-                <select
+                <input
+                  list="pdf-board-options"
                   value={board}
-                  onChange={(e) => setBoard(e.target.value)}
+                  onChange={(e) => {
+                    markManual('board');
+                    setBoard(e.target.value);
+                  }}
                   className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100"
-                >
-                  <option value="FGV">FGV</option>
-                  <option value="Cebraspe">Cebraspe</option>
-                  <option value="FCC">FCC</option>
-                  <option value="Vunesp">Vunesp</option>
-                  <option value="Cesgranrio">Cesgranrio</option>
-                </select>
+                />
+                <datalist id="pdf-board-options">
+                  {PDF_BOARDS.map((option) => (
+                    <option key={option} value={option} />
+                  ))}
+                </datalist>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                  Carreira & Ano
+                  Carreira
                 </label>
-                <div className="flex gap-2">
-                  <select
-                    value={career}
-                    onChange={(e) => setCareer(e.target.value)}
-                    className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2.5 text-sm text-slate-900 dark:text-slate-100"
-                  >
-                    <option value="Tribunais">Tribunais</option>
-                    <option value="Fiscal">Fiscal</option>
-                    <option value="Administrativo">Administrativo</option>
-                    <option value="Policial">Policial</option>
-                    <option value="Bancos">Bancos</option>
-                    <option value="TI">TI</option>
-                  </select>
-                  <input
-                    type="number"
-                    min={2010}
-                    max={2027}
-                    value={year}
-                    onChange={(e) => setYear(Number(e.target.value))}
-                    className="w-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2.5 text-sm font-mono-num text-slate-900 dark:text-slate-100"
-                  />
-                </div>
+                <input
+                  list="pdf-career-options"
+                  value={career}
+                  onChange={(e) => {
+                    markManual('career');
+                    setCareer(e.target.value);
+                  }}
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100"
+                />
+                <datalist id="pdf-career-options">
+                  {PDF_CAREERS.map((option) => (
+                    <option key={option} value={option} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                  Ano
+                </label>
+                <input
+                  type="number"
+                  min={1990}
+                  max={2035}
+                  value={year}
+                  onChange={(e) => {
+                    markManual('year');
+                    setYear(Number(e.target.value));
+                  }}
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm font-mono-num text-slate-900 dark:text-slate-100"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                  Disciplina (preenchida pela IA)
+                </label>
+                <input
+                  list="pdf-subject-options"
+                  value={subject}
+                  onChange={(e) => {
+                    markManual('subject');
+                    setSubject(e.target.value);
+                  }}
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100"
+                />
+                <datalist id="pdf-subject-options">
+                  {PDF_SUBJECTS.map((option) => (
+                    <option key={option} value={option} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                  Assunto / Tópico
+                </label>
+                <input
+                  type="text"
+                  value={topic}
+                  onChange={(e) => {
+                    markManual('topic');
+                    setTopic(e.target.value);
+                  }}
+                  placeholder="Ex.: Controle de Constitucionalidade"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100"
+                />
               </div>
             </div>
 
             <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-8 cursor-pointer hover:border-blue-500 transition-colors">
               <FileUp className="w-8 h-8 text-blue-600 dark:text-blue-400" />
               <span className="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {selectedFile
-                  ? `${selectedFile.name} (${Math.round(selectedFile.size / 1024)} KB)`
-                  : 'Clique para selecionar um arquivo PDF (até 15 MB)'}
+                {selectedFiles.length > 0
+                  ? `${selectedFiles.length} PDF(s) selecionado(s): ${selectedFiles.map((file) => file.name).join(', ')}`
+                  : 'Clique para selecionar um ou mais PDFs (até 15 MB por arquivo)'}
               </span>
               <span className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Aceita provas anteriores, editais verticalizados ou apostilas em PDF
+                Processamento em fila: cada arquivo é extraído por vez e as questões são somadas na
+                mesma prévia
               </span>
               <input
                 type="file"
+                multiple
                 accept="application/pdf,.pdf"
                 className="hidden"
-                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
               />
             </label>
 
-            <div className="flex justify-end">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+              <label className="flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hasAnswerKey}
+                  onChange={(e) => setHasAnswerKey(e.target.checked)}
+                  className="h-4 w-4 accent-blue-600"
+                />
+                O material possui gabarito oficial
+              </label>
+              {hasAnswerKey && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                      PDF do gabarito (opcional)
+                    </label>
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      onChange={(e) => setAnswerKeyFile(e.target.files?.[0] || null)}
+                      className="w-full text-xs text-slate-600 dark:text-slate-300"
+                    />
+                    {answerKeyFile && (
+                      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                        {answerKeyFile.name}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                      Ou cole a sequência (ex.: 1-C 2-E 3-C)
+                    </label>
+                    <textarea
+                      value={answerKeyText}
+                      onChange={(e) => setAnswerKeyText(e.target.value)}
+                      rows={2}
+                      placeholder="1-C, 2-E, 3-C, 4-E..."
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              {extractProgress && (
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  PDF {extractProgress.current}/{extractProgress.total}: {extractProgress.fileName}
+                </span>
+              )}
               <button
                 type="submit"
-                disabled={extracting || !selectedFile}
+                disabled={extracting || selectedFiles.length === 0}
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors cursor-pointer"
               >
                 {extracting && <Loader2 className="w-4 h-4 animate-spin" />}
-                {extracting ? 'Extraindo e comentando com IA...' : 'Extrair Questões do PDF'}
+                {extracting
+                  ? 'Extraindo em fila...'
+                  : `Extrair Questões${selectedFiles.length > 1 ? ` (${selectedFiles.length} PDFs)` : ''}`}
               </button>
             </div>
           </form>
@@ -454,9 +726,24 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           {drafts.length > 0 && (
             <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-4">
-                <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
-                  Revisão das Questões Extraídas ({drafts.length})
-                </h2>
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+                    Revisão das Questões Extraídas ({drafts.length})
+                  </h2>
+                  {answerKeySource && (
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                        answerKeySource === 'provided'
+                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                      }`}
+                    >
+                      {answerKeySource === 'provided'
+                        ? 'Gabarito oficial aplicado'
+                        : 'Gabarito inferido pela IA — revise'}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={handleCommitDrafts}
@@ -479,21 +766,44 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                     <div className="flex items-center justify-between gap-4">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                         <span className="font-semibold">#{idx + 1}</span>
+                        {item.sourceNumber && (
+                          <span className="rounded bg-slate-200 dark:bg-slate-800 px-1.5 py-0.5 font-mono-num">
+                            item {item.sourceNumber}
+                          </span>
+                        )}
                         <span aria-hidden="true">·</span>
                         <span>{item.subject}</span>
                         <span aria-hidden="true">·</span>
                         <span>{item.topic}</span>
                         <span aria-hidden="true">·</span>
                         <span>Gabarito: {item.correctOption}</span>
+                        {item.answerKeyApplied && (
+                          <span className="rounded bg-emerald-100 dark:bg-emerald-950/50 px-1.5 py-0.5 text-emerald-700 dark:text-emerald-300">
+                            do gabarito
+                          </span>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setDrafts((prev) => prev.filter((_, i) => i !== idx))}
-                        className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
-                        aria-label="Remover questão extraída"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingDraftIndex(idx)}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40 cursor-pointer"
+                          aria-label="Editar questão extraída"
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> Editar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDrafts((prev) => prev.filter((_, i) => i !== idx));
+                            setEditingDraftIndex(null);
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                          aria-label="Remover questão extraída"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
 
                     <textarea
@@ -829,6 +1139,46 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           </section>
         </div>
       ) : null}
+
+      <QuestionFormModal
+        open={editingDraftIndex !== null && Boolean(drafts[editingDraftIndex ?? -1])}
+        currentUserUid={currentUserId}
+        initialQuestion={
+          editingDraftIndex !== null && drafts[editingDraftIndex]
+            ? draftToFormInitial(drafts[editingDraftIndex], board, career, year)
+            : null
+        }
+        draftMode
+        hideImportMetadata
+        onSaveDraft={(payload: QuestionMutationPayload) => {
+          if (editingDraftIndex === null) return;
+          setDrafts((prev) =>
+            prev.map((draft, index) =>
+              index === editingDraftIndex
+                ? {
+                    ...draft,
+                    subject: payload.subject,
+                    topic: payload.topic,
+                    organ: payload.organ,
+                    difficulty: payload.difficulty,
+                    questionType: payload.questionType,
+                    statement: payload.statement,
+                    options: payload.optionsJson.map((option) => ({ ...option })),
+                    correctOption: payload.correctOption,
+                    commentary: payload.commentary,
+                    answerKeyApplied:
+                      payload.correctOption === draft.correctOption
+                        ? draft.answerKeyApplied
+                        : false,
+                  }
+                : draft,
+            ),
+          );
+          setEditingDraftIndex(null);
+          setStatusMsg('Questão atualizada na prévia.');
+        }}
+        onClose={() => setEditingDraftIndex(null)}
+      />
 
       <QuestionFormModal
         open={manualModalOpen}

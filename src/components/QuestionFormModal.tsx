@@ -1,14 +1,35 @@
 import { Loader2, Plus, Trash2, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { getRepositories } from '../repositories';
+import type { QuestionMutationPayload } from '../repositories/contracts';
 import type { QuestionItem, QuestionOption } from '../types';
+
+export interface QuestionFormInitial {
+  id?: string;
+  code?: string;
+  board: string;
+  career: string;
+  subject: string;
+  topic: string;
+  organ: string;
+  year: number;
+  difficulty: string;
+  questionType: string;
+  statement: string;
+  optionsJson: QuestionOption[];
+  correctOption: string;
+  commentary: string;
+}
 
 interface QuestionFormModalProps {
   open: boolean;
-  currentUserUid: string;
-  initialQuestion: QuestionItem | null;
-  onSaved: (question: QuestionItem, isEdit: boolean) => void;
+  currentUserUid?: string;
+  initialQuestion: QuestionFormInitial | null;
+  onSaved?: (question: QuestionItem, isEdit: boolean) => void;
   onClose: () => void;
+  draftMode?: boolean;
+  hideImportMetadata?: boolean;
+  onSaveDraft?: (payload: QuestionMutationPayload) => void;
 }
 
 const BOARDS = ['FGV', 'Cebraspe', 'FCC', 'Vunesp', 'Cesgranrio'];
@@ -45,6 +66,9 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
   initialQuestion,
   onSaved,
   onClose,
+  draftMode = false,
+  hideImportMetadata = false,
+  onSaveDraft,
 }) => {
   const isEdit = Boolean(initialQuestion);
 
@@ -159,7 +183,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
 
     setSaving(true);
     try {
-      const payload = {
+      const payload: QuestionMutationPayload = {
         board,
         career,
         subject,
@@ -174,13 +198,19 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
         commentary: commentary.trim() || 'Comentário cadastrado pela equipe editorial.',
       };
 
+      if (draftMode && onSaveDraft) {
+        onSaveDraft(payload);
+        onClose();
+        return;
+      }
+
       const repos = getRepositories();
       const saved =
-        isEdit && initialQuestion
+        isEdit && initialQuestion?.id
           ? await repos.questions.update(initialQuestion.id, payload)
-          : await repos.questions.create(payload, { uid: currentUserUid });
+          : await repos.questions.create(payload, { uid: currentUserUid || '' });
 
-      onSaved(saved, isEdit);
+      onSaved?.(saved, isEdit);
       onClose();
     } catch (err: any) {
       setError(err?.message || 'Erro ao salvar questão.');
@@ -199,10 +229,16 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
         <div className="flex items-center justify-between gap-4 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              {isEdit ? `Editar Questão ${initialQuestion?.code}` : 'Nova Questão no Banco'}
+              {draftMode
+                ? 'Editar Questão Extraída'
+                : isEdit
+                  ? `Editar Questão ${initialQuestion?.code}`
+                  : 'Nova Questão no Banco'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Preencha os metadados da banca, enunciado, alternativas e comentário oficial.
+              {draftMode
+                ? 'Ajuste os campos abaixo e salve na prévia; o banco só será alterado no commit final.'
+                : 'Preencha os metadados da banca, enunciado, alternativas e comentário oficial.'}
             </p>
           </div>
           <button
@@ -223,40 +259,50 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Banca
-              </label>
-              <select
-                value={board}
-                onChange={(e) => setBoard(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-              >
-                {BOARDS.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div
+            className={
+              hideImportMetadata
+                ? 'grid grid-cols-1 gap-3'
+                : 'grid grid-cols-1 sm:grid-cols-3 gap-3'
+            }
+          >
+            {!hideImportMetadata && (
+              <>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Banca
+                  </label>
+                  <select
+                    value={board}
+                    onChange={(e) => setBoard(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
+                  >
+                    {BOARDS.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Carreira
-              </label>
-              <select
-                value={career}
-                onChange={(e) => setCareer(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-              >
-                {CAREERS.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Carreira
+                  </label>
+                  <select
+                    value={career}
+                    onChange={(e) => setCareer(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
+                  >
+                    {CAREERS.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -276,8 +322,14 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <div className="sm:col-span-2">
+          <div
+            className={
+              hideImportMetadata
+                ? 'grid grid-cols-1 sm:grid-cols-2 gap-3'
+                : 'grid grid-cols-1 sm:grid-cols-4 gap-3'
+            }
+          >
+            <div className={hideImportMetadata ? '' : 'sm:col-span-2'}>
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                 Assunto / Tópico
               </label>
@@ -305,19 +357,21 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Ano
-              </label>
-              <input
-                type="number"
-                min={1990}
-                max={2035}
-                value={year}
-                onChange={(e) => setYear(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
-              />
-            </div>
+            {!hideImportMetadata && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Ano
+                </label>
+                <input
+                  type="number"
+                  min={1990}
+                  max={2035}
+                  value={year}
+                  onChange={(e) => setYear(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+                />
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -458,7 +512,13 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
               className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {saving ? 'Salvando...' : isEdit ? 'Salvar Alterações' : 'Cadastrar Questão'}
+              {saving
+                ? 'Salvando...'
+                : draftMode
+                  ? 'Salvar na Prévia'
+                  : isEdit
+                    ? 'Salvar Alterações'
+                    : 'Cadastrar Questão'}
             </button>
           </div>
         </form>
