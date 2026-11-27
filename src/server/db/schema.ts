@@ -130,6 +130,12 @@ export const questionBatchesTable = pgTable(
   ],
 );
 
+/**
+ * A coluna gerada `search_vector` e o índice GIN `questions_search_idx` são
+ * criados apenas em `drizzle/0003_question_scale.sql` (Drizzle não os inferiria
+ * com `translate()`). Antes de gerar uma nova migração, reconcilie o snapshot:
+ * veja `docs/data-model.md` e `docs/runbooks/question-scale.md`.
+ */
 export const questionsTable = pgTable(
   'questions',
   {

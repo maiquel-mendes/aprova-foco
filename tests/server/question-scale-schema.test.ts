@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from '../helpers/test-db.ts';
 
@@ -31,6 +33,21 @@ describe('schema escalável de questões em PGlite', () => {
 
   afterAll(async () => {
     await testDb.close();
+  });
+
+  it('mantém a coluna gerada e o índice GIN apenas na migração SQL', () => {
+    const migration = fs.readFileSync(
+      fileURLToPath(new URL('../../drizzle/0003_question_scale.sql', import.meta.url)),
+      'utf8',
+    );
+    expect(migration).toMatch(/"search_vector" tsvector\s+GENERATED ALWAYS AS/);
+    expect(migration).toMatch(/USING gin \("search_vector"\)/);
+
+    const schemaSource = fs.readFileSync(
+      fileURLToPath(new URL('../../src/server/db/schema.ts', import.meta.url)),
+      'utf8',
+    );
+    expect(schemaSource).toMatch(/criados apenas em `drizzle\/0003_question_scale\.sql`/);
   });
 
   it('mantém chave canônica única para evitar duplicatas no banco', async () => {

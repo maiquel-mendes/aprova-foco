@@ -69,10 +69,12 @@ import {
   buildQuestionWarnings,
   canonicalQuestionKey,
   canScoreQuestion,
+  checkAnswerKeyDivergence,
   normalizeSearchText,
   sourceLabelFor,
 } from '../questions/curation.ts';
 import {
+  pgArchiveQuestion,
   pgEnsureQuestionBatch,
   pgFinishQuestionBatch,
   pgSaveRawItems,
@@ -707,7 +709,8 @@ export async function pgQueryQuestions(
     }
   }
 
-  let total = pageIds.length;
+  // includeTotal=0 evita COUNT(*); total volta zerado (não é número de itens da página).
+  let total = 0;
   if (filters.includeTotal !== false) {
     const baseWhere = baseConditions.length > 0 ? and(...baseConditions) : undefined;
     const [countRow] = await db.select({ value: count() }).from(questionsTable).where(baseWhere);
@@ -723,18 +726,22 @@ export async function pgQueryQuestions(
   };
 }
 
-export async function pgFetchOfflinePack(limitCount = 100): Promise<QuestionItem[]> {
-  const db = getPgDb();
-  const limit = Math.max(1, Math.min(500, Math.round(Number(limitCount) || 100)));
-  const scoreable = or(
+/** Tradução SQL de `canScoreQuestion`: gabarito, inferência aprovada ou legado. */
+function scoreableQuestionFilter() {
+  return or(
     isNull(questionsTable.answerOrigin),
     eq(questionsTable.answerOrigin, 'answer_key'),
     and(eq(questionsTable.answerOrigin, 'ai_inferred'), isNotNull(questionsTable.answerApprovedBy)),
-  );
+  )!;
+}
+
+export async function pgFetchOfflinePack(limitCount = 100): Promise<QuestionItem[]> {
+  const db = getPgDb();
+  const limit = Math.max(1, Math.min(500, Math.round(Number(limitCount) || 100)));
   const rows = await db
     .select()
     .from(questionsTable)
-    .where(and(eq(questionsTable.status, 'approved'), scoreable!))
+    .where(and(eq(questionsTable.status, 'approved'), scoreableQuestionFilter()))
     .orderBy(desc(questionsTable.createdAt))
     .limit(limit);
   return rows.map((r) => mapQuestion(r, null));
@@ -866,23 +873,20 @@ export async function pgUpdateQuestion(
   return mapQuestion(updated, null);
 }
 
-/** Exclusão lógica: histórico, tentativas e auditoria permanecem consultáveis. */
+/**
+ * Exclusão lógica: histórico, tentativas e auditoria permanecem consultáveis.
+ * Com revisor autenticado, vale a mesma regra de independência da curadoria.
+ */
 export async function pgDeleteQuestion(questionId: string, reviewerId?: string): Promise<void> {
+  if (reviewerId) {
+    await pgArchiveQuestion(questionId, reviewerId);
+    return;
+  }
   const db = getPgDb();
-  const [updated] = await db
+  await db
     .update(questionsTable)
     .set({ status: 'archived', version: sql`${questionsTable.version} + 1`, updatedAt: new Date() })
-    .where(eq(questionsTable.id, questionId))
-    .returning({ version: questionsTable.version });
-  if (!updated) return;
-  if (reviewerId) {
-    await db.insert(questionRevisionsTable).values({
-      questionId,
-      editorId: reviewerId,
-      version: updated.version,
-      snapshot: { decision: 'archived' },
-    });
-  }
+    .where(eq(questionsTable.id, questionId));
 }
 
 export async function pgSubmitAttempt(
@@ -1074,6 +1078,9 @@ export async function pgCommitPdfQuestions(
         1,
         5,
       );
+      const answerKeyApplied = (item as { answerKeyApplied?: boolean }).answerKeyApplied === true;
+      const divergence = checkAnswerKeyDivergence(item.aiSuggestion, correctOption);
+      const answerOrigin = answerKeyApplied ? 'answer_key' : 'ai_inferred';
       return {
         code: `PDF-${cleanBoard.slice(0, 3).toUpperCase()}-${stamp}-${idx + 1}`,
         board: cleanBoard,
@@ -1093,11 +1100,17 @@ export async function pgCommitPdfQuestions(
         origin,
         sourceKind,
         status: 'in_review',
-        answerOrigin: 'ai_inferred',
-        aiSuggestion: item.aiSuggestion ? clampStr(item.aiSuggestion, '', 0, 5) || null : null,
+        answerOrigin,
+        aiSuggestion: divergence.diverged
+          ? divergence.inferredOption
+          : item.aiSuggestion
+            ? clampStr(item.aiSuggestion, '', 0, 5) || null
+            : null,
         warnings: buildQuestionWarnings({
           hasAnswerKey: Boolean(payload.hasAnswerKey),
-          hasInferredAnswer: true,
+          hasInferredAnswer: !answerKeyApplied,
+          diverged: divergence.diverged,
+          confidence: (item as { answerConfidence?: number }).answerConfidence ?? null,
         }),
         canonicalKey: canonicalQuestionKey(item.statement, validOpts),
         batchId: batch.id,
@@ -1372,7 +1385,13 @@ export async function pgSubmitMockExam(
     ? await db
         .select()
         .from(questionsTable)
-        .where(and(inArray(questionsTable.id, ids), eq(questionsTable.status, 'approved')))
+        .where(
+          and(
+            inArray(questionsTable.id, ids),
+            eq(questionsTable.status, 'approved'),
+            scoreableQuestionFilter(),
+          ),
+        )
     : [];
   const qMap = new Map(qRows.map((q) => [q.id, q]));
   const orderedQuestions = ids
@@ -1391,6 +1410,7 @@ export async function pgSubmitMockExam(
     correctOption: string;
     isCorrect: boolean;
     commentary: string;
+    sourceLabel: string;
   }[] = [];
 
   const perQSec = Math.max(
@@ -1442,6 +1462,7 @@ export async function pgSubmitMockExam(
       correctOption: q.correctOption,
       isCorrect,
       commentary: q.commentary,
+      sourceLabel: sourceLabelFor(q.origin, q.sourceKind, q.answerOrigin),
     });
   }
 
@@ -1512,13 +1533,18 @@ export async function pgSubmitMockExam(
     })
     .returning();
 
-  const updatedUser = await addXpAndCheckStreak(userId, 100);
-  await awardAchievementIfMissing(
-    userId,
-    'simulado_finisher',
-    'Maratonista de Simulado',
-    'Concluiu um simulado cronometrado completo com diagnóstico.',
-  );
+  const scored = orderedQuestions.some((question) => canScoreQuestion(question));
+  const updatedUser = scored
+    ? await addXpAndCheckStreak(userId, 100)
+    : await pgFindUserById(userId);
+  if (scored) {
+    await awardAchievementIfMissing(
+      userId,
+      'simulado_finisher',
+      'Maratonista de Simulado',
+      'Concluiu um simulado cronometrado completo com diagnóstico.',
+    );
+  }
 
   return {
     exam: {
@@ -1537,6 +1563,7 @@ export async function pgSubmitMockExam(
       createdAt: examRow.createdAt.toISOString(),
     },
     detailedResults,
+    scored,
     user: updatedUser,
   };
 }

@@ -9,6 +9,7 @@ const REVIEWER_ID = '22222222-2222-4222-8222-222222222222';
 const state = vi.hoisted(() => ({
   sessionUserId: null as string | null,
   db: null as any,
+  deleteQuestion: null as ((id: string, uid?: string) => Promise<void>) | null,
 }));
 
 vi.mock('../../src/server/db/client.ts', () => ({
@@ -29,7 +30,11 @@ vi.mock('../../src/server/auth/index.ts', () => ({
 }));
 
 vi.mock('../../src/server/repositories/PostgresRepository.ts', () => ({
-  getPostgresServerRepositories: () => ({}),
+  getPostgresServerRepositories: () => ({
+    questions: {
+      delete: (id: string, context?: { uid?: string }) => state.deleteQuestion!(id, context?.uid),
+    },
+  }),
 }));
 
 process.env.APP_URL = APP_URL;
@@ -42,6 +47,8 @@ const testDb = await import('../helpers/test-db.ts').then((helper) => helper.cre
 state.db = testDb.db;
 const schema = await import('../../src/server/db/schema.ts');
 const { createAppServer } = await import('../../src/server/app.ts');
+const { pgDeleteQuestion } = await import('../../src/server/repositories/postgres.ts');
+state.deleteQuestion = pgDeleteQuestion;
 
 const headers = {
   origin: APP_URL,
@@ -167,6 +174,100 @@ describe('rotas de curadoria de questões', () => {
     expect(revisions[0]?.editorId).toBe(REVIEWER_ID);
     const reviews = await testDb.db.select().from(schema.questionReviewsTable);
     expect(reviews[0]?.decision).toBe('answer_approved');
+
+    await closeServer();
+  });
+
+  it('impede publicar resposta inferida sem aprovação prévia', async () => {
+    const question = await seedQuestion(AUTHOR_ID);
+    await setSession(REVIEWER_ID);
+
+    const response = await fetch(`${baseUrl}/api/v1/questions/${question.id}/review`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ decision: 'approved' }),
+    });
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: string };
+    expect(body.error).toMatch(/aprovada antes/);
+
+    const rows = await testDb.db.select().from(schema.questionsTable);
+    expect(rows[0]?.status).toBe('in_review');
+
+    await closeServer();
+  });
+
+  it('preserva a proveniência do gabarito ao aprovar resposta', async () => {
+    const question = await seedQuestion(AUTHOR_ID);
+    await testDb.db
+      .update(schema.questionsTable)
+      .set({ answerOrigin: 'answer_key' })
+      .where(eq(schema.questionsTable.id, question.id));
+    await setSession(REVIEWER_ID);
+
+    const response = await fetch(`${baseUrl}/api/v1/questions/${question.id}/approve-answer`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    expect(response.status).toBe(200);
+
+    const rows = await testDb.db.select().from(schema.questionsTable);
+    expect(rows[0]?.answerOrigin).toBe('answer_key');
+    expect(rows[0]?.answerApprovedBy).toBe(REVIEWER_ID);
+
+    await closeServer();
+  });
+
+  it('impede que o autor arquive a própria questão via DELETE', async () => {
+    const question = await seedQuestion(AUTHOR_ID);
+    await setSession(AUTHOR_ID);
+
+    const response = await fetch(`${baseUrl}/api/v1/questions/${question.id}`, {
+      method: 'DELETE',
+      headers,
+    });
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: string };
+    expect(body.error).toMatch(/independente/);
+
+    const rows = await testDb.db.select().from(schema.questionsTable);
+    expect(rows[0]?.status).toBe('in_review');
+
+    await closeServer();
+  });
+
+  it('impede que o autor do lote revise questão criada por outro usuário', async () => {
+    const question = await seedQuestion(REVIEWER_ID);
+    await testDb.db
+      .update(schema.questionsTable)
+      .set({ answerOrigin: 'answer_key', status: 'in_review' })
+      .where(eq(schema.questionsTable.id, question.id));
+    const [batch] = await testDb.db
+      .insert(schema.questionBatchesTable)
+      .values({
+        idempotencyKey: `batch-${question.id}`,
+        origin: 'official_exam',
+        sourceKind: 'concurso',
+        requestedCount: 1,
+        importedCount: 1,
+        createdBy: AUTHOR_ID,
+      })
+      .returning();
+    await testDb.db
+      .update(schema.questionsTable)
+      .set({ batchId: batch.id })
+      .where(eq(schema.questionsTable.id, question.id));
+    await setSession(AUTHOR_ID);
+
+    const response = await fetch(`${baseUrl}/api/v1/questions/${question.id}/review`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ decision: 'approved' }),
+    });
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: string };
+    expect(body.error).toMatch(/independente/);
 
     await closeServer();
   });

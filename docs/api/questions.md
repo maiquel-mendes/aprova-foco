@@ -8,7 +8,7 @@ Lista paginada do acervo.
 
 | Parâmetro | Tipo | Descrição |
 |---|---|---|
-| `board`, `career`, `subject`, `topic`, `difficulty` | string | Filtros estruturados |
+| `board`, `career`, `subject`, `difficulty` | string | Filtros estruturados (`topic` é pesquisável via `search`) |
 | `sourceType` | string | `curated`, `pdf_import`, `portal_scrape`, … |
 | `status` | string | Estado da **resposta do aluno** (`approved`, `wrong`, …) |
 | `reviewStatus` | string | Estado **editorial** (`draft`, `in_review`, `approved`, `archived`, …) |
@@ -23,8 +23,9 @@ Resposta:
 
 ```json
 {
-  "items": [ { "id": "uuid", "code": "Q-1", "statement": "...", "sourceLabel": "Prova oficial · gabarito" } ],
-  "limit": 20,
+  "questions": [
+    { "id": "uuid", "code": "Q-1", "statement": "...", "sourceLabel": "Prova oficial · gabarito" }
+  ],
   "total": 1234,
   "nextCursor": "eyJjcmVhdGVkQXQiOi4uLiwidWlkIjoiLi4uIn0",
   "hasMore": true
@@ -33,7 +34,7 @@ Resposta:
 
 Erros: `400 Cursor inválido.`, `401` sem sessão.
 
-> `total` é omitido/zero quando `includeTotal=0`. Não use `total` para paginar em feed infinito.
+> `total` volta `0` quando `includeTotal=0` (o `COUNT(*)` não é executado). Não use `total` para paginar em feed infinito; use `nextCursor`/`hasMore`.
 
 ## `GET /questions/:id`
 

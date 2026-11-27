@@ -527,6 +527,11 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
               >
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    {q.sourceLabel && (
+                      <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                        {q.sourceLabel}
+                      </span>
+                    )}
                     <span className="font-mono-num font-semibold text-slate-700 dark:text-slate-200">
                       {q.code}
                     </span>

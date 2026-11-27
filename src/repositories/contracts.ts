@@ -261,7 +261,10 @@ export interface MockExamSubmitResult {
     correctOption: string;
     isCorrect: boolean;
     commentary: string;
+    sourceLabel?: string;
   }[];
+  /** `false` quando nenhuma questão do simulado tinha autoridade de resposta. */
+  scored?: boolean;
   user: UserProfile | null;
 }
 
