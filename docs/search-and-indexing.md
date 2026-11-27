@@ -27,7 +27,7 @@ search_vector @@ websearch_to_tsquery(
 
 `code`, `subject`, `topic`, `organ`, `statement`, `commentary`.
 
-Filtros estruturados (não fazem parte do `search_vector`): `status`, `reviewStatus`, `board`, `career`, `subject`, `difficulty`, `origin`, `sourceKind`. `topic` entra apenas no texto pesquisável; `year` é exibido no cartão, mas não é filtro nem termo indexado.
+Filtros estruturados (não fazem parte do `search_vector`): `status`, `reviewStatus`, `board`, `career`, `subject`, `difficulty`, `origin`, `sourceKind`. `topic` entra apenas no texto pesquisável. `year` é exibido no cartão, mas não é filtro nem termo do `search_vector` (participa apenas do índice composto de filtros).
 
 > **Nota**: `subject` aparece nos dois lugares — como filtro exato e como texto pesquisável. Use `subject=` para igualdade e `search=` para termos. `topic` é apenas texto pesquisável, não filtro exato.
 

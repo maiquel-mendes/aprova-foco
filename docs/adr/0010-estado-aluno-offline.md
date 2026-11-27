@@ -12,7 +12,7 @@ Antes desta decisão, o estado do aluno (acertos, bookmark, última resposta) vi
 
 1. **Estado consolidado**: `user_question_state` com PK `(user_id, question_id)` guarda `is_correct`, `is_bookmarked`, `attempt_count` e `last_selected_option`. Todo submit (online, simulado ou offline) faz upsert. Bookmark é intenção explícita: `PUT /questions/:id/bookmark` atribui o valor exato (marcar ou desmarcar), funciona sem tentativa prévia e não é alterado por erro em simulado. No submit com `isBookmarked` ausente, o estado anterior é preservado.
 2. **Pontuação condicionada à autoridade**: XP, streak e conquistas só são concedidos quando `canScoreQuestion()` é verdadeiro. Questão em revisão ou com resposta inferida não aprovada registra a tentativa, devolve `scored: false` e `xpEarned: 0`.
-3. **Pacote offline filtrado**: `pgFetchOfflinePack` traz no máximo 100 itens, apenas `status='approved'` e pontuáveis. Questões em curadoria não vazam para o dispositivo.
+3. **Pacote offline filtrado**: a API expõe no máximo 100 itens (padrão da rota; `pgFetchOfflinePack` aceita até 500 por parâmetro), apenas `status='approved'` e pontuáveis. Questões em curadoria não vazam para o dispositivo.
 4. **Sincronização incremental**: cada tentativa enviada com sucesso é removida individualmente do IndexedDB (`removePendingAttempt`); tentativas cuja questão não foi encontrada permanecem na fila. `profileId` e `isBookmarked` são preservados do enfileiramento até o submit.
 5. **Simulado**: usa apenas ids aprovados, limita a 200 questões e atualiza o mesmo estado consolidado, sem carregar o acervo em memória.
 
