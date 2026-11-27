@@ -52,7 +52,7 @@ Resposta inclui `isCorrect`, `correctOption`, `commentary`, `xpEarned`, `scored`
 
 ## `GET /questions/offline-pack`
 
-Pacote com no máximo 500 questões `approved` e pontuáveis. Usado pelo IndexedDB; itens em curadoria nunca aparecem.
+Pacote com no máximo 100 questões `approved` e pontuáveis. Usado pelo IndexedDB; itens em curadoria nunca aparecem.
 
 ## Rotas de curadoria (`admin`/`editor`)
 

@@ -10,11 +10,11 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 |---|---|
 | Produto | AprovaFoco — plataforma de preparação para concursos (questões, simulados, diagnóstico adaptativo, comunidade, PWA offline) |
 | Repositório | `https://github.com/maiquel-mendes/aprova-foco.git` |
-| Branch padrão | `main`; toda alteração entra por branch e merge `--no-ff`; sem tags |
+| Branch padrão | `main`; toda alteração entra por branch e merge `--no-ff`; releases com tags anotadas SemVer (`vX.Y.Z`) |
 | Idioma da UI e da documentação | Português do Brasil (pt-BR) |
 | Idioma dos commits | Inglês no assunto (`chore: remove firebase dual-driver`) |
 | Nome no `package.json` | `aprovafoco` |
-| Versão no `package.json` | `0.1.0` (SemVer, fase inicial `0.x`) |
+| Versão no `package.json` | `0.2.0` (SemVer, fase inicial `0.x`) |
 | Gerenciador de lockfile | npm + `package-lock.json` (ADR-0003; `bun.lock` removido) |
 
 ---

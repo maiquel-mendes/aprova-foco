@@ -75,7 +75,7 @@ Qualquer outra combinação registra tentativa, mas não concede XP, streak ou c
 - `pgUpdateQuestion(..., editorId)` exige revisor independente, usa lock otimista por `version` e grava snapshot. Se enunciado, opções ou gabarito mudarem, a aprovação anterior é invalidada (`answer_approved_by=null`, `status='in_review'`) e registrada como `answer_invalidated`.
 - Revisor não pode ser `createdByUserId` nem `batchCreatedBy` da questão — vale para aprovar, rejeitar, arquivar, editar e decidir duplicata. Decisões e edições são atômicas: UPDATE com lock por `version`, auditoria e snapshot na mesma transação.
 - `answerConfidence`, `answerApprovedBy`, `answerApprovedAt` e `aiSuggestion` são internos: `mapQuestion` só os inclui em respostas para `admin`/`editor`.
-- A migração 0003 faz backfill de `user_question_state` a partir de `question_attempts` (última resposta, `bool_or` de bookmark e contagem). Daí em diante, bookmark é controlado apenas por `PUT /questions/:id/bookmark` (atribuição exata); responder errado não marca favorito.
+- A migração 0003 faz backfill de `user_question_state` a partir de `question_attempts` (última resposta, `bool_or` de bookmark e contagem). Daí em diante, bookmark é controlado por `PUT /questions/:id/bookmark` (atribuição exata) e preservado nos submits que omitem o campo; responder errado não marca favorito.
 
 ## Migrações
 
