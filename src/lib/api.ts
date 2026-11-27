@@ -1,3 +1,5 @@
+import { reportDevLog } from './dev-logs.ts';
+
 function resolveApiUrl(path: string): string {
   const base = (import.meta.env.VITE_API_BASE_URL || '').trim();
   if (!base) return path;
@@ -20,7 +22,12 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
 
   if (!res.ok) {
     const errPayload = await res.json().catch(() => ({}));
-    throw new Error(errPayload?.error || `Falha na requisição (${res.status}).`);
+    const message = errPayload?.error || `Falha na requisição (${res.status}).`;
+    reportDevLog(
+      'warn',
+      `${options.method || 'GET'} ${path.split('?')[0]} → ${res.status}: ${message}`,
+    );
+    throw new Error(message);
   }
 
   return res.json() as Promise<T>;

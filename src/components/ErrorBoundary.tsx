@@ -1,4 +1,5 @@
 import React from 'react';
+import { reportDevLog } from '../lib/dev-logs.ts';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -21,7 +22,11 @@ export class ErrorBoundary extends React.Component<
     };
   }
 
-  override componentDidCatch(error: Error) {
+  override componentDidCatch(error: Error, info: React.ErrorInfo) {
+    reportDevLog('error', `Erro de render: ${error.message}`, {
+      stack: error.stack,
+      componentStack: info.componentStack,
+    });
     console.error('Uncaught UI error:', error);
   }
 

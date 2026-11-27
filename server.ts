@@ -3,6 +3,14 @@ import path from 'node:path';
 import express from 'express';
 import { createAppServer } from './src/server/app.ts';
 import { ensureAuthBootstrapState } from './src/server/auth/bootstrap.ts';
+import {
+  installConsoleCapture,
+  installProcessErrorCapture,
+  pushDevLog,
+} from './src/server/dev-log.ts';
+
+installConsoleCapture();
+installProcessErrorCapture();
 
 async function startServer() {
   await ensureAuthBootstrapState();
@@ -35,4 +43,13 @@ async function startServer() {
   });
 }
 
-startServer();
+startServer().catch((error: unknown) => {
+  pushDevLog({
+    source: 'backend',
+    level: 'error',
+    message: `Falha ao iniciar o servidor: ${error instanceof Error ? error.message : String(error)}`,
+    context: { stack: error instanceof Error ? error.stack : undefined },
+  });
+  console.error('Falha ao iniciar o servidor:', error);
+  process.exitCode = 1;
+});
