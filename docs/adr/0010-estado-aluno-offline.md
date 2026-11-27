@@ -34,6 +34,7 @@ Antes desta decisão, o estado do aluno (acertos, bookmark, última resposta) vi
 ## Verificação de aceite
 
 - Teste PGlite: upsert mantém uma única linha por par, preserva bookmark e incrementa `attempt_count`.
-- Teste de rota: tentativa em questão não aprovada retorna `scored=false` e não altera XP.
-- Com offline ativo, responder e sincronizar preserva perfil e bookmark; falha de uma questão não apaga as demais da fila.
+- Teste de migração: `user_question_state` é preenchido a partir de `question_attempts` existentes (última resposta, `bool_or` de bookmark e contagem).
+- Teste de repositório: `pgSubmitAttempt` em questão `in_review` devolve `scored=false`, `xpEarned=0` e não altera XP.
+- Com offline ativo, responder e sincronizar preserva perfil e bookmark; falha isolada não apaga as demais da fila e o contador é recalculado no `finally`.
 - `npm run check`, `npm run typecheck`, `npm test`, `npm run build`, `git diff --check` verdes.

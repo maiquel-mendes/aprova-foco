@@ -213,7 +213,8 @@ export async function pgListReviewQueue(limitCount = 50): Promise<ReviewQueueIte
   }));
 }
 
-async function assertCanReview(
+/** Gate único de revisão independente, reutilizado por decisões e edições. */
+export async function assertCanReview(
   db: ReturnType<typeof getPgDb>,
   questionId: string,
   reviewerId: string,
@@ -225,6 +226,10 @@ async function assertCanReview(
       answerOrigin: questionsTable.answerOrigin,
       answerApprovedBy: questionsTable.answerApprovedBy,
       version: questionsTable.version,
+      status: questionsTable.status,
+      correctOption: questionsTable.correctOption,
+      optionsJson: questionsTable.optionsJson,
+      statement: questionsTable.statement,
     })
     .from(questionsTable)
     .leftJoin(questionBatchesTable, eq(questionsTable.batchId, questionBatchesTable.id))

@@ -139,3 +139,20 @@ GENERATED ALWAYS AS (
 ) STORED;
 --> statement-breakpoint
 CREATE INDEX "questions_search_idx" ON "questions" USING gin ("search_vector");
+--> statement-breakpoint
+-- Backfill do estado consolidado: o histórico anterior vivia apenas em
+-- question_attempts. Sem isso, filtros de acerto/erro/bookmark ignorariam
+-- tudo que o aluno respondeu antes desta migração.
+INSERT INTO "user_question_state"
+  ("user_id", "question_id", "is_correct", "is_bookmarked", "attempt_count", "last_selected_option", "updated_at")
+SELECT
+  "user_id",
+  "question_id",
+  (array_agg("is_correct" ORDER BY "created_at" DESC, "id" DESC))[1] AS "is_correct",
+  bool_or("is_bookmarked") AS "is_bookmarked",
+  count(*)::integer AS "attempt_count",
+  (array_agg("selected_option" ORDER BY "created_at" DESC, "id" DESC))[1] AS "last_selected_option",
+  max("created_at") AS "updated_at"
+FROM "question_attempts"
+GROUP BY "user_id", "question_id"
+ON CONFLICT ("user_id", "question_id") DO NOTHING;

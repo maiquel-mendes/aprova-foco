@@ -16,13 +16,18 @@ vi.mock('../../src/server/db/seed.ts', () => ({
 const testDb = await import('../helpers/test-db.ts').then((helper) => helper.createTestDb());
 state.db = testDb.db;
 const schema = await import('../../src/server/db/schema.ts');
-const { pgFetchOfflinePack, pgSubmitMockExam } = await import(
+const { pgFetchOfflinePack, pgQueryQuestions, pgSubmitAttempt, pgSubmitMockExam } = await import(
   '../../src/server/repositories/postgres.ts'
 );
 
 const USER_ID = '33333333-3333-4333-8333-333333333333';
 
-async function seedQuestion(code: string, answerOrigin: string | null, approved: boolean) {
+async function seedQuestion(
+  code: string,
+  answerOrigin: string | null,
+  approved: boolean,
+  status = 'approved',
+) {
   const [question] = await testDb.db
     .insert(schema.questionsTable)
     .values({
@@ -42,7 +47,7 @@ async function seedQuestion(code: string, answerOrigin: string | null, approved:
       correctOption: 'A',
       commentary: 'Comentário.',
       sourceType: 'pdf_import',
-      status: 'approved',
+      status,
       answerOrigin,
       answerApprovedBy: approved ? USER_ID : null,
     })
@@ -112,5 +117,59 @@ describe('pontuação autorizada em simulado e pacote offline', () => {
     expect(result.detailedResults).toHaveLength(0);
     expect(result.scored).toBe(false);
     expect(result.user?.xp).toBe(0);
+  });
+
+  it('não pontua tentativa isolada em questão fora do estado aprovado', async () => {
+    const question = await seedQuestion('Q-REV', 'ai_inferred', false, 'in_review');
+
+    const result = await pgSubmitAttempt(USER_ID, {
+      questionId: question.id,
+      selectedOption: 'A',
+    });
+
+    expect(result.scored).toBe(false);
+    expect(result.xpEarned).toBe(0);
+    expect(result.user?.xp).toBe(0);
+  });
+
+  it('pagina por cursor sem perder linhas com microsegundos iguais', async () => {
+    const questions = [];
+    for (let i = 0; i < 5; i += 1) {
+      questions.push(await seedQuestion(`Q-P${i}`, null, false));
+    }
+    for (const question of questions) {
+      await testDb.pg.query(
+        "UPDATE questions SET created_at = '2026-11-27 12:00:00.123456+00' WHERE id = $1",
+        [question.id],
+      );
+    }
+
+    const first = await pgQueryQuestions(USER_ID, {
+      limitCount: 2,
+      includeTotal: false,
+      viewerRole: 'user',
+    });
+    expect(first.questions).toHaveLength(2);
+    expect(first.total).toBe(0);
+    expect(first.hasMore).toBe(true);
+    expect(first.nextCursor).toBeTruthy();
+
+    const second = await pgQueryQuestions(USER_ID, {
+      limitCount: 2,
+      includeTotal: false,
+      viewerRole: 'user',
+      cursor: first.nextCursor!,
+    });
+    const third = await pgQueryQuestions(USER_ID, {
+      limitCount: 2,
+      includeTotal: false,
+      viewerRole: 'user',
+      cursor: second.nextCursor!,
+    });
+
+    const ids = [...first.questions, ...second.questions, ...third.questions].map((q) => q.id);
+    expect(new Set(ids).size).toBe(5);
+    expect(third.hasMore).toBe(false);
+    expect(third.nextCursor).toBeNull();
   });
 });

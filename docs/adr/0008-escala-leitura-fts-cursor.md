@@ -12,9 +12,9 @@ A suíte roda em PGlite, que não fornece `unaccent` nem `pg_trgm`; o ambiente d
 
 ## Decisão
 
-1. **Filtros e ordenação no banco**: `status`, `reviewStatus`, `board`, `career`, `subject`, `topic`, `year`, `difficulty`, `origin`, `sourceKind`, `search` e visibilidade por papel viram condições SQL; `LIMIT` e `ORDER BY` são executados pelo Postgres.
+1. **Filtros e ordenação no banco**: `status`, `reviewStatus`, `board`, `career`, `subject`, `difficulty`, `origin`, `sourceKind`, `search` e visibilidade por papel viram condições SQL. `topic` e `year` são campos de texto pesquisável via `search`, não filtros exatos. `LIMIT` e `ORDER BY` são executados pelo Postgres.
 2. **Busca textual nativa**: coluna gerada `search_vector tsvector` (`to_tsvector('portuguese', translate(...))`) com índice GIN. A remoção de acentos usa `translate()` explícito para funcionar em PGlite; a consulta usa `websearch_to_tsquery('portuguese', ...)` com a mesma normalização.
-3. **Paginação por cursor**: `(created_at, id)` codificado em base64url. `nextCursor` e `hasMore` substituem `offset` no feed infinito. `limit`/`total` são mantidos por compatibilidade; `includeTotal=0` suprime o `COUNT(*)`.
+3. **Paginação por cursor**: `(created_at, id)` codificado em base64url. O timestamp vem de `created_at::text` para preservar microsegundos — `Date.toISOString()` trunca para ms e saltaria linhas de um mesmo lote. `nextCursor` e `hasMore` substituem `offset` no feed infinito. `limit`/`total` são mantidos por compatibilidade; `includeTotal=0` suprime o `COUNT(*)` e devolve `total=0`.
 4. **Attempts da página**: a consulta de estado do aluno usa `inArray(questionId, idsDaPagina)` — nunca varre o histórico completo.
 5. **Simulado limitado**: `pgSubmitMockExam` busca no máximo 200 ids com `inArray`, exige `status='approved'` e nunca materializa o banco inteiro.
 6. **Benchmark reproduzível**: `npm run bench:questions` gera 100k linhas sintéticas em banco de desenvolvimento e imprime `EXPLAIN (ANALYZE, BUFFERS)` para feed, FTS e contagem.

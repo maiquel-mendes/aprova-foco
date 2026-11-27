@@ -64,7 +64,7 @@ Na área **Admin & Coletas → Curadoria**:
 | Duplicatas | `GET /api/v1/questions/duplicates`, `POST /:id/decide` | `merge` ou `keep_both` |
 | Auditoria | `GET /api/v1/questions/:id/revisions` | Snapshots por versão |
 
-Todas exigem sessão e papel `admin` ou `editor`.
+Todas exigem sessão e papel `admin` ou `editor`. A edição (`PUT`) também exige revisor independente; alterar enunciado, opções ou gabarito invalida a aprovação anterior e devolve o item para `in_review`.
 
 ## Idempotência
 

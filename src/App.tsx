@@ -115,25 +115,30 @@ function AppShell() {
     try {
       const cached = await loadOfflineQuestions().catch(() => []);
       const cloudPack = await repos.questions.fetchOfflinePack().catch(() => []);
-      const qMap = new Map([...cloudPack, ...cached].map((q) => [q.id, q]));
+      // A versão da nuvem prevalece sobre o cache antigo (rótulos atualizados).
+      const qMap = new Map([...cached, ...cloudPack].map((q) => [q.id, q]));
 
       for (const att of pending) {
         const question = qMap.get(att.questionId);
         if (!question) continue;
-        await repos.questions.submitAttempt(sessionUser.uid, {
-          question,
-          selectedOption: att.selectedOption,
-          timeSpentSec: att.timeSpentSec,
-          profileId: att.profileId ?? null,
-          isBookmarked: Boolean(att.isBookmarked),
-        });
+        try {
+          await repos.questions.submitAttempt(sessionUser.uid, {
+            question,
+            selectedOption: att.selectedOption,
+            timeSpentSec: att.timeSpentSec,
+            profileId: att.profileId ?? null,
+            isBookmarked: Boolean(att.isBookmarked),
+          });
+        } catch {
+          // Falha isolada não descarta a tentativa nem bloqueia as próximas.
+          continue;
+        }
         if (att.id !== undefined) await removePendingAttempt(att.id);
       }
-
+    } finally {
       const remaining = await getPendingAttempts().catch(() => []);
       setPendingOfflineCount(remaining.length);
-      await loadAccountState();
-    } finally {
+      await loadAccountState().catch(() => {});
       setIsSyncingOffline(false);
     }
   }, [isOnline, sessionUser, repos, loadAccountState]);

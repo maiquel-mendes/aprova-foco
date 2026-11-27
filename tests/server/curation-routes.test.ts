@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   sessionUserId: null as string | null,
   db: null as any,
   deleteQuestion: null as ((id: string, uid?: string) => Promise<void>) | null,
+  updateQuestion: null as ((id: string, data: any, uid?: string) => Promise<unknown>) | null,
 }));
 
 vi.mock('../../src/server/db/client.ts', () => ({
@@ -33,6 +34,8 @@ vi.mock('../../src/server/repositories/PostgresRepository.ts', () => ({
   getPostgresServerRepositories: () => ({
     questions: {
       delete: (id: string, context?: { uid?: string }) => state.deleteQuestion!(id, context?.uid),
+      update: (id: string, data: any, context?: { uid?: string }) =>
+        state.updateQuestion!(id, data, context?.uid),
     },
   }),
 }));
@@ -47,8 +50,11 @@ const testDb = await import('../helpers/test-db.ts').then((helper) => helper.cre
 state.db = testDb.db;
 const schema = await import('../../src/server/db/schema.ts');
 const { createAppServer } = await import('../../src/server/app.ts');
-const { pgDeleteQuestion } = await import('../../src/server/repositories/postgres.ts');
+const { pgDeleteQuestion, pgUpdateQuestion } = await import(
+  '../../src/server/repositories/postgres.ts'
+);
 state.deleteQuestion = pgDeleteQuestion;
+state.updateQuestion = pgUpdateQuestion;
 
 const headers = {
   origin: APP_URL,
@@ -268,6 +274,70 @@ describe('rotas de curadoria de questões', () => {
     expect(response.status).toBe(400);
     const body = (await response.json()) as { error: string };
     expect(body.error).toMatch(/independente/);
+
+    await closeServer();
+  });
+
+  const editPayload = (correctOption: string) => ({
+    board: 'FGV',
+    career: 'Direito',
+    subject: 'Direito Constitucional',
+    topic: 'Direitos fundamentais',
+    organ: 'FGV',
+    year: 2025,
+    difficulty: 'Média',
+    questionType: 'multiple_choice',
+    statement: 'Questão de teste sobre direitos fundamentais.',
+    optionsJson: [
+      { key: 'A', text: 'Correta' },
+      { key: 'B', text: 'Incorreta' },
+    ],
+    correctOption,
+    commentary: 'Comentário de teste.',
+  });
+
+  it('impede que o autor edite a própria questão', async () => {
+    const question = await seedQuestion(AUTHOR_ID);
+    await setSession(AUTHOR_ID);
+
+    const response = await fetch(`${baseUrl}/api/v1/questions/${question.id}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(editPayload('A')),
+    });
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: string };
+    expect(body.error).toMatch(/independente/);
+
+    await closeServer();
+  });
+
+  it('invalida aprovação quando o gabarito é alterado', async () => {
+    const question = await seedQuestion(AUTHOR_ID);
+    await setSession(REVIEWER_ID);
+    const approved = await fetch(`${baseUrl}/api/v1/questions/${question.id}/approve-answer`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    expect(approved.status).toBe(200);
+
+    const edited = await fetch(`${baseUrl}/api/v1/questions/${question.id}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(editPayload('B')),
+    });
+    expect(edited.status).toBe(200);
+
+    const [row] = await testDb.db
+      .select()
+      .from(schema.questionsTable)
+      .where(eq(schema.questionsTable.id, question.id));
+    expect(row.status).toBe('in_review');
+    expect(row.answerApprovedBy).toBeNull();
+    expect(row.answerOrigin).toBe('ai_inferred');
+    const reviews = await testDb.db.select().from(schema.questionReviewsTable);
+    expect(reviews.some((review) => review.decision === 'answer_invalidated')).toBe(true);
 
     await closeServer();
   });

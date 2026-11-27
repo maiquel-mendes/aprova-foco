@@ -57,7 +57,7 @@ async function main() {
        statement, options_json, correct_option, commentary, 'benchmark',
        'official_exam', 'concurso', 'approved', 'answer_key', canonical_key
      FROM generated
-     ON CONFLICT (canonical_key) DO NOTHING
+     ON CONFLICT DO NOTHING
      RETURNING 'ok' AS inserted`,
     [total],
   );

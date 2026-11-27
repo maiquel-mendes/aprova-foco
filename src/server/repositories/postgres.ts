@@ -5,10 +5,12 @@ import {
   desc,
   eq,
   exists,
+  getTableColumns,
   inArray,
   isNotNull,
   isNull,
   lt,
+  ne,
   notExists,
   or,
   sql,
@@ -56,6 +58,7 @@ import {
   mockExamsTable,
   pdfImportsTable,
   questionAttemptsTable,
+  questionReviewsTable,
   questionRevisionsTable,
   questionsTable,
   scrapeJobsTable,
@@ -74,6 +77,7 @@ import {
   sourceLabelFor,
 } from '../questions/curation.ts';
 import {
+  assertCanReview,
   pgArchiveQuestion,
   pgEnsureQuestionBatch,
   pgFinishQuestionBatch,
@@ -519,23 +523,31 @@ export async function pgUpdateUserRole(
 }
 
 interface QuestionCursor {
+  /** Texto exato do `timestamptz` do Postgres (microsegundos preservados). */
   createdAt: string;
   id: string;
 }
 
-/** Cursor opaco: apenas data + UUID, sem segredos e sem estado no servidor. */
-function encodeQuestionCursor(row: { createdAt: Date; id: string }): string {
-  const cursor: QuestionCursor = { createdAt: row.createdAt.toISOString(), id: row.id };
+/**
+ * Cursor opaco: data exata + UUID. `Date.toISOString()` trunca para ms e
+ * saltaria linhas inseridas no mesmo lote (microsegundos), por isso o texto
+ * vem de `created_at::text` no próprio banco.
+ */
+function encodeQuestionCursor(row: { createdAtText: string; id: string }): string {
+  const cursor: QuestionCursor = { createdAt: row.createdAtText, id: row.id };
   return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
 }
+
+const POSTGRES_TIMESTAMP_TEXT =
+  /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[+-]\d{2}(?::?\d{2})?|Z)?$/;
 
 function decodeQuestionCursor(value: string): QuestionCursor {
   try {
     const parsed = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as QuestionCursor;
     if (
       typeof parsed?.createdAt !== 'string' ||
+      !POSTGRES_TIMESTAMP_TEXT.test(parsed.createdAt) ||
       typeof parsed?.id !== 'string' ||
-      Number.isNaN(Date.parse(parsed.createdAt)) ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parsed.id)
     ) {
       throw new Error('Formato inválido.');
@@ -660,9 +672,9 @@ export async function pgQueryQuestions(
     cursor = decodeQuestionCursor(filters.cursor);
     conditions.push(
       or(
-        lt(questionsTable.createdAt, new Date(cursor.createdAt)),
+        sql`${questionsTable.createdAt} < ${cursor.createdAt}::timestamptz`,
         and(
-          eq(questionsTable.createdAt, new Date(cursor.createdAt)),
+          sql`${questionsTable.createdAt} = ${cursor.createdAt}::timestamptz`,
           lt(questionsTable.id, cursor.id),
         ),
       )!,
@@ -672,7 +684,10 @@ export async function pgQueryQuestions(
   const limit = Math.max(1, Math.min(100, Math.round(Number(filters.limitCount) || 40)));
   const where = conditions.length > 0 ? and(...conditions) : undefined;
   const rows = await db
-    .select()
+    .select({
+      ...getTableColumns(questionsTable),
+      createdAtText: sql<string>`${questionsTable.createdAt}::text`,
+    })
     .from(questionsTable)
     .where(where)
     .orderBy(desc(questionsTable.createdAt), desc(questionsTable.id))
@@ -827,10 +842,35 @@ export async function pgUpdateQuestion(
   editorId?: string,
 ): Promise<QuestionItem> {
   const db = getPgDb();
+  const current = editorId ? await assertCanReview(db, questionId, editorId) : null;
+
+  const statement = clampStr(payload.statement, 'Enunciado da questão.', 10, 5000);
+  const optionsJson = payload.optionsJson.slice(0, 5);
+  const correctOption = clampStr(payload.correctOption.toUpperCase(), 'A', 1, 5);
+  const answerEdited = current
+    ? statement !== current.statement ||
+      correctOption !== current.correctOption ||
+      JSON.stringify(optionsJson) !== JSON.stringify(current.optionsJson)
+    : false;
+
+  // Trocar enunciado/opções/gabarito invalida a aprovação anterior: o curador
+  // aprovou um conteúdo diferente do que passa a valer agora.
+  const invalidation =
+    answerEdited && (Boolean(current?.answerApprovedBy) || current?.status === 'approved')
+      ? {
+          answerApprovedBy: null,
+          answerApprovedAt: null,
+          answerOrigin: 'ai_inferred',
+          aiSuggestion: null,
+          status: 'in_review',
+        }
+      : {};
+
   const [updated] = await db
     .update(questionsTable)
     .set({
-      canonicalKey: canonicalQuestionKey(payload.statement, payload.optionsJson),
+      ...invalidation,
+      canonicalKey: canonicalQuestionKey(statement, optionsJson),
       version: sql`${questionsTable.version} + 1`,
       board: clampStr(payload.board, 'FGV', 2, 40),
       career: clampStr(payload.career, 'Tribunais', 2, 60),
@@ -843,9 +883,9 @@ export async function pgUpdateQuestion(
           ? payload.difficulty
           : 'Média',
       questionType: payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
-      statement: clampStr(payload.statement, 'Enunciado da questão.', 10, 5000),
-      optionsJson: payload.optionsJson.slice(0, 5),
-      correctOption: clampStr(payload.correctOption.toUpperCase(), 'A', 1, 5),
+      statement,
+      optionsJson,
+      correctOption,
       commentary: clampStr(
         payload.commentary,
         'Comentário cadastrado pela equipe editorial.',
@@ -854,10 +894,14 @@ export async function pgUpdateQuestion(
       ),
       updatedAt: new Date(),
     })
-    .where(eq(questionsTable.id, questionId))
+    .where(
+      current
+        ? and(eq(questionsTable.id, questionId), eq(questionsTable.version, current.version))
+        : eq(questionsTable.id, questionId),
+    )
     .returning();
 
-  if (!updated) throw new Error('Questão não encontrada.');
+  if (!updated) throw new Error('Questão não encontrada ou alterada por outro editor.');
   if (editorId) {
     await db.insert(questionRevisionsTable).values({
       questionId,
@@ -867,8 +911,17 @@ export async function pgUpdateQuestion(
         statement: updated.statement,
         correctOption: updated.correctOption,
         commentary: updated.commentary,
+        ...(answerEdited ? { approvalInvalidated: true } : {}),
       },
     });
+    if (answerEdited) {
+      await db.insert(questionReviewsTable).values({
+        questionId,
+        reviewerId: editorId,
+        decision: 'answer_invalidated',
+        note: 'Enunciado, opções ou gabarito alterados após aprovação.',
+      });
+    }
   }
   return mapQuestion(updated, null);
 }
@@ -977,7 +1030,11 @@ export async function pgSubmitAttempt(
 
 export async function pgListPdfImports(): Promise<PdfImportHistory[]> {
   const db = getPgDb();
-  const rows = await db.select().from(pdfImportsTable).orderBy(desc(pdfImportsTable.createdAt));
+  const rows = await db
+    .select()
+    .from(pdfImportsTable)
+    .where(ne(pdfImportsTable.status, 'archived'))
+    .orderBy(desc(pdfImportsTable.createdAt));
   return rows.map((r) => ({
     id: r.id,
     title: r.title,
@@ -1149,9 +1206,10 @@ export async function pgCommitPdfQuestions(
   return { insertedCount: inserted, user: updatedUser };
 }
 
+/** Arquiva a origem sem cascatear para questões, tentativas ou auditoria. */
 export async function pgDeletePdfImport(pdfId: string): Promise<void> {
   const db = getPgDb();
-  await db.delete(pdfImportsTable).where(eq(pdfImportsTable.id, pdfId));
+  await db.update(pdfImportsTable).set({ status: 'archived' }).where(eq(pdfImportsTable.id, pdfId));
 }
 
 export async function pgListScrapeHistory(): Promise<ScrapeJobHistory[]> {
