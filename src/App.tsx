@@ -127,7 +127,8 @@ function AppShell() {
             selectedOption: att.selectedOption,
             timeSpentSec: att.timeSpentSec,
             profileId: att.profileId ?? null,
-            isBookmarked: Boolean(att.isBookmarked),
+            // Fila legada pode não ter o campo: omitir preserva o estado do servidor.
+            ...(typeof att.isBookmarked === 'boolean' ? { isBookmarked: att.isBookmarked } : {}),
           });
         } catch {
           // Falha isolada não descarta a tentativa nem bloqueia as próximas.
