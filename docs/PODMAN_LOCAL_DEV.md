@@ -106,6 +106,22 @@ Acesse `http://localhost:3000`.
 - Cadastrar ou atualizar provedores/chaves não exige reiniciar o servidor (o cache de 15 s é invalidado nas escritas); reinicie ao trocar `AI_PROVIDER_ENCRYPTION_SECRET` (e recole as chaves) ou ao alterar `AI_PROVIDER_LOCAL_BASE_URLS`.
 - **Omniroute/serviço local rejeitado com `URL base não autorizada`:** cadastre a URL exata em `AI_PROVIDER_LOCAL_BASE_URLS` (ex.: `http://127.0.0.1:8080/v1`), reinicie o servidor e tente novamente. O painel mostra as URLs locais liberadas abaixo do campo; se o app roda em container, o `localhost` é o próprio container — use rede host ou um endereço de loopback dentro dele.
 
+### Acompanhar logs em tempo real (ADR-0007)
+
+Em desenvolvimento (sem `NODE_ENV=production`), faça login como **admin** e abra `http://localhost:3000/dev/logs`. A página mostra, ao vivo e com filtros, eventos de três origens:
+
+- **backend**: `console.error`/`warn`, respostas `4xx/5xx` (inclusive os `catch` das rotas) e exceções de processo;
+- **browser**: `error`, `unhandledrejection`, falhas de `apiFetch`, `console.error/warn` e erros de render capturados pelo `ErrorBoundary`;
+- **test**: erros e warnings do Vitest quando `DEV_LOG_INGEST_URL` está definido.
+
+Para ver os testes no mesmo painel, mantenha o servidor de dev rodando em outro terminal e execute:
+
+```bash
+DEV_LOG_INGEST_URL=http://127.0.0.1:3000/api/v1/dev/logs npm run test:watch
+```
+
+Mensagens e contextos passam por redação de segredos; chaves de provedores, ciphertext e tokens nunca aparecem. O buffer é volátil (limpa ao reiniciar) e o botão **Limpar** esvazia o buffer global — a ação vale para todos os viewers. Para desligar o recurso, defina `DEV_LOGS=false` no `.env` (servidor) e, se quiser silenciar o browser, `VITE_DEV_LOGS=false`. No perfil `full` do compose o app roda com `NODE_ENV=production`, então as rotas de log não existem.
+
 ### Rodar tudo containerizado (App + PostgreSQL)
 
 Se preferir rodar tanto o servidor Node quanto o Postgres dentro do Podman:

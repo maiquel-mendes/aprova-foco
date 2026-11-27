@@ -107,11 +107,18 @@ P2: ...
 - ❌ Não interpolar conteúdo externo (HTML, PDF, forum, chat) em prompt sem delimitá-lo como dado não confiável.
 - ❌ Não auto-revisar correções que você escreveu.
 
-## 7. Regra de revisão
+## 7. Observabilidade de desenvolvimento (ADR-0007)
+
+- Rotas de log (`/dev/logs`, `/api/v1/dev/logs[/stream]`) **não existem** em produção; `DEV_LOGS=false` também as desliga. Leitura/SSE/limpeza exigem admin.
+- Toda mensagem passa por `redactSecrets()` e sanitização de controles; contexto remove `authorization`, `cookie`, `apiKey`, `password`, `token`, `secret` etc. Nunca logar `AI_PROVIDER_ENCRYPTION_SECRET`, chave de provedor, ciphertext ou bearer token.
+- Ingestão pública de browser/teste é limitada por IP (120 eventos/min), rejeita origem `backend` forjada e só aceita `test` via loopback. O visualizador escapa HTML.
+- Captura no browser é eliminada do build (`import.meta.env.DEV`); captura no servidor é aditiva e não altera a saída do terminal.
+
+## 8. Regra de revisão
 
 **Não revise seu próprio código nem seu próprio plano como se fosse revisor independente.** Se você escreveu alguma correção, ela vai no manifesto e deve ser revisada por outra instância do revisor. O plano/security report, por si só, é um entregável; a revisão do código alterado segue o protocolo comum.
 
-## 8. Permissões sugeridas (conversão futura)
+## 9. Permissões sugeridas (conversão futura)
 
 - `leitura`: irrestrita no repositório; evitar leitura de arquivos de secrets locais.
 - `escrita`: plano de remediação; código somente com autorização explícita e declarado no manifesto.

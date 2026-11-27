@@ -12,6 +12,8 @@ import {
 } from '../middleware/auth.ts';
 import { auth } from './auth/index.ts';
 import { getTrustedOrigins, isCsrfRequestAllowed, isTrustedOrigin } from './auth/origins.ts';
+import { devLogResponseMiddleware, isDevLogEnabled } from './dev-log.ts';
+import { createDevLogRouter, DEV_LOG_PAGE_HTML } from './dev-log-routes.ts';
 import {
   extractQuestionsFromPdf,
   generateAdaptiveDiagnosis,
@@ -44,6 +46,10 @@ export interface AppServerBundle {
  */
 export function createAppServer(): AppServerBundle {
   const app = express();
+
+  // Dev-only: espelha respostas 4xx/5xx para o buffer. Vem primeiro para cobrir
+  // também CSRF, rate limit e erros de auth, sem depender de body parser.
+  app.use(devLogResponseMiddleware);
 
   // Somente confia em X-Forwarded-For quando o operador declara a quantidade
   // de proxies à frente do app (ex.: 1 no Cloud Run). Padrão: não confiar.
@@ -139,6 +145,13 @@ export function createAppServer(): AppServerBundle {
       driver: 'postgres',
     });
   });
+
+  if (isDevLogEnabled()) {
+    app.get('/dev/logs', requireAuth, requireRole('admin'), (_req, res) => {
+      res.type('html').send(DEV_LOG_PAGE_HTML);
+    });
+    app.use('/api/v1/dev/logs', createDevLogRouter());
+  }
 
   app.use('/api/v1', createV1Router());
 

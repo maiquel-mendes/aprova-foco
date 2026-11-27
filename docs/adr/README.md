@@ -10,6 +10,7 @@ Decisões de arquitetura e infraestrutura. Cada ADR é curto e registra contexto
 | [0004](./0004-provedores-ia-e-fallback.md) | Provedores de IA configuráveis, prioridade gratuita e fallback | Supersetado por [0005](./0005-chaves-provedores-criptografadas.md) | 2026-11-26 |
 | [0005](./0005-chaves-provedores-criptografadas.md) | Chaves de provedores criptografadas no banco e descoberta de modelos | Aceito | 2026-11-27 |
 | [0006](./0006-local-base-urls-opt-in.md) | URLs locais de provedores por opt-in explícito | Aceito | 2026-11-27 |
+| [0007](./0007-logs-dev-tempo-real.md) | Logs de front e backend em tempo real no desenvolvimento | Aceito | 2026-11-27 |
 
 ## Convenção
 
