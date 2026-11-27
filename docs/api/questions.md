@@ -10,7 +10,7 @@ Lista paginada do acervo.
 |---|---|---|
 | `board`, `career`, `subject`, `difficulty` | string | Filtros estruturados (`topic` é pesquisável via `search`) |
 | `sourceType` | string | `curated`, `pdf_import`, `portal_scrape`, … |
-| `status` | string | Estado da **resposta do aluno** (`approved`, `wrong`, …) |
+| `status` | string | Estado da **resposta do aluno** (`unanswered`, `wrong`, `correct`, `bookmarked`) |
 | `reviewStatus` | string | Estado **editorial** (`draft`, `in_review`, `approved`, `archived`, …) |
 | `origin` | string | `official_exam`, `doctrine`, `manual`, `scrape` |
 | `sourceKind` | string | `concurso` ou `estudo` |
@@ -27,7 +27,7 @@ Resposta:
     { "id": "uuid", "code": "Q-1", "statement": "...", "sourceLabel": "Prova oficial · gabarito" }
   ],
   "total": 1234,
-  "nextCursor": "eyJjcmVhdGVkQXQiOi4uLiwidWlkIjoiLi4uIn0",
+  "nextCursor": "eyJjcmVhdGVkQXQiOiIyMDI2LTExLTI3IDEyOjAwOjAwLjEyMzQ1NiswMCIsImlkIjoiMTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTExIn0",
   "hasMore": true
 }
 ```

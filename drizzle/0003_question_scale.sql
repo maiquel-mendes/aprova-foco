@@ -133,7 +133,7 @@ GENERATED ALWAYS AS (
       coalesce("topic", '') || ' ' || coalesce("organ", '') || ' ' ||
       coalesce("statement", '') || ' ' || coalesce("commentary", ''),
       'áàâãéèêíìîóòôõúùûçÁÀÂÃÉÈÊÍÌÎÓÒÔÕÚÙÛÇ',
-      'aaaaeeeeiiioooouuucAAAAEEEEIIIOOOOUUUC'
+      'aaaaeeeiiioooouuucAAAAEEEIIIOOOOUUUC'
     )
   )
 ) STORED;

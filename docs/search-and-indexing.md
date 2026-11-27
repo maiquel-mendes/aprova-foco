@@ -18,7 +18,7 @@ A consulta aplica a mesma normalização no termo do usuário:
 search_vector @@ websearch_to_tsquery(
   'portuguese',
   translate($1, 'áàâãéèêíìîóòôõúùûçÁÀÂÃÉÈÊÍÌÎÓÒÔÕÚÙÛÇ',
-                'aaaaeeeeiiioooouuucAAAAEEEEIIIOOOOUUUC'))
+                'aaaaeeeiiioooouuucAAAAEEEIIIOOOOUUUC'))
 ```
 
 `normalizeSearchText()` em `src/server/questions/curation.ts` é a contraparte em TypeScript.
@@ -36,10 +36,12 @@ Filtros estruturados (não fazem parte do `search_vector`): `status`, `reviewSta
 Ordem canônica: `created_at DESC, id DESC`. O cursor é base64url de:
 
 ```json
-{ "createdAt": "2026-11-27T12:00:00.000Z", "id": "uuid" }
+{ "createdAt": "2026-11-27 12:00:00.123456+00", "id": "11111111-1111-4111-8111-111111111111" }
 ```
 
-A condição SQL é `(created_at, id) < ($cursorCreatedAt, $cursorId)`. Cursor inválido (JSON, data ou UUID inválidos) gera `Cursor inválido.` e HTTP 400.
+O timestamp é o **texto exato** de `created_at::text`, com os microsegundos do Postgres. Nunca use `Date.toISOString()` (ms) — ele truncaria a fração e saltaria linhas do mesmo lote. Exemplo de cursor: `eyJjcmVhdGVkQXQiOiIyMDI2LTExLTI3IDEyOjAwOjAwLjEyMzQ1NiswMCIsImlkIjoiMTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTExIn0`.
+
+A condição SQL é `(created_at, id) < ($cursorCreatedAt::timestamptz, $cursorId)`. Cursor inválido (JSON, formato de data ou UUID inválidos) gera `Cursor inválido.` e HTTP 400.
 
 ## Uso
 

@@ -1138,6 +1138,11 @@ export async function pgCommitPdfQuestions(
       const answerKeyApplied = (item as { answerKeyApplied?: boolean }).answerKeyApplied === true;
       const divergence = checkAnswerKeyDivergence(item.aiSuggestion, correctOption);
       const answerOrigin = answerKeyApplied ? 'answer_key' : 'ai_inferred';
+      const rawConfidence = (item as { answerConfidence?: number }).answerConfidence;
+      const answerConfidence =
+        typeof rawConfidence === 'number' && Number.isFinite(rawConfidence)
+          ? Math.max(0, Math.min(1, rawConfidence))
+          : null;
       return {
         code: `PDF-${cleanBoard.slice(0, 3).toUpperCase()}-${stamp}-${idx + 1}`,
         board: cleanBoard,
@@ -1158,6 +1163,7 @@ export async function pgCommitPdfQuestions(
         sourceKind,
         status: 'in_review',
         answerOrigin,
+        answerConfidence,
         aiSuggestion: divergence.diverged
           ? divergence.inferredOption
           : item.aiSuggestion
@@ -1167,7 +1173,7 @@ export async function pgCommitPdfQuestions(
           hasAnswerKey: Boolean(payload.hasAnswerKey),
           hasInferredAnswer: !answerKeyApplied,
           diverged: divergence.diverged,
-          confidence: (item as { answerConfidence?: number }).answerConfidence ?? null,
+          confidence: answerConfidence,
         }),
         canonicalKey: canonicalQuestionKey(item.statement, validOpts),
         batchId: batch.id,

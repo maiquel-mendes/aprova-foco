@@ -6,6 +6,7 @@ import {
   canScoreQuestion,
   checkAnswerKeyDivergence,
   normalizeQuestionText,
+  normalizeSearchText,
   sourceLabelFor,
   WARNING_CODES,
 } from '../../src/server/questions/curation.ts';
@@ -26,6 +27,16 @@ describe('regras puras de curadoria de questões', () => {
         { key: 'A', text: 'azul' },
       ]),
     );
+  });
+
+  it('normaliza acentos com o mesmo mapa do translate() da migração', () => {
+    expect(normalizeSearchText('ação')).toBe('acao');
+    expect(normalizeSearchText('direção')).toBe('direcao');
+    expect(normalizeSearchText('índice')).toBe('indice');
+    expect(normalizeSearchText('órgão')).toBe('orgao');
+    expect(normalizeSearchText('Útil')).toBe('Util');
+    expect(normalizeSearchText('Ética')).toBe('Etica');
+    expect(normalizeSearchText('ç')).toBe('c');
   });
 
   it('usa rótulos pt-BR sem mencionar IA', () => {

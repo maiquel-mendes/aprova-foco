@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { normalizeSearchText } from '../../src/server/questions/curation.ts';
 import { createTestDb } from '../helpers/test-db.ts';
 
 const testDb = await createTestDb();
@@ -76,6 +77,33 @@ describe('schema escalável de questões em PGlite', () => {
     );
     expect(hits.rows).toHaveLength(1);
     expect((hits.rows[0] as { code: string }).code).toBe('Q-1');
+  });
+
+  it('encontra termos acentuados com busca sem acento (TS e SQL alinhados)', async () => {
+    const { db, pg } = testDb;
+    const schema = await import('../../src/server/db/schema.ts');
+    await db.insert(schema.questionsTable).values({
+      ...questionInput('Q-ACI', 'hash-acento'),
+      statement: 'A ação tramita no órgão com índice e direção.',
+    });
+
+    for (const term of [
+      'ação',
+      'acao',
+      'órgão',
+      'orgao',
+      'índice',
+      'indice',
+      'direção',
+      'direcao',
+    ]) {
+      const hits = await pg.query(
+        `SELECT code FROM questions WHERE search_vector @@ websearch_to_tsquery('portuguese', $1)`,
+        [normalizeSearchText(term)],
+      );
+      expect(hits.rows, `termo: ${term}`).toHaveLength(1);
+      expect((hits.rows[0] as { code: string }).code).toBe('Q-ACI');
+    }
   });
 
   it('faz backfill do histórico de attempts ao aplicar a migração 0003', async () => {

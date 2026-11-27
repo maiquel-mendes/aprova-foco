@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { getPgDb } from '../db/client.ts';
 import {
   questionBatchesTable,
@@ -65,26 +65,40 @@ export async function pgEnsureQuestionBatch(input: {
     )
     .limit(1);
 
-  const sourceId =
-    existingSource?.id ??
-    (
-      await db
-        .insert(questionSourcesTable)
-        .values({
-          sourceType: input.sourceType,
-          fileHash,
-          fileName: clamp(input.fileName, 'origem', 2, 200),
-          title: clamp(input.title, 'Importação', 2, 200),
-          board: clamp(input.board, 'Todas', 2, 60),
-          career: clamp(input.career, 'Todas', 2, 80),
-          year: input.year,
-          uploadedBy: input.createdBy,
-        })
-        .onConflictDoNothing({
-          target: [questionSourcesTable.sourceType, questionSourcesTable.fileHash],
-        })
-        .returning({ id: questionSourcesTable.id })
-    )[0]?.id;
+  let sourceId = existingSource?.id;
+  if (!sourceId) {
+    await db
+      .insert(questionSourcesTable)
+      .values({
+        sourceType: input.sourceType,
+        fileHash,
+        fileName: clamp(input.fileName, 'origem', 2, 200),
+        title: clamp(input.title, 'Importação', 2, 200),
+        board: clamp(input.board, 'Todas', 2, 60),
+        career: clamp(input.career, 'Todas', 2, 80),
+        year: input.year,
+        uploadedBy: input.createdBy,
+      })
+      // O índice é parcial (`WHERE file_hash IS NOT NULL`): sem o predicado,
+      // o Postgres não infere o índice no ON CONFLICT e a inserção falha.
+      .onConflictDoNothing({
+        target: [questionSourcesTable.sourceType, questionSourcesTable.fileHash],
+        where: sql`${questionSourcesTable.fileHash} is not null`,
+      });
+
+    // Uma requisição concorrente pode ter criado a origem no intervalo.
+    const [confirmed] = await db
+      .select({ id: questionSourcesTable.id })
+      .from(questionSourcesTable)
+      .where(
+        and(
+          eq(questionSourcesTable.sourceType, input.sourceType),
+          eq(questionSourcesTable.fileHash, fileHash),
+        ),
+      )
+      .limit(1);
+    sourceId = confirmed?.id;
+  }
 
   const idempotencyKey = `${input.createdBy}:${input.sourceType}:${fileHash}:${input.requestedCount}`;
   const [existingBatch] = await db

@@ -58,6 +58,10 @@ Rode `npm run bench:questions` em development e arbore os planos antes de consid
 3. Atualizar testes de FTS em `tests/server/question-scale-schema.test.ts`.
 4. `npx drizzle-kit generate`, revisar SQL, aplicar, `npm test`, `REINDEX INDEX questions_search_idx` em produção.
 
+### Banco que já aplicou a 0003 antes da correção do mapa de acentos
+
+A correção do `translate()` entrou na própria migração 0003, que ainda não tinha sido releaseada. Se você a aplicou em development antes dessa correção, recrie a coluna gerada copiando o `ALTER TABLE`/`CREATE INDEX` da migração atual (com `DROP INDEX IF EXISTS questions_search_idx` e `DROP COLUMN IF EXISTS search_vector` antes). Em produção, a 0003 chega com o mapa correto — não é necessária migração 0004 nem `REINDEX`.
+
 ### Revisão independente obrigatória
 
 Antes de merge na `main`, o diff `main..HEAD` deve ser revisado por agente que não escreveu o código, cobrindo 100% das alterações, com parecer `APROVADO`. Após correções, uma nova revisão integral é obrigatória. Gates: `npm run check`, `npm run typecheck`, `npm test`, `npm run build`, `git diff --check`.

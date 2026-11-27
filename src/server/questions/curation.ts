@@ -25,8 +25,9 @@ export const WARNING_CODES = {
 
 export type WarningCode = (typeof WARNING_CODES)[keyof typeof WARNING_CODES];
 
+/** 36 caracteres em cada lado — deve coincidir com o `translate()` da migração 0003. */
 const ACCENTED = 'áàâãéèêíìîóòôõúùûçÁÀÂÃÉÈÊÍÌÎÓÒÔÕÚÙÛÇ';
-const UNACCENTED = 'aaaaeeeeiiioooouuucAAAAEEEEIIIOOOOUUUC';
+const UNACCENTED = 'aaaaeeeiiioooouuucAAAAEEEIIIOOOOUUUC';
 
 /** Normalização estável para dedupe: sem acento, caixa baixa, pontuação dobrada. */
 export function normalizeQuestionText(value: unknown): string {
