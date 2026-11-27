@@ -37,6 +37,8 @@ export interface QuestionItem {
   pdfImportId?: string;
   createdByUserId?: string;
   createdAt?: string;
+  /** Estado persistido do bookmark do aluno (independente de ter respondido). */
+  isBookmarked?: boolean;
   userAttempt?: {
     selectedOption: string;
     isCorrect: boolean;

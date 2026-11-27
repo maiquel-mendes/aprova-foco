@@ -128,7 +128,7 @@ describe('ingestão idempotente de origem e lote', () => {
           commentary: 'Comentário de teste.',
           aiSuggestion: 'A',
           answerConfidence: 0.72,
-        } as any,
+        },
       ],
     });
 
@@ -137,5 +137,48 @@ describe('ingestão idempotente de origem e lote', () => {
     expect(row.answerConfidence).toBeCloseTo(0.72);
     expect(row.answerOrigin).toBe('ai_inferred');
     expect(row.warnings).toContain('NO_ANSWER_KEY');
+  });
+
+  it('normaliza e limita answerConfidence vindo da IA', async () => {
+    const { parsePdfExtractionPayload } = await import('../../src/server/gemini.ts');
+    const payload = {
+      questions: [
+        {
+          subject: 'Direito Constitucional',
+          topic: 'Direitos fundamentais',
+          organ: 'FGV',
+          difficulty: 'Média',
+          questionType: 'multiple_choice',
+          sourceNumber: '1',
+          statement: 'Enunciado sobre direitos fundamentais.',
+          options: [
+            { key: 'A', text: 'Correta' },
+            { key: 'B', text: 'Incorreta' },
+          ],
+          correctOption: 'A',
+          commentary: 'Comentário.',
+          answerConfidence: -1,
+        },
+        {
+          subject: 'Direito Constitucional',
+          topic: 'Direitos fundamentais',
+          organ: 'FGV',
+          difficulty: 'Média',
+          questionType: 'multiple_choice',
+          sourceNumber: '2',
+          statement: 'Outro enunciado sobre direitos fundamentais.',
+          options: [
+            { key: 'A', text: 'Correta' },
+            { key: 'B', text: 'Incorreta' },
+          ],
+          correctOption: 'A',
+          commentary: 'Comentário.',
+          answerConfidence: 1.7,
+        },
+      ],
+    };
+
+    const result = parsePdfExtractionPayload(JSON.stringify(payload));
+    expect(result.questions.map((q) => q.answerConfidence)).toEqual([0, 1]);
   });
 });

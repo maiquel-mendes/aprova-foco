@@ -174,6 +174,18 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     setEliminatedMap((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const toggleBookmark = async (question: QuestionItem, current: boolean) => {
+    const next = !current;
+    setBookmarkedIds((prev) => ({ ...prev, [question.id]: next }));
+    if (!isOnline) return;
+    try {
+      await repos.questions.setBookmark(question.id, next);
+    } catch (err: any) {
+      setBookmarkedIds((prev) => ({ ...prev, [question.id]: current }));
+      setError(err?.message || 'Não foi possível salvar o favorito.');
+    }
+  };
+
   const handleSubmitAnswer = async (q: QuestionItem) => {
     const chosen = selectedOptions[q.id];
     if (!chosen) return;
@@ -518,7 +530,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
           {questions.map((q) => {
             const answered = q.userAttempt;
             const currentSelection = selectedOptions[q.id] ?? answered?.selectedOption ?? '';
-            const isBookmarked = bookmarkedIds[q.id] ?? answered?.isBookmarked ?? false;
+            const isBookmarked =
+              bookmarkedIds[q.id] ?? q.isBookmarked ?? answered?.isBookmarked ?? false;
 
             return (
               <article
@@ -578,12 +591,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() =>
-                        setBookmarkedIds((prev) => ({
-                          ...prev,
-                          [q.id]: !isBookmarked,
-                        }))
-                      }
+                      onClick={() => void toggleBookmark(q, isBookmarked)}
                       className={`p-2 rounded-lg border transition-colors cursor-pointer ${
                         isBookmarked
                           ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300'

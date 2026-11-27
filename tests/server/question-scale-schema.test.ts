@@ -52,6 +52,21 @@ describe('schema escalável de questões em PGlite', () => {
     expect(schemaSource).toMatch(/criados apenas em `drizzle\/0003_question_scale\.sql`/);
   });
 
+  it('mantém o mesmo mapa de acentos em migração, runtime e documentação', () => {
+    const read = (relative: string) =>
+      fs.readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
+    const sources = [
+      read('../../drizzle/0003_question_scale.sql'),
+      read('../../src/server/questions/curation.ts'),
+      read('../../docs/search-and-indexing.md'),
+      read('../../docs/data-model.md'),
+    ];
+    const targets = sources.map((source) => source.match(/aaaaeeeiiioooouuucAAAAEEEIIIOOOOUUUC/));
+    expect(targets.every(Boolean)).toBe(true);
+    expect(normalizeSearchText('áàâãéèêíìîóòôõúùûç')).toBe('aaaaeeeiiioooouuuc');
+    expect(normalizeSearchText('ÁÀÂÃÉÈÊÍÌÎÓÒÔÕÚÙÛÇ')).toBe('AAAAEEEIIIOOOOUUUC');
+  });
+
   it('mantém chave canônica única para evitar duplicatas no banco', async () => {
     const { db, pg } = testDb;
     const [user] = await db

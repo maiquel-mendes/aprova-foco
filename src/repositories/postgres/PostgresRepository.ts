@@ -176,6 +176,13 @@ export class PostgresQuestionRepository
     return this.query(context?.uid || '', filters);
   }
 
+  async setBookmark(questionId: string, isBookmarked: boolean): Promise<void> {
+    await this.request(`/api/v1/questions/${encodeURIComponent(questionId)}/bookmark`, {
+      method: 'PUT',
+      body: JSON.stringify({ isBookmarked }),
+    });
+  }
+
   async create(payload: QuestionMutationPayload): Promise<QuestionItem> {
     const res = await this.request<{ question: QuestionItem }>('/api/v1/questions', {
       method: 'POST',

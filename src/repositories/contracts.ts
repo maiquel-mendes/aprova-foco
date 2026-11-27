@@ -148,6 +148,7 @@ export interface IQuestionRepository
     QuestionPage
   > {
   query(uid: string, filters: QuestionFilters): Promise<QuestionPage>;
+  setBookmark(questionId: string, isBookmarked: boolean): Promise<void>;
   fetchOfflinePack(): Promise<QuestionItem[]>;
   submitAttempt(
     uid: string,
@@ -192,6 +193,8 @@ export interface PdfImportCommitPayload {
     commentary: string;
     /** Preenchido quando o gabarito divergiu da resposta inferida pela IA. */
     aiSuggestion?: string;
+    /** Confiança da IA na resposta inferida, entre 0 e 1. */
+    answerConfidence?: number;
   }[];
 }
 

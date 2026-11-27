@@ -117,6 +117,7 @@ function mapQuestion(
     isCorrect: boolean;
     isBookmarked: boolean;
   } | null,
+  isBookmarked?: boolean | null,
 ): QuestionItem {
   return {
     id: row.id,
@@ -148,6 +149,7 @@ function mapQuestion(
     pdfImportId: row.pdfImportId ?? undefined,
     createdByUserId: row.createdByUserId ?? undefined,
     createdAt: row.createdAt.toISOString(),
+    isBookmarked: isBookmarked ?? attempt?.isBookmarked ?? false,
     userAttempt: attempt ?? null,
   };
 }
@@ -724,6 +726,20 @@ export async function pgQueryQuestions(
     }
   }
 
+  // Bookmark vive no estado consolidado: também existe em questão ainda não respondida.
+  const stateRows = pageIds.length
+    ? await db
+        .select()
+        .from(userQuestionStateTable)
+        .where(
+          and(
+            eq(userQuestionStateTable.userId, userId),
+            inArray(userQuestionStateTable.questionId, pageIds),
+          ),
+        )
+    : [];
+  const bookmarkMap = new Map(stateRows.map((state) => [state.questionId, state.isBookmarked]));
+
   // includeTotal=0 evita COUNT(*); total volta zerado (não é número de itens da página).
   let total = 0;
   if (filters.includeTotal !== false) {
@@ -734,7 +750,9 @@ export async function pgQueryQuestions(
 
   const last = pageRows.at(-1);
   return {
-    questions: pageRows.map((row) => mapQuestion(row, attemptMap.get(row.id) || null)),
+    questions: pageRows.map((row) =>
+      mapQuestion(row, attemptMap.get(row.id) || null, bookmarkMap.get(row.id) ?? null),
+    ),
     total,
     hasMore,
     nextCursor: hasMore && last ? encodeQuestionCursor(last) : null,
@@ -860,7 +878,9 @@ export async function pgUpdateQuestion(
       ? {
           answerApprovedBy: null,
           answerApprovedAt: null,
-          answerOrigin: 'ai_inferred',
+          // Gabarito oficial continua sendo gabarito; apenas perde a aprovação
+          // e exige nova revisão porque o conteúdo avaliado mudou.
+          answerOrigin: current?.answerOrigin === 'answer_key' ? 'answer_key' : 'ai_inferred',
           aiSuggestion: null,
           status: 'in_review',
         }
@@ -969,6 +989,9 @@ export async function pgSubmitAttempt(
 
   const cleanOption = clampStr(payload.selectedOption.toUpperCase(), 'A', 1, 5);
   const isCorrect = cleanOption === question.correctOption.trim().toUpperCase();
+  // Quando o cliente informa o bookmark, ele é a intenção atual (marcar OU
+  // desmarcar). Sem o campo, preserva-se o estado já consolidado.
+  const bookmarkProvided = typeof payload.isBookmarked === 'boolean';
 
   await db.insert(questionAttemptsTable).values({
     userId,
@@ -997,7 +1020,9 @@ export async function pgSubmitAttempt(
       target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
       set: {
         isCorrect,
-        isBookmarked: sql`${userQuestionStateTable.isBookmarked} or ${sql.raw('excluded."is_bookmarked"')}`,
+        isBookmarked: bookmarkProvided
+          ? sql.raw('excluded."is_bookmarked"')
+          : sql`${userQuestionStateTable.isBookmarked}`,
         attemptCount: sql`${userQuestionStateTable.attemptCount} + 1`,
         lastSelectedOption: cleanOption,
         updatedAt: new Date(),
@@ -1026,6 +1051,35 @@ export async function pgSubmitAttempt(
     scored,
     user: updatedUser,
   };
+}
+
+/**
+ * Bookmark é uma ação explícita do aluno e independe de haver tentativa.
+ * A atribuição é exata — desfavoritar precisa apagar o estado anterior.
+ */
+export async function pgSetQuestionBookmark(
+  userId: string,
+  questionId: string,
+  isBookmarked: boolean,
+): Promise<void> {
+  const db = getPgDb();
+  const [question] = await db
+    .select({ id: questionsTable.id })
+    .from(questionsTable)
+    .where(eq(questionsTable.id, questionId))
+    .limit(1);
+  if (!question) throw new Error('Questão não encontrada.');
+
+  await db
+    .insert(userQuestionStateTable)
+    .values({ userId, questionId, isBookmarked, isCorrect: false, attemptCount: 0 })
+    .onConflictDoUpdate({
+      target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
+      set: {
+        isBookmarked: sql.raw('excluded."is_bookmarked"'),
+        updatedAt: new Date(),
+      },
+    });
 }
 
 export async function pgListPdfImports(): Promise<PdfImportHistory[]> {
@@ -1070,6 +1124,7 @@ export async function pgCommitPdfQuestions(
       correctOption: string;
       commentary: string;
       aiSuggestion?: string;
+      answerConfidence?: number;
     }[];
   },
 ): Promise<{ insertedCount: number; user: UserProfile | null }> {
@@ -1138,7 +1193,7 @@ export async function pgCommitPdfQuestions(
       const answerKeyApplied = (item as { answerKeyApplied?: boolean }).answerKeyApplied === true;
       const divergence = checkAnswerKeyDivergence(item.aiSuggestion, correctOption);
       const answerOrigin = answerKeyApplied ? 'answer_key' : 'ai_inferred';
-      const rawConfidence = (item as { answerConfidence?: number }).answerConfidence;
+      const rawConfidence = item.answerConfidence;
       const answerConfidence =
         typeof rawConfidence === 'number' && Number.isFinite(rawConfidence)
           ? Math.max(0, Math.min(1, rawConfidence))
@@ -1252,6 +1307,7 @@ export async function pgSaveScrapedQuestions(
       options: QuestionOption[];
       correctOption: string;
       commentary: string;
+      answerConfidence?: number;
     }[];
   },
 ): Promise<{
@@ -1325,6 +1381,10 @@ export async function pgSaveScrapedQuestions(
             sourceKind: 'concurso',
             status: 'in_review',
             answerOrigin: 'ai_inferred',
+            answerConfidence:
+              typeof item.answerConfidence === 'number' && Number.isFinite(item.answerConfidence)
+                ? Math.max(0, Math.min(1, item.answerConfidence))
+                : null,
             canonicalKey: canonicalQuestionKey(item.statement, validOpts),
             batchId: batch.id,
             createdByUserId: userId,
@@ -1514,7 +1574,8 @@ export async function pgSubmitMockExam(
         selectedOption: clampStr(sel, 'A', 1, 5),
         isCorrect,
         timeSpentSec: perQSec,
-        isBookmarked: !isCorrect,
+        // Erro em simulado não é bookmark: favoritar é decisão explícita do aluno.
+        isBookmarked: false,
       });
     }
 
@@ -1548,7 +1609,7 @@ export async function pgSubmitMockExam(
         target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
         set: {
           isCorrect: sql.raw('excluded."is_correct"'),
-          isBookmarked: sql`${userQuestionStateTable.isBookmarked} or ${sql.raw('excluded."is_bookmarked"')}`,
+          // Simulado não altera bookmark; apenas a rota explícita pode mudá-lo.
           attemptCount: sql`${userQuestionStateTable.attemptCount} + 1`,
           lastSelectedOption: sql.raw('excluded."last_selected_option"'),
           updatedAt: new Date(),
@@ -1983,12 +2044,18 @@ export async function pgFindUserById(userId: string): Promise<UserProfile | null
 export async function pgFindQuestionById(
   questionId: string,
   userId?: string,
+  viewerRole?: string,
 ): Promise<QuestionItem | null> {
   const db = getPgDb();
+  const conditions = [eq(questionsTable.id, questionId)];
+  // Itens em curadoria só são visíveis para admin/editor; UUID vazado não basta.
+  if (viewerRole !== 'admin' && viewerRole !== 'editor') {
+    conditions.push(eq(questionsTable.status, 'approved'));
+  }
   const [row] = await db
     .select()
     .from(questionsTable)
-    .where(eq(questionsTable.id, questionId))
+    .where(and(...conditions))
     .limit(1);
   if (!row) return null;
 
@@ -1997,6 +2064,7 @@ export async function pgFindQuestionById(
     isCorrect: boolean;
     isBookmarked: boolean;
   } | null = null;
+  let bookmarkState: boolean | null = null;
 
   if (userId) {
     const [att] = await db
@@ -2017,9 +2085,21 @@ export async function pgFindQuestionById(
         isBookmarked: att.isBookmarked,
       };
     }
+
+    const [state] = await db
+      .select({ isBookmarked: userQuestionStateTable.isBookmarked })
+      .from(userQuestionStateTable)
+      .where(
+        and(
+          eq(userQuestionStateTable.userId, userId),
+          eq(userQuestionStateTable.questionId, questionId),
+        ),
+      )
+      .limit(1);
+    bookmarkState = state?.isBookmarked ?? null;
   }
 
-  return mapQuestion(row, attempt);
+  return mapQuestion(row, attempt, bookmarkState);
 }
 
 export async function pgFindMockExamById(

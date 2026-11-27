@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { getPgDb } from '../db/client.ts';
 import {
   questionBatchesTable,
@@ -229,7 +229,7 @@ export async function pgListReviewQueue(limitCount = 50): Promise<ReviewQueueIte
 
 /** Gate único de revisão independente, reutilizado por decisões e edições. */
 export async function assertCanReview(
-  db: ReturnType<typeof getPgDb>,
+  db: Pick<ReturnType<typeof getPgDb>, 'select'>,
   questionId: string,
   reviewerId: string,
 ) {
@@ -258,8 +258,10 @@ export async function assertCanReview(
   return row;
 }
 
+type DecisionDb = Pick<ReturnType<typeof getPgDb>, 'insert' | 'update'>;
+
 async function recordDecision(
-  db: ReturnType<typeof getPgDb>,
+  db: DecisionDb,
   questionId: string,
   reviewerId: string,
   decision: string,
@@ -281,6 +283,33 @@ async function recordDecision(
   });
 }
 
+/**
+ * Decisão otimista: a versão lida é comparada no UPDATE, então duas decisões
+ * concorrentes não podem gravar a mesma versão nem auditoria duplicada.
+ * Auditoria e mutação acontecem na mesma transação.
+ */
+export async function commitDecision<T extends { status: string; version: number }>(
+  db: DecisionDb,
+  questionId: string,
+  reviewerId: string,
+  decision: string,
+  note: string | undefined,
+  expectedVersion: number,
+  patch: Partial<typeof questionsTable.$inferInsert>,
+): Promise<T> {
+  const nextVersion = expectedVersion + 1;
+  const [updated] = await db
+    .update(questionsTable)
+    .set({ ...patch, version: nextVersion, updatedAt: new Date() })
+    .where(and(eq(questionsTable.id, questionId), eq(questionsTable.version, expectedVersion)))
+    .returning({ status: questionsTable.status, version: questionsTable.version });
+  if (!updated) {
+    throw new Error('A questão foi alterada por outro revisor. Recarregue e tente novamente.');
+  }
+  await recordDecision(db, questionId, reviewerId, decision, note, nextVersion);
+  return updated as T;
+}
+
 /** Aprova a resposta: gabarito mantém a proveniência; inferência recebe autoridade. */
 export async function pgApproveQuestionAnswer(
   questionId: string,
@@ -288,23 +317,15 @@ export async function pgApproveQuestionAnswer(
   note?: string,
 ): Promise<{ status: string; version: number }> {
   const db = getPgDb();
-  const row = await assertCanReview(db, questionId, reviewerId);
-  const nextVersion = row.version + 1;
-  await recordDecision(db, questionId, reviewerId, 'answer_approved', note, nextVersion);
-
-  const [updated] = await db
-    .update(questionsTable)
-    .set({
+  return db.transaction(async (tx) => {
+    const row = await assertCanReview(tx, questionId, reviewerId);
+    return commitDecision(tx, questionId, reviewerId, 'answer_approved', note, row.version, {
       ...(row.answerOrigin === 'answer_key' ? {} : { answerOrigin: 'ai_inferred' as const }),
       answerApprovedBy: reviewerId,
       answerApprovedAt: new Date(),
       status: 'approved',
-      version: nextVersion,
-      updatedAt: new Date(),
-    })
-    .where(eq(questionsTable.id, questionId))
-    .returning({ status: questionsTable.status, version: questionsTable.version });
-  return updated;
+    });
+  });
 }
 
 /** Aprova ou rejeita o item inteiro. Revisores diferentes do autor. */
@@ -315,20 +336,14 @@ export async function pgDecideQuestionReview(
   note?: string,
 ): Promise<{ status: string; version: number }> {
   const db = getPgDb();
-  const row = await assertCanReview(db, questionId, reviewerId);
-  if (decision === 'approved' && row.answerOrigin === 'ai_inferred' && !row.answerApprovedBy) {
-    throw new Error('Resposta inferida precisa ser aprovada antes de publicar a questão.');
-  }
-
-  const status: QuestionStatus = decision;
-  const nextVersion = row.version + 1;
-  await recordDecision(db, questionId, reviewerId, decision, note, nextVersion);
-  const [updated] = await db
-    .update(questionsTable)
-    .set({ status, version: nextVersion, updatedAt: new Date() })
-    .where(eq(questionsTable.id, questionId))
-    .returning({ status: questionsTable.status, version: questionsTable.version });
-  return updated;
+  return db.transaction(async (tx) => {
+    const row = await assertCanReview(tx, questionId, reviewerId);
+    if (decision === 'approved' && row.answerOrigin === 'ai_inferred' && !row.answerApprovedBy) {
+      throw new Error('Resposta inferida precisa ser aprovada antes de publicar a questão.');
+    }
+    const status: QuestionStatus = decision;
+    return commitDecision(tx, questionId, reviewerId, decision, note, row.version, { status });
+  });
 }
 
 /** Arquivamento é lógico: histórico e tentativas permanecem intactos. */
@@ -338,13 +353,12 @@ export async function pgArchiveQuestion(
   reason?: string,
 ): Promise<void> {
   const db = getPgDb();
-  const row = await assertCanReview(db, questionId, reviewerId);
-  const nextVersion = row.version + 1;
-  await recordDecision(db, questionId, reviewerId, 'archived', reason, nextVersion);
-  await db
-    .update(questionsTable)
-    .set({ status: 'archived', version: nextVersion, updatedAt: new Date() })
-    .where(eq(questionsTable.id, questionId));
+  await db.transaction(async (tx) => {
+    const row = await assertCanReview(tx, questionId, reviewerId);
+    await commitDecision(tx, questionId, reviewerId, 'archived', reason, row.version, {
+      status: 'archived',
+    });
+  });
 }
 
 export async function pgListQuestionRevisions(questionId: string) {
@@ -394,51 +408,51 @@ export async function pgDecideDuplicate(
   decision: 'merge' | 'keep_both',
 ): Promise<void> {
   const db = getPgDb();
-  const [duplicate] = await db
-    .select()
-    .from(questionDuplicatesTable)
-    .where(eq(questionDuplicatesTable.id, duplicateId))
-    .limit(1);
-  if (!duplicate) throw new Error('Duplicata não encontrada.');
+  await db.transaction(async (tx) => {
+    const [duplicate] = await tx
+      .select()
+      .from(questionDuplicatesTable)
+      .where(
+        and(eq(questionDuplicatesTable.id, duplicateId), isNull(questionDuplicatesTable.decision)),
+      )
+      .limit(1);
+    if (!duplicate) throw new Error('Duplicata não encontrada ou já decidida.');
 
-  const rows = await db
-    .select({
-      id: questionsTable.id,
-      createdBy: questionsTable.createdByUserId,
-      batchCreatedBy: questionBatchesTable.createdBy,
-      version: questionsTable.version,
-    })
-    .from(questionsTable)
-    .leftJoin(questionBatchesTable, eq(questionsTable.batchId, questionBatchesTable.id))
-    .where(inArray(questionsTable.id, [duplicate.questionId, duplicate.candidateId]));
-  if (rows.length !== 2) throw new Error('Questões da duplicata não encontradas.');
-  for (const row of rows) {
-    assertIndependentReviewer({
-      reviewerId,
-      createdBy: row.createdBy,
-      batchCreatedBy: row.batchCreatedBy,
-    });
-  }
-
-  const decisionCode = decision === 'merge' ? 'duplicate_merge' : 'duplicate_keep_both';
-  for (const row of rows) {
-    const nextVersion = row.version + 1;
-    await recordDecision(db, row.id, reviewerId, decisionCode, duplicateId, nextVersion);
-    if (decision === 'merge' && row.id === duplicate.candidateId) {
-      await db
-        .update(questionsTable)
-        .set({ status: 'archived', version: nextVersion, updatedAt: new Date() })
-        .where(eq(questionsTable.id, row.id));
-    } else {
-      await db
-        .update(questionsTable)
-        .set({ version: nextVersion, updatedAt: new Date() })
-        .where(eq(questionsTable.id, row.id));
+    const rows = await tx
+      .select({
+        id: questionsTable.id,
+        createdBy: questionsTable.createdByUserId,
+        batchCreatedBy: questionBatchesTable.createdBy,
+        version: questionsTable.version,
+      })
+      .from(questionsTable)
+      .leftJoin(questionBatchesTable, eq(questionsTable.batchId, questionBatchesTable.id))
+      .where(inArray(questionsTable.id, [duplicate.questionId, duplicate.candidateId]));
+    if (rows.length !== 2) throw new Error('Questões da duplicata não encontradas.');
+    for (const row of rows) {
+      assertIndependentReviewer({
+        reviewerId,
+        createdBy: row.createdBy,
+        batchCreatedBy: row.batchCreatedBy,
+      });
     }
-  }
 
-  await db
-    .update(questionDuplicatesTable)
-    .set({ decision, decidedBy: reviewerId })
-    .where(eq(questionDuplicatesTable.id, duplicateId));
+    const decisionCode = decision === 'merge' ? 'duplicate_merge' : 'duplicate_keep_both';
+    for (const row of rows) {
+      await commitDecision(
+        tx,
+        row.id,
+        reviewerId,
+        decisionCode,
+        duplicateId,
+        row.version,
+        decision === 'merge' && row.id === duplicate.candidateId ? { status: 'archived' } : {},
+      );
+    }
+
+    await tx
+      .update(questionDuplicatesTable)
+      .set({ decision, decidedBy: reviewerId })
+      .where(eq(questionDuplicatesTable.id, duplicateId));
+  });
 }

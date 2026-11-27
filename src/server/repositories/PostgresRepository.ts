@@ -59,6 +59,7 @@ import {
   pgReplyForumPost,
   pgSaveChatMessage,
   pgSaveScrapedQuestions,
+  pgSetQuestionBookmark,
   pgSubmitAttempt,
   pgSubmitMockExam,
   pgSyncWorkspace,
@@ -172,11 +173,19 @@ export class PostgresQuestionRepository extends PostgresRepository<
   readonly entityName = 'questions';
 
   findById(id: string, context?: RepositoryContext): Promise<QuestionItem | null> {
-    return pgFindQuestionById(id, context?.uid);
+    return pgFindQuestionById(id, context?.uid, context?.role);
   }
 
   findAll(filters: QuestionFilters = {}, context?: RepositoryContext): Promise<QuestionPage> {
     return pgQueryQuestions(this.requireUid(context), filters);
+  }
+
+  setBookmark(
+    questionId: string,
+    isBookmarked: boolean,
+    context?: RepositoryContext,
+  ): Promise<void> {
+    return pgSetQuestionBookmark(this.requireUid(context), questionId, isBookmarked);
   }
 
   create(data: QuestionMutationPayload, context?: RepositoryContext): Promise<QuestionItem> {

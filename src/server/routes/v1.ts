@@ -294,11 +294,27 @@ export function createV1Router(): Router {
     },
   );
 
+  router.put('/questions/:id/bookmark', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await repos.questions.setBookmark(String(req.params.id), req.body?.isBookmarked === true, {
+        uid: req.user!.uid,
+      });
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao salvar favorito.' });
+    }
+  });
+
   router.get('/questions/:id', requireAuth, async (req: AuthRequest, res) => {
     try {
       const question = await repos.questions.findById(String(req.params.id), {
         uid: req.user!.uid,
+        role: req.user!.role,
       });
+      if (!question) {
+        res.status(404).json({ error: 'Questão não encontrada.' });
+        return;
+      }
       res.json({ question });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Erro ao buscar questão.' });

@@ -16,9 +16,14 @@ vi.mock('../../src/server/db/seed.ts', () => ({
 const testDb = await import('../helpers/test-db.ts').then((helper) => helper.createTestDb());
 state.db = testDb.db;
 const schema = await import('../../src/server/db/schema.ts');
-const { pgFetchOfflinePack, pgQueryQuestions, pgSubmitAttempt, pgSubmitMockExam } = await import(
-  '../../src/server/repositories/postgres.ts'
-);
+const {
+  pgFetchOfflinePack,
+  pgFindQuestionById,
+  pgQueryQuestions,
+  pgSetQuestionBookmark,
+  pgSubmitAttempt,
+  pgSubmitMockExam,
+} = await import('../../src/server/repositories/postgres.ts');
 
 const USER_ID = '33333333-3333-4333-8333-333333333333';
 
@@ -171,5 +176,45 @@ describe('pontuação autorizada em simulado e pacote offline', () => {
     expect(new Set(ids).size).toBe(5);
     expect(third.hasMore).toBe(false);
     expect(third.nextCursor).toBeNull();
+  });
+
+  it('persiste bookmark explícito sem tentativa e permite desfazer', async () => {
+    const question = await seedQuestion('Q-BKM', 'answer_key', false);
+
+    await pgSetQuestionBookmark(USER_ID, question.id, true);
+    const marked = await pgQueryQuestions(USER_ID, { status: 'bookmarked' });
+    expect(marked.questions.map((q) => q.id)).toEqual([question.id]);
+    expect(marked.questions[0].isBookmarked).toBe(true);
+
+    await pgSetQuestionBookmark(USER_ID, question.id, false);
+    const unmarked = await pgQueryQuestions(USER_ID, { status: 'bookmarked' });
+    expect(unmarked.questions).toHaveLength(0);
+  });
+
+  it('erro em simulado não transforma a questão em bookmark', async () => {
+    const question = await seedQuestion('Q-SIM-BKM', 'answer_key', false);
+
+    await pgSubmitMockExam(USER_ID, {
+      title: 'Simulado de bookmark',
+      board: 'FGV',
+      career: 'Direito',
+      durationMinutes: 30,
+      elapsedSeconds: 30,
+      cebraspePenalty: false,
+      questionIds: [question.id],
+      answers: { [question.id]: 'B' },
+    });
+
+    const filtered = await pgQueryQuestions(USER_ID, { status: 'bookmarked' });
+    expect(filtered.questions).toHaveLength(0);
+  });
+
+  it('esconde questão em curadoria do aluno, mas não do editor', async () => {
+    const question = await seedQuestion('Q-HIDDEN', 'ai_inferred', false, 'in_review');
+
+    expect(await pgFindQuestionById(question.id, USER_ID, 'user')).toBeNull();
+    expect(await pgFindQuestionById(question.id, USER_ID, 'editor')).toMatchObject({
+      id: question.id,
+    });
   });
 });

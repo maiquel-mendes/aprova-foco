@@ -24,7 +24,7 @@ Resposta:
 ```json
 {
   "questions": [
-    { "id": "uuid", "code": "Q-1", "statement": "...", "sourceLabel": "Prova oficial · gabarito" }
+    { "id": "uuid", "code": "Q-1", "statement": "...", "sourceLabel": "Prova oficial · gabarito", "isBookmarked": false }
   ],
   "total": 1234,
   "nextCursor": "eyJjcmVhdGVkQXQiOiIyMDI2LTExLTI3IDEyOjAwOjAwLjEyMzQ1NiswMCIsImlkIjoiMTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTExIn0",
@@ -38,11 +38,15 @@ Erros: `400 Cursor inválido.`, `401` sem sessão.
 
 ## `GET /questions/:id`
 
-Detalhe de uma questão visível ao papel do solicitante.
+Detalhe de uma questão visível ao papel do solicitante. Usuários comuns só veem itens `approved`; `admin`/`editor` também veem itens em curadoria. Fora isso, resposta `404`.
+
+## `PUT /questions/:id/bookmark`
+
+Marca ou desmarca favorito explicitamente. Corpo: `{ isBookmarked: boolean }`. O valor é atribuído exatamente (desmarcar apaga o estado), independente de haver tentativa. Um erro em simulado **não** cria favorito.
 
 ## `POST /questions/:id/attempt`
 
-Registra tentativa. Corpo: `{ question, selectedOption, timeSpentSec, profileId?, isBookmarked? }`.
+Registra tentativa. Corpo: `{ question, selectedOption, timeSpentSec, profileId?, isBookmarked? }`. Quando `isBookmarked` é enviado, ele reflete a intenção atual do aluno (marcar **ou** desmarcar); quando omitido, o bookmark já consolidado é preservado.
 
 Resposta inclui `isCorrect`, `correctOption`, `commentary`, `xpEarned`, `scored` e `user`. Quando `scored=false` (questão em revisão ou resposta inferida não aprovada), `xpEarned` é `0` e XP/streak não mudam.
 
