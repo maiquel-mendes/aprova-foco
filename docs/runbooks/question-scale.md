@@ -11,6 +11,7 @@
 | Reenvio de PDF inseriu 0 questões | Idempotência | Conferir `question_batches` pelo `idempotency_key`; é o comportamento esperado |
 | "Independente" ao aprovar | Autor do item ou do lote | Usar outro curador |
 | "Cursor inválido." | Cursor corrompido/expirado | Reiniciar a listagem sem `cursor` |
+| `GET /questions` ou `/review-queue` com `column "origin" does not exist` | Banco local parado na migração `0002` | Rodar `npx drizzle-kit migrate`; `npm test` já inclui guarda de deriva |
 
 ## Consultas úteis
 
@@ -41,6 +42,11 @@ ORDER BY created_at DESC, id DESC LIMIT 20;
 ```
 
 ## Procedimentos
+
+### Antes de commitar ou mergear
+
+- `npm test` inclui testes E2E HTTP (`tests/server/question-pages-e2e.test.ts`) que exercitam `GET /questions`, paginação por cursor, FTS e a fila editorial de ponta a ponta, com PGlite e todas as migrações aplicadas.
+- `tests/server/db-schema-drift.test.ts` é somente leitura: se `E2E_DATABASE_URL` ou `DATABASE_URL` estiver configurado no ambiente ou no `.env`, ele exige as colunas, tabelas e índices da migração `0003` e falha com instrução de migrate. Nunca imprime a URL.
 
 ### Após carga grande
 
