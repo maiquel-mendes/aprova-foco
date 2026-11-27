@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import type {
   AiProviderItem,
   AiProviderKind,
@@ -44,6 +44,20 @@ function errorMessage(
 ): string {
   const message = error instanceof Error ? error.message : String(error ?? '');
   return redactSecrets(message, secrets) || fallback;
+}
+
+/** Detalhe curto e redacionado do corpo de erro do provedor, para diagnóstico administrativo. */
+async function readUpstreamError(response: Response, secrets: string[]): Promise<string> {
+  try {
+    const detail = Array.from((await response.text()).slice(0, 400))
+      .map((char) => (char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127 ? ' ' : char))
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return detail ? redactSecrets(detail, secrets) : '';
+  } catch {
+    return '';
+  }
 }
 
 function envProvider(): AiProviderItem {
@@ -196,7 +210,10 @@ async function callOpenAiCompatible(
     // POST (e seu payload) para um serviço interno.
     redirect: 'error',
   });
-  if (!response.ok) throw new Error(`Provedor respondeu HTTP ${response.status}.`);
+  if (!response.ok) {
+    const detail = await readUpstreamError(response, [apiKey]);
+    throw new Error(`Provedor respondeu HTTP ${response.status}.${detail ? ` ${detail}` : ''}`);
+  }
 
   const payload = (await response.json()) as {
     choices?: { message?: { content?: unknown } }[];
@@ -291,25 +308,23 @@ export async function generateWithFallback(
   throw new Error(`Todos os provedores de IA falharam. Último erro: ${lastError}`);
 }
 
-/** Teste administrativo: uma única chamada mínima, sem fallback e sem expor a chave. */
+/**
+ * Teste administrativo: uma chamada mínima e compatível com qualquer provedor.
+ * Sem JSON schema, `response_format` ou limite artificial de tokens — modelos
+ * com "thinking" e roteadores compatíveis com OpenAI rejeitavam a sonda antiga.
+ */
 export async function testAiProvider(id: string): Promise<AiProviderTestResult> {
   const provider = await getPostgresServerRepositories().aiProviders.findById(id);
   if (!provider) throw new Error('Provedor não encontrado.');
 
   const startedAt = Date.now();
   try {
-    const result = await callProvider(provider, {
-      prompt: 'Responda apenas com JSON válido.',
-      systemInstruction: 'Teste de conexão. Responda estritamente no schema solicitado.',
-      jsonSchema: {
-        type: Type.OBJECT,
-        properties: { ok: { type: Type.BOOLEAN } },
-        required: ['ok'],
-      },
-      maxOutputTokens: 16,
-    });
-    const parsed = JSON.parse(result) as { ok?: unknown };
-    if (parsed.ok !== true) throw new Error('Resposta inesperada no teste de conexão.');
+    const result = await callProvider(provider, { prompt: 'Responda somente com OK.' });
+    if (!result.trim()) {
+      throw new Error(
+        'O provedor respondeu sem texto no teste de conexão. Verifique o modelo configurado.',
+      );
+    }
     const latencyMs = Date.now() - startedAt;
     await pgRecordAiProviderTest(id, 'ok', latencyMs, null);
     return { ok: true, provider: provider.slug, model: provider.model, latencyMs };
@@ -329,7 +344,7 @@ export async function testAiProvider(id: string): Promise<AiProviderTestResult> 
 
 const MODEL_NAME_PATTERN = /^[A-Za-z0-9._:/-]{2,120}$/;
 const DISCOVERY_TIMEOUT_MS = 8_000;
-const DISCOVERY_MAX_CHARS = 256_000;
+const DISCOVERY_MAX_CHARS = 2_000_000;
 
 function parseDiscoveredModels(payload: unknown): string[] {
   const body = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
@@ -395,7 +410,12 @@ export async function discoverProviderModels(raw: unknown): Promise<AiProviderMo
       redirect: 'error',
     });
     if (!response.ok) throw new Error(`A API respondeu HTTP ${response.status}.`);
-    const body = (await response.text()).slice(0, DISCOVERY_MAX_CHARS);
+    const body = await response.text();
+    // Nunca corte o JSON antes de parsear: catálogos grandes (ex.: agregadores)
+    // geravam "Unterminated string" em vez de uma falha compreensível.
+    if (body.length > DISCOVERY_MAX_CHARS) {
+      throw new Error('A API retornou uma lista de modelos muito grande.');
+    }
     const models = parseDiscoveredModels(JSON.parse(body) as unknown);
     if (models.length === 0) throw new Error('A API não retornou modelos disponíveis.');
     return { models, source: redactSecrets(source, [apiKey]) };

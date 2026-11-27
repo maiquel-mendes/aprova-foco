@@ -12,7 +12,7 @@ import {
 } from '../middleware/auth.ts';
 import { auth } from './auth/index.ts';
 import { getTrustedOrigins, isCsrfRequestAllowed, isTrustedOrigin } from './auth/origins.ts';
-import { devLogResponseMiddleware, isDevLogEnabled } from './dev-log.ts';
+import { devLogResponseMiddleware, isDevLogEnabled, isDevLogRequestPath } from './dev-log.ts';
 import { createDevLogRouter, DEV_LOG_PAGE_HTML } from './dev-log-routes.ts';
 import {
   extractQuestionsFromPdf,
@@ -46,6 +46,13 @@ export interface AppServerBundle {
  */
 export function createAppServer(): AppServerBundle {
   const app = express();
+
+  // O Vite em middleware mode serve arquivos da raiz do projeto. Bloqueie o
+  // NDJSON antes de qualquer middleware: o painel continua restrito a admin.
+  app.use((req, res, next) => {
+    if (isDevLogRequestPath(req.path)) return res.status(404).end();
+    next();
+  });
 
   // Dev-only: espelha respostas 4xx/5xx para o buffer. Vem primeiro para cobrir
   // também CSRF, rate limit e erros de auth, sem depender de body parser.

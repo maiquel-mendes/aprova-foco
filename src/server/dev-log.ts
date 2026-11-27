@@ -1,3 +1,5 @@
+import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { dirname, relative, resolve, sep } from 'node:path';
 import type { Response as ExpressResponse, RequestHandler } from 'express';
 import { redactSecrets } from './ai/provider-config.ts';
 
@@ -33,6 +35,9 @@ const BUFFER_LIMIT = 400;
 const INGEST_LIMIT = 120;
 const INGEST_WINDOW_MS = 60_000;
 const MAX_INGEST_KEYS = 2_000;
+const DEFAULT_LOG_FILE = '.dev-logs/errors.ndjson';
+const MAX_LOG_FILE_BYTES = 2 * 1024 * 1024;
+const LOG_ROTATIONS = 3;
 
 const events: DevLogEvent[] = [];
 const listeners = new Set<(event: DevLogEvent) => void>();
@@ -102,6 +107,66 @@ export function parseDevLogInput(raw: DevLogInput): {
   };
 }
 
+/** Caminho do arquivo de erros; `DEV_LOG_FILE` permite apontar para outro local. */
+export function resolveDevLogFile(): string {
+  const configured = (process.env.DEV_LOG_FILE || '').trim();
+  return resolve(process.cwd(), configured || DEFAULT_LOG_FILE);
+}
+
+/**
+ * Identifica URLs que tentam alcançar o NDJSON pelo servidor de dev do Vite.
+ * O guarda roda antes de `vite.middlewares` para manter o RBAC do painel.
+ */
+export function isDevLogRequestPath(requestPath: string): boolean {
+  let decoded = requestPath;
+  try {
+    decoded = decodeURIComponent(requestPath);
+  } catch {
+    // Path malformado continua sendo comparado como veio do Express.
+  }
+  const normalized = decoded.split('?')[0].replace(/^\/+/, '').replace(/\/+$/, '');
+  const configured = relative(process.cwd(), resolveDevLogFile()).split(sep).join('/');
+  const targets = ['.dev-logs'];
+  if (configured && !configured.startsWith('..') && !configured.startsWith('/')) {
+    // O arquivo configurado e suas rotações (.1, .2, .3).
+    targets.push(configured, `${configured}.`);
+  }
+  return targets.some((target) =>
+    target.endsWith('.')
+      ? normalized.startsWith(target)
+      : normalized === target || normalized.startsWith(`${target}/`),
+  );
+}
+
+function rotateDevLogFile(file: string): void {
+  for (let index = LOG_ROTATIONS; index >= 1; index -= 1) {
+    const target = index === 1 ? file : `${file}.${index - 1}`;
+    const destination = `${file}.${index}`;
+    if (existsSync(destination)) unlinkSync(destination);
+    if (existsSync(target)) renameSync(target, destination);
+  }
+}
+
+/**
+ * Persiste warn/error em NDJSON dentro do projeto para que agentes de IA e
+ * humanos possam ler o histórico mesmo após reiniciar o processo. O arquivo é
+ * gitignored e já contém apenas texto redacionado.
+ */
+export function persistDevLog(event: DevLogEvent): void {
+  if (!isDevLogEnabled() || (event.level !== 'error' && event.level !== 'warn')) return;
+  try {
+    const file = resolveDevLogFile();
+    mkdirSync(dirname(file), { recursive: true });
+    const line = `${JSON.stringify(event)}\n`;
+    if (existsSync(file) && statSync(file).size + Buffer.byteLength(line) > MAX_LOG_FILE_BYTES) {
+      rotateDevLogFile(file);
+    }
+    appendFileSync(file, line, 'utf8');
+  } catch {
+    // Falha de I/O nunca pode interromper a aplicação ou o painel de dev.
+  }
+}
+
 export function pushDevLog(input: DevLogInput): DevLogEvent | null {
   const parsed = parseDevLogInput(input);
   if (!parsed) return null;
@@ -112,6 +177,7 @@ export function pushDevLog(input: DevLogInput): DevLogEvent | null {
   };
   events.push(event);
   if (events.length > BUFFER_LIMIT) events.splice(0, events.length - BUFFER_LIMIT);
+  persistDevLog(event);
   for (const listener of listeners) {
     try {
       listener(event);

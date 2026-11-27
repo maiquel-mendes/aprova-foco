@@ -169,6 +169,16 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
       discoveryCache.current.set(signature, result.models);
       setDiscoveredModels(result.models);
       setDiscoverySource(result.source);
+      // Datalist não atualiza o popup de um input já focado em alguns browsers;
+      // preencher o modelo também dá feedback visual imediato da descoberta.
+      if (result.models.length > 0) {
+        const defaultModel = presets?.models[form.kind]?.[0] || '';
+        setForm((prev) =>
+          !prev.model.trim() || prev.model === defaultModel
+            ? { ...prev, model: result.models[0] }
+            : prev,
+        );
+      }
     } catch (err: any) {
       if (seq === discoverySeq.current) {
         setDiscoveredModels([]);
@@ -364,6 +374,23 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
             <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
               Modelo
             </span>
+            {allModelOptions.length > 0 && (
+              <select
+                aria-label="Modelos disponíveis"
+                value={allModelOptions.includes(form.model) ? form.model : ''}
+                onChange={(e) => {
+                  if (e.target.value) update('model', e.target.value);
+                }}
+                className={INPUT_CLASS}
+              >
+                <option value="">Selecione um modelo da lista...</option>
+                {allModelOptions.map((model) => (
+                  <option key={model} value={model}>
+                    {model}
+                  </option>
+                ))}
+              </select>
+            )}
             <input
               value={form.model}
               onChange={(e) => update('model', e.target.value)}
@@ -379,6 +406,7 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
             {discoveredModels.length > 0 && (
               <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                 {discoveredModels.length} modelos disponíveis em {discoverySource || 'esta API'}.
+                Escolha na lista acima ou digite manualmente.
               </span>
             )}
           </label>

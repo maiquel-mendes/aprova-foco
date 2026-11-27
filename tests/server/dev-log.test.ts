@@ -1,3 +1,6 @@
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -6,21 +9,39 @@ const {
   devLogResponseMiddleware,
   installConsoleCapture,
   isDevLogEnabled,
+  isDevLogRequestPath,
   isLoopbackAddress,
   listDevLogs,
   parseDevLogInput,
   pushDevLog,
+  resolveDevLogFile,
   sanitizeDevLogContext,
   sanitizeDevLogText,
   subscribeDevLogs,
 } = await import('../../src/server/dev-log.ts');
 
+const previousLogFile = process.env.DEV_LOG_FILE;
+const testLogFile = join(tmpdir(), `aprovafoco-dev-log-${process.pid}.ndjson`);
+
+function logFiles(): string[] {
+  return [testLogFile, `${testLogFile}.1`, `${testLogFile}.2`, `${testLogFile}.3`];
+}
+
+function removeTestLogs() {
+  for (const file of logFiles()) rmSync(file, { force: true });
+}
+
 beforeEach(() => {
-  clearDevLogs();
+  removeTestLogs();
+  process.env.DEV_LOG_FILE = testLogFile;
   process.env.AI_PROVIDER_ENCRYPTION_SECRET = 'segredo-de-criptografia-de-teste';
+  clearDevLogs();
 });
 
 afterEach(() => {
+  removeTestLogs();
+  if (previousLogFile === undefined) delete process.env.DEV_LOG_FILE;
+  else process.env.DEV_LOG_FILE = previousLogFile;
   delete process.env.AI_PROVIDER_ENCRYPTION_SECRET;
   clearDevLogs();
 });
@@ -134,5 +155,59 @@ describe('buffer de logs de desenvolvimento', () => {
     const ip = `203.0.113.${Math.floor(Math.random() * 200)}`;
     for (let index = 0; index < 120; index += 1) expect(consumeIngestQuota(ip)).toBe(true);
     expect(consumeIngestQuota(ip)).toBe(false);
+  });
+
+  it('usa .dev-logs/errors.ndjson como destino padrão', () => {
+    delete process.env.DEV_LOG_FILE;
+    expect(resolveDevLogFile()).toMatch(/\.dev-logs\/errors\.ndjson$/);
+  });
+
+  it('persiste warn/error redacionados em NDJSON e ignora info/debug', () => {
+    pushDevLog({ source: 'backend', level: 'info', message: 'informativo' });
+    pushDevLog({ source: 'backend', level: 'debug', message: 'detalhe' });
+    pushDevLog({
+      source: 'browser',
+      level: 'error',
+      message: 'falha segredo-de-criptografia-de-teste',
+      context: { apiKey: 'sk-123456' },
+    });
+    pushDevLog({ source: 'test', level: 'warn', message: 'aviso de teste' });
+
+    const lines = readFileSync(testLogFile, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ source: 'browser', level: 'error' });
+    expect(lines[0].message).not.toContain('segredo-de-criptografia-de-teste');
+    expect(JSON.stringify(lines[0])).not.toContain('sk-123456');
+    expect(lines[1]).toMatchObject({ source: 'test', level: 'warn', message: 'aviso de teste' });
+  });
+
+  it('rotaciona o arquivo quando passa de 2 MB', () => {
+    writeFileSync(testLogFile, 'x'.repeat(2 * 1024 * 1024));
+    const event = pushDevLog({ source: 'backend', level: 'error', message: 'nova falha' });
+    expect(event).not.toBeNull();
+    expect(existsSync(`${testLogFile}.1`)).toBe(true);
+    expect(readFileSync(`${testLogFile}.1`, 'utf8')).toContain('xxxx');
+    expect(JSON.parse(readFileSync(testLogFile, 'utf8').trim()).message).toBe('nova falha');
+  });
+
+  it('não grava em disco quando DEV_LOGS=false', () => {
+    process.env.DEV_LOGS = 'false';
+    pushDevLog({ source: 'backend', level: 'error', message: 'não persistido' });
+    expect(existsSync(testLogFile)).toBe(false);
+    delete process.env.DEV_LOGS;
+  });
+
+  it('reconhece o arquivo de log, saída padrão e rotações como caminhos bloqueados', () => {
+    expect(isDevLogRequestPath('/.dev-logs/errors.ndjson')).toBe(true);
+    expect(isDevLogRequestPath('%2Edev-logs/errors.ndjson.2')).toBe(true);
+    expect(isDevLogRequestPath('/outro/arquivo.txt')).toBe(false);
+
+    process.env.DEV_LOG_FILE = 'logs/erros.ndjson';
+    expect(isDevLogRequestPath('/logs/erros.ndjson')).toBe(true);
+    expect(isDevLogRequestPath('/logs/erros.ndjson.1')).toBe(true);
+    expect(isDevLogRequestPath('/logs/outra-coisa.ndjson')).toBe(false);
   });
 });
