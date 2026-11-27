@@ -236,7 +236,7 @@ export function getConfiguredLocalBaseUrls(): string[] {
   const accepted: string[] = [];
   for (const entry of raw.split(',')) {
     const value = entry.trim().replace(/\/+$/, '');
-    if (!value || accepted.length >= 20) continue;
+    if (!value || /[?#]$/.test(value) || accepted.length >= 20) continue;
     try {
       const url = new URL(value);
       if (url.username || url.password || url.search || url.hash) continue;
@@ -259,7 +259,7 @@ export function isAllowedProviderBaseUrl(raw: unknown): boolean {
   const value = String(raw ?? '')
     .trim()
     .replace(/\/+$/, '');
-  if (!value || value.length > 200) return false;
+  if (!value || value.length > 200 || /[?#]$/.test(value)) return false;
   try {
     const url = new URL(value);
     if (url.username || url.password || url.search || url.hash) return false;

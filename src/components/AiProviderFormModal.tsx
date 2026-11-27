@@ -115,7 +115,7 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
   const slug = useMemo(() => slugify(form.displayName), [form.displayName]);
   const modelSuggestions = presets?.models[form.kind] || [];
   const localBaseUrls = (presets?.baseUrls || [])
-    .filter((preset) => preset.kind === 'openai_compatible' && preset.value.startsWith('http://'))
+    .filter((preset) => preset.label.startsWith('Local autorizado:'))
     .map((preset) => preset.value);
   const allModelOptions = useMemo(
     () => [...new Set([...discoveredModels, ...modelSuggestions])],

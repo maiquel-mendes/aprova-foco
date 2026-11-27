@@ -143,6 +143,8 @@ describe('configuração de provedores', () => {
         'http://0.0.0.0:8080/v1',
         'http://169.254.169.254/latest/meta-data',
         'http://127.0.0.1:8080/v1?key=abc',
+        'http://127.0.0.1:8080/v1?',
+        'http://127.0.0.1:8080/v1#',
         'http://127.0.0.1:8080/*',
         'https://localhost.evil.com/v1',
       ].join(',');
@@ -159,6 +161,30 @@ describe('configuração de provedores', () => {
       expect(isAllowedBaseUrl('http://0.0.0.0:8080/v1')).toBe(false);
       expect(isAllowedBaseUrl('http://169.254.169.254/latest/meta-data')).toBe(false);
       expect(isAllowedBaseUrl('http://127.0.0.1:8080/v1?key=abc')).toBe(false);
+      expect(isAllowedBaseUrl('http://127.0.0.1:8080/v1?')).toBe(false);
+      expect(isAllowedBaseUrl('http://127.0.0.1:8080/v1#')).toBe(false);
+
+      expect(
+        normalizeProviderInput({
+          displayName: 'Omniroute local',
+          kind: 'openai_compatible',
+          model: 'llama-3.3-70b-versatile',
+          baseUrl: localUrl,
+          apiKey: 'chave-de-teste',
+          tier: 'free',
+          priority: 0,
+          enabled: true,
+          isRouter: false,
+          timeoutMs: 20000,
+          maxOutputTokens: 16384,
+        }).input.baseUrl,
+      ).toBe(localUrl);
+
+      process.env.AI_PROVIDER_LOCAL_BASE_URLS = Array.from(
+        { length: 25 },
+        (_, index) => `http://127.0.0.1:${9300 + index}/v1`,
+      ).join(',');
+      expect(getConfiguredLocalBaseUrls()).toHaveLength(20);
     } finally {
       if (previous === undefined) delete process.env.AI_PROVIDER_LOCAL_BASE_URLS;
       else process.env.AI_PROVIDER_LOCAL_BASE_URLS = previous;
@@ -268,6 +294,36 @@ describe('roteador com fallback', () => {
 
     await expect(generateWithFallback({ prompt: 'teste' })).rejects.toThrow(/Todos os provedores/);
     expect(state.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('usa URL local opt-in na chamada e revalida a origem antes do fetch', async () => {
+    const localUrl = 'http://127.0.0.1:8080/v1';
+    const previous = process.env.AI_PROVIDER_LOCAL_BASE_URLS;
+    try {
+      process.env.AI_PROVIDER_LOCAL_BASE_URLS = localUrl;
+      state.providers = [
+        provider({
+          slug: 'omniroute',
+          kind: 'openai_compatible',
+          baseUrl: localUrl,
+          apiKeyCiphertext: encryptProviderKey('groq-secret-xyz'),
+        }),
+      ];
+
+      const result = await generateWithFallback({ prompt: 'Responda em JSON.' });
+      expect(result.provider).toBe('omniroute');
+      expect(state.fetchMock.mock.calls[0][0]).toBe(`${localUrl}/chat/completions`);
+
+      delete process.env.AI_PROVIDER_LOCAL_BASE_URLS;
+      state.fetchMock.mockClear();
+      await expect(generateWithFallback({ prompt: 'teste' })).rejects.toThrow(
+        /Todos os provedores/,
+      );
+      expect(state.fetchMock).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.AI_PROVIDER_LOCAL_BASE_URLS;
+      else process.env.AI_PROVIDER_LOCAL_BASE_URLS = previous;
+    }
   });
 
   it('vaza segredos em nenhuma mensagem devolvida ao chamador', async () => {
@@ -426,6 +482,41 @@ describe('descoberta de modelos', () => {
       }),
     ).rejects.toThrow(/URL base não autorizada/);
     expect(state.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('descobre modelos em URL local somente quando liberada no ambiente', async () => {
+    const localUrl = 'http://127.0.0.1:8080/v1';
+    const previous = process.env.AI_PROVIDER_LOCAL_BASE_URLS;
+    try {
+      state.fetchMock.mockResolvedValue(
+        new Response(JSON.stringify({ data: [{ id: 'omniroute-model' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+      process.env.AI_PROVIDER_LOCAL_BASE_URLS = localUrl;
+
+      const result = await discoverProviderModels({
+        kind: 'openai_compatible',
+        baseUrl: localUrl,
+        apiKey: 'groq-secret-xyz',
+      });
+      expect(result.models).toEqual(['omniroute-model']);
+      expect(state.fetchMock.mock.calls[0][0]).toBe(`${localUrl}/models`);
+
+      delete process.env.AI_PROVIDER_LOCAL_BASE_URLS;
+      state.fetchMock.mockClear();
+      const error = await discoverProviderModels({
+        kind: 'openai_compatible',
+        baseUrl: localUrl,
+        apiKey: 'groq-secret-xyz',
+      }).catch((err: unknown) => err);
+      expect(String(error)).toContain('AI_PROVIDER_LOCAL_BASE_URLS');
+      expect(state.fetchMock).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.AI_PROVIDER_LOCAL_BASE_URLS;
+      else process.env.AI_PROVIDER_LOCAL_BASE_URLS = previous;
+    }
   });
 
   it('redata a chave mesmo quando a API a devolve em uma mensagem de erro', async () => {
