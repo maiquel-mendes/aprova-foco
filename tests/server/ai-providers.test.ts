@@ -262,4 +262,71 @@ describe('roteador com fallback', () => {
     expect(resolved[0].secretRef).toBe('GEMINI_API_KEY');
     vi.stubEnv('DATABASE_URL', 'postgres://localhost/aprovafoco-test');
   });
+
+  it('PDF sem camada de texto usa somente provedores Gemini', async () => {
+    state.providers = [
+      provider({
+        slug: 'compativel',
+        kind: 'openai_compatible',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        secretRef: 'AI_PROVIDER_GROQ_API_KEY',
+      }),
+      provider({ slug: 'gemini', kind: 'gemini' }),
+    ];
+    vi.stubEnv('AI_PROVIDER_GROQ_API_KEY', 'groq-secret-xyz');
+    state.generateContent.mockResolvedValue({ text: '{"ok":true}' });
+
+    const result = await generateWithFallback({
+      prompt: 'Extraia questões.',
+      parts: [{ inlineData: { mimeType: 'application/pdf', data: 'Ynl0ZXM=' } }],
+    });
+
+    expect(result.provider).toBe('gemini');
+    expect(state.fetchMock).not.toHaveBeenCalled();
+    expect(state.generateContent).toHaveBeenCalledTimes(1);
+  });
+
+  it('falha com mensagem clara se só existem compatíveis para PDF inline', async () => {
+    state.providers = [
+      provider({
+        slug: 'compativel',
+        kind: 'openai_compatible',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        secretRef: 'AI_PROVIDER_GROQ_API_KEY',
+      }),
+    ];
+    vi.stubEnv('AI_PROVIDER_GROQ_API_KEY', 'groq-secret-xyz');
+
+    await expect(
+      generateWithFallback({
+        prompt: 'Extraia questões.',
+        parts: [{ inlineData: { mimeType: 'application/pdf', data: 'Ynl0ZXM=' } }],
+      }),
+    ).rejects.toThrow(/PDF sem camada de texto/);
+    expect(state.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('embrulha schema com raiz array para compatíveis e devolve o array', async () => {
+    state.providers = [
+      provider({
+        slug: 'compativel',
+        kind: 'openai_compatible',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        secretRef: 'AI_PROVIDER_GROQ_API_KEY',
+      }),
+    ];
+    vi.stubEnv('AI_PROVIDER_GROQ_API_KEY', 'groq-secret-xyz');
+    state.fetchMock.mockResolvedValue(openAiResponse('{"items":[{"statement":"Questão 1"}]}'));
+
+    const result = await generateWithFallback({
+      prompt: 'Extraia questões.',
+      jsonSchema: { type: 'ARRAY', items: { type: 'OBJECT' } },
+    });
+
+    expect(result.text).toBe('[{"statement":"Questão 1"}]');
+    const [, options] = state.fetchMock.mock.calls[0];
+    const body = JSON.parse(options.body);
+    expect(body.response_format).toEqual({ type: 'json_object' });
+    expect(body.messages[0].content).toContain('"type":"object"');
+  });
 });

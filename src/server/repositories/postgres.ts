@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import type {
   AchievementBadge,
   AdminUserItem,
@@ -1747,20 +1747,35 @@ export async function pgDeleteAiProvider(id: string): Promise<void> {
 }
 
 export async function pgReorderAiProviders(ids: string[]): Promise<AiProviderItem[]> {
-  if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || !UUID_PATTERN.test(id))) {
+  if (!Array.isArray(ids) || ids.length > MAX_PROVIDERS) {
+    throw new Error(`Lista inválida: no máximo ${MAX_PROVIDERS} provedores.`);
+  }
+  if (ids.some((id) => typeof id !== 'string' || !UUID_PATTERN.test(id))) {
     throw new Error('Lista de provedores inválida.');
   }
   const unique = [...new Set(ids)];
   if (unique.length !== ids.length) throw new Error('Provedor duplicado na ordem informada.');
 
-  await getPgDb().transaction(async (tx) => {
-    for (let index = 0; index < unique.length; index += 1) {
-      await tx
-        .update(aiProvidersTable)
-        .set({ priority: index, updatedAt: new Date() })
-        .where(eq(aiProvidersTable.id, unique[index]));
-    }
-  });
+  const existing = await pgListAiProviders();
+  if (
+    unique.length !== existing.length ||
+    existing.some((provider) => !unique.includes(provider.id))
+  ) {
+    throw new Error('A ordem deve conter exatamente os provedores cadastrados.');
+  }
+
+  // Uma única UPDATE com CASE: evita transação longa e contenção de lock.
+  const cases = sql.join(
+    unique.map((id, index) => sql`when ${id} then ${index}`),
+    sql` `,
+  );
+  await getPgDb()
+    .update(aiProvidersTable)
+    .set({
+      priority: sql<number>`case ${aiProvidersTable.id} ${cases} else ${aiProvidersTable.priority} end`,
+      updatedAt: new Date(),
+    })
+    .where(inArray(aiProvidersTable.id, unique));
   invalidateProviderCache();
   return pgListAiProviders();
 }

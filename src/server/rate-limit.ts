@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { RequestHandler } from 'express';
 
 export interface RateLimitRule {
@@ -14,10 +15,15 @@ interface RateBucket {
 
 /** Janela fixa em memória, sem dependências e sem timers pendurados no processo. */
 const buckets = new Map<string, RateBucket>();
-const MAX_TRACKED_IPS = 10_000;
+const MAX_TRACKED_KEYS = 10_000;
+
+function normalizePath(path: string): string {
+  // O Express roteia sem diferenciar caixa; as regras precisam fazer o mesmo.
+  return path.toLowerCase();
+}
 
 function pruneExpired(now: number): void {
-  if (buckets.size < MAX_TRACKED_IPS) {
+  if (buckets.size < MAX_TRACKED_KEYS) {
     for (const [key, bucket] of buckets) {
       if (bucket.resetAt <= now) buckets.delete(key);
     }
@@ -27,15 +33,24 @@ function pruneExpired(now: number): void {
   buckets.clear();
 }
 
+/** Identifica a sessão por hash do cookie, sem guardar ou logar o token em claro. */
+function sessionFingerprint(cookie: string | undefined): string {
+  if (!cookie) return 'anon';
+  return createHash('sha256').update(cookie).digest('hex').slice(0, 16);
+}
+
 export function createRateLimiter(rules: RateLimitRule[]): RequestHandler {
   return (req, res, next) => {
-    if (req.path === '/api/health') return next();
-    const rule = rules.find((candidate) => candidate.matches(req.path, req.method));
+    const path = normalizePath(req.path);
+    if (path === '/api/health') return next();
+    const rule = rules.find((candidate) => candidate.matches(path, req.method));
     if (!rule) return next();
 
-    // remoteAddress não é influenciado por X-Forwarded-For forjado pelo cliente.
-    const ip = req.socket.remoteAddress || 'unknown';
-    const key = `${rule.name}:${ip}`;
+    // req.ip usa X-Forwarded-For somente quando trust proxy foi configurado
+    // explicitamente; a sessão evita que um usuário bloqueie os demais atrás
+    // do mesmo proxy.
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `${rule.name}:${ip}:${sessionFingerprint(req.headers.cookie)}`;
     const now = Date.now();
     pruneExpired(now);
 
@@ -63,14 +78,15 @@ export const API_RATE_LIMIT_RULES: RateLimitRule[] = [
   {
     name: 'provider-test',
     matches: (path, method) =>
-      method === 'POST' && /^\/api\/v1\/admin\/providers\/[^/]+\/test\/?$/.test(path),
+      method.toUpperCase() === 'POST' && /^\/api\/v1\/admin\/providers\/[^/]+\/test\/?$/.test(path),
     limit: 8,
     windowMs: 60_000,
   },
   {
     name: 'provider-write',
     matches: (path, method) =>
-      ['POST', 'PATCH', 'DELETE'].includes(method) && path.startsWith('/api/v1/admin/providers'),
+      ['POST', 'PATCH', 'DELETE'].includes(method.toUpperCase()) &&
+      path.startsWith('/api/v1/admin/providers'),
     limit: 30,
     windowMs: 60_000,
   },
@@ -81,6 +97,12 @@ export const API_RATE_LIMIT_RULES: RateLimitRule[] = [
       path.startsWith('/api/scraper/run') ||
       path.startsWith('/api/ai/'),
     limit: 20,
+    windowMs: 60_000,
+  },
+  {
+    name: 'auth',
+    matches: (path) => path.startsWith('/api/auth/'),
+    limit: 30,
     windowMs: 60_000,
   },
   {

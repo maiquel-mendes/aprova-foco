@@ -19,8 +19,6 @@ export interface AiGenerationRequest {
   parts?: AiContentPart[];
   jsonSchema?: unknown;
   maxOutputTokens?: number;
-  /** Texto usado por provedores que não aceitam PDF inline. */
-  textFallback?: string;
 }
 
 export interface AiGenerationResult {
@@ -133,19 +131,30 @@ async function callOpenAiCompatible(
       .map((part) => part.text)
       .join('\n');
     const hasInlineData = request.parts.some((part) => 'inlineData' in part);
-    if (hasInlineData && !request.textFallback) {
+    if (hasInlineData) {
       throw new Error(
         'Provedor compatível não aceita PDF sem camada de texto; use um provedor Gemini.',
       );
     }
-    userText = text || request.textFallback || '';
+    userText = text;
   }
   if (!userText.trim()) throw new Error('Prompt vazio para o provedor compatível.');
 
+  // Chat Completions com response_format=json_object exige objeto na raiz;
+  // schemas com raiz array são embrulhados e desembrulhados na resposta.
+  const normalizedSchema = request.jsonSchema ? toJsonSchema(request.jsonSchema) : null;
+  const isArrayRoot =
+    Boolean(normalizedSchema) &&
+    typeof normalizedSchema === 'object' &&
+    (normalizedSchema as Record<string, unknown>).type === 'array';
+  const effectiveSchema = isArrayRoot
+    ? { type: 'object', properties: { items: normalizedSchema }, required: ['items'] }
+    : normalizedSchema;
+
   const systemPrompt = [
     request.systemInstruction,
-    request.jsonSchema
-      ? `Responda somente com JSON válido, conforme este schema: ${JSON.stringify(toJsonSchema(request.jsonSchema))}`
+    effectiveSchema
+      ? `Responda somente com JSON válido, conforme este schema: ${JSON.stringify(effectiveSchema)}`
       : '',
   ]
     .filter(Boolean)
@@ -184,6 +193,16 @@ async function callOpenAiCompatible(
         ? content.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('')
         : '';
   if (!text.trim()) throw new Error('Provedor retornou resposta vazia.');
+  if (isArrayRoot) {
+    try {
+      const parsed = JSON.parse(text) as { items?: unknown };
+      if (!Array.isArray(parsed) && Array.isArray(parsed.items)) {
+        return JSON.stringify(parsed.items);
+      }
+    } catch {
+      // Mantém o texto original para o parser existente reportar o erro.
+    }
+  }
   return text;
 }
 
@@ -218,9 +237,17 @@ async function callProvider(
 export async function generateWithFallback(
   request: AiGenerationRequest,
 ): Promise<AiGenerationResult> {
-  const providers = orderAiProviders(await resolveAiProviders()).slice(0, MAX_FALLBACK_ATTEMPTS);
+  const needsInlinePdf = Boolean(request.parts?.some((part) => 'inlineData' in part));
+  const eligible = orderAiProviders(await resolveAiProviders()).filter(
+    (provider) => !needsInlinePdf || provider.kind === 'gemini',
+  );
+  const providers = eligible.slice(0, MAX_FALLBACK_ATTEMPTS);
   if (providers.length === 0) {
-    throw new Error('Nenhum provedor de IA habilitado com chave configurada.');
+    throw new Error(
+      needsInlinePdf
+        ? 'Nenhum provedor habilitado aceita PDF sem camada de texto; configure um provedor Gemini.'
+        : 'Nenhum provedor de IA habilitado com chave configurada.',
+    );
   }
 
   let lastError = 'Nenhum provedor respondeu.';

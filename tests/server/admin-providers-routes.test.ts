@@ -62,6 +62,10 @@ function setSession(userId: string | null, role: 'admin' | 'editor' | 'user' = '
 
 const headers = { origin: APP_URL, cookie: 'better-auth.session_token=test-only' };
 
+function withCookie(value: string) {
+  return { origin: APP_URL, cookie: `better-auth.session_token=${value}` };
+}
+
 const safeProvider = {
   id: '11111111-1111-4111-8111-111111111111',
   slug: 'groq-gratis',
@@ -155,7 +159,7 @@ describe('rotas administrativas de provedores de IA', () => {
     expect(presets.status).toBe(200);
   });
 
-  it('testa conexão sem devolver a chave e limita abuso por IP', async () => {
+  it('testa conexão sem devolver a chave e limita abuso por sessão', async () => {
     setSession('admin-1', 'admin');
     const url = `${baseUrl}/api/v1/admin/providers/${safeProvider.id}/test`;
 
@@ -172,5 +176,49 @@ describe('rotas administrativas de provedores de IA', () => {
     expect(blocked.status).toBe(429);
     expect(blocked.headers.get('retry-after')).toBeTruthy();
     expect(state.testCalls).toBe(8);
+  });
+
+  it('aplica o limite também com a URL em maiúsculas', async () => {
+    setSession('admin-1', 'admin');
+    const url = `${baseUrl}/API/V1/ADMIN/PROVIDERS/${safeProvider.id}/TEST`;
+    const sessionHeaders = withCookie('uppercase-path');
+
+    for (let index = 0; index < 8; index += 1) {
+      const response = await fetch(url, { method: 'POST', headers: sessionHeaders });
+      expect(response.status).toBe(200);
+    }
+    const blocked = await fetch(url, { method: 'POST', headers: sessionHeaders });
+    expect(blocked.status).toBe(429);
+    expect(state.testCalls).toBe(8);
+  });
+
+  it('não compartilha a cota entre sessões atrás do mesmo IP', async () => {
+    setSession('admin-1', 'admin');
+    const url = `${baseUrl}/api/v1/admin/providers/${safeProvider.id}/test`;
+
+    for (const cookie of ['sessao-a', 'sessao-b']) {
+      for (let index = 0; index < 8; index += 1) {
+        const response = await fetch(url, { method: 'POST', headers: withCookie(cookie) });
+        expect(response.status).toBe(200);
+      }
+      const blocked = await fetch(url, { method: 'POST', headers: withCookie(cookie) });
+      expect(blocked.status).toBe(429);
+    }
+    expect(state.testCalls).toBe(16);
+  });
+
+  it('rejeita mutação sem Origin confiável mesmo com sessão de admin', async () => {
+    setSession('admin-1', 'admin');
+    const response = await fetch(`${baseUrl}/api/v1/admin/providers`, {
+      method: 'POST',
+      headers: {
+        cookie: headers.cookie,
+        'content-type': 'application/json',
+        'sec-fetch-site': 'cross-site',
+      },
+      body: JSON.stringify({}),
+    });
+    expect(response.status).toBe(403);
+    expect(state.repos.aiProviders.create).not.toHaveBeenCalled();
   });
 });
