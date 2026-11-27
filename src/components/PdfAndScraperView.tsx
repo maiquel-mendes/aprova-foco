@@ -12,6 +12,7 @@ import {
   Play,
   Plus,
   PlusCircle,
+  ScrollText,
   ShieldCheck,
   Trash2,
   Users,
@@ -36,6 +37,7 @@ import type {
 import { AiProviderFormModal } from './AiProviderFormModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { type QuestionFormInitial, QuestionFormModal } from './QuestionFormModal';
+import { QuestionReviewPanel } from './QuestionReviewPanel';
 
 interface ExtractedDraft {
   subject: string;
@@ -49,6 +51,7 @@ interface ExtractedDraft {
   commentary: string;
   sourceNumber?: string;
   answerKeyApplied?: boolean;
+  aiSuggestion?: string;
 }
 
 interface DetectedPdfMetadata {
@@ -93,7 +96,7 @@ const PDF_SUBJECTS = [
   'Contabilidade Pública',
 ];
 
-type EditorialMode = 'pdf' | 'scraper' | 'users' | 'providers';
+type EditorialMode = 'pdf' | 'scraper' | 'review' | 'users' | 'providers';
 
 interface EditorialNavItem {
   key: EditorialMode;
@@ -126,6 +129,13 @@ const EDITORIAL_NAV_GROUPS: {
         description: 'Coleta assistida em sites oficiais',
         icon: Globe,
         adminOnly: true,
+      },
+      {
+        key: 'review',
+        shortLabel: 'Curadoria',
+        label: 'Fila de Curadoria',
+        description: 'Revisão independente e aprovação de respostas',
+        icon: ScrollText,
       },
     ],
   },
@@ -160,6 +170,10 @@ const EDITORIAL_HEADINGS: Record<EditorialMode, { title: string; subtitle: strin
   scraper: {
     title: 'Coleta em Portais Oficiais',
     subtitle: 'Selecione um portal, acompanhe o histórico e revise o material coletado pela IA.',
+  },
+  review: {
+    title: 'Fila de Curadoria',
+    subtitle: 'Aprove respostas e questões com revisão independente antes de publicar.',
   },
   users: {
     title: 'Usuários e Permissões',
@@ -230,6 +244,9 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   const [topic, setTopic] = useState('');
   const [manualMeta, setManualMeta] = useState<Record<string, boolean>>({});
   const [hasAnswerKey, setHasAnswerKey] = useState(false);
+  const [materialOrigin, setMaterialOrigin] = useState<'official_exam' | 'doctrine'>(
+    'official_exam',
+  );
   const [answerKeyFile, setAnswerKeyFile] = useState<File | null>(null);
   const [answerKeyText, setAnswerKeyText] = useState('');
   const [answerKeySource, setAnswerKeySource] = useState<'provided' | 'inferred' | null>(null);
@@ -474,10 +491,16 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         board,
         career,
         year,
+        origin: materialOrigin,
+        sourceKind: materialOrigin === 'doctrine' ? 'estudo' : 'concurso',
+        hasAnswerKey,
         items: drafts,
       });
       if (res.user) onUserUpdated(res.user);
-      setStatusMsg(`${res.insertedCount} questões salvas no banco (+60 XP conquistados).`);
+      setStatusMsg(
+        `${res.insertedCount} questões salvas para curadoria (+60 XP conquistados). ` +
+          'A aprovação da resposta é necessária para entrar em simulados e XP.',
+      );
       setDrafts([]);
       setSelectedFiles([]);
       setAnswerKeyFile(null);
@@ -763,6 +786,8 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         </aside>
 
         <div className="min-w-0 flex-1 space-y-6">
+          {mode === 'review' && <QuestionReviewPanel onReviewed={() => onQuestionsAdded()} />}
+
           {statusMsg && (
             <div className="flex items-center gap-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-200">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -776,7 +801,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
             </div>
           )}
 
-          {mode === 'pdf' ? (
+          {mode === 'review' ? null : mode === 'pdf' ? (
             <div className="space-y-6">
               <form
                 onSubmit={handleExtractPdf}
@@ -797,6 +822,26 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                       placeholder="Ex.: Prova TRF-1 Analista Judiciário"
                       className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100"
                     />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="material-origin"
+                      className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+                    >
+                      Tipo de material
+                    </label>
+                    <select
+                      id="material-origin"
+                      value={materialOrigin}
+                      onChange={(event) =>
+                        setMaterialOrigin(event.target.value as 'official_exam' | 'doctrine')
+                      }
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="official_exam">Prova oficial (concurso)</option>
+                      <option value="doctrine">Fonte de estudo (doutrina)</option>
+                    </select>
                   </div>
 
                   <div>

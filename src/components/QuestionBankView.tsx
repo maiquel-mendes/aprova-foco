@@ -174,12 +174,31 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     setEliminatedMap((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const currentBookmark = (question: QuestionItem) =>
+    bookmarkedIds[question.id] ??
+    question.isBookmarked ??
+    question.userAttempt?.isBookmarked ??
+    false;
+
+  const toggleBookmark = async (question: QuestionItem, current: boolean) => {
+    const next = !current;
+    setBookmarkedIds((prev) => ({ ...prev, [question.id]: next }));
+    if (!isOnline) return;
+    try {
+      await repos.questions.setBookmark(question.id, next);
+    } catch (err: any) {
+      setBookmarkedIds((prev) => ({ ...prev, [question.id]: current }));
+      setError(err?.message || 'Não foi possível salvar o favorito.');
+    }
+  };
+
   const handleSubmitAnswer = async (q: QuestionItem) => {
     const chosen = selectedOptions[q.id];
     if (!chosen) return;
 
     setSubmittingId(q.id);
     try {
+      const bookmarked = currentBookmark(q);
       if (!isOnline) {
         const isCorrect = chosen.trim().toUpperCase() === q.correctOption.trim().toUpperCase();
         await queueOfflineAttempt({
@@ -187,6 +206,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
           selectedOption: chosen,
           timeSpentSec: 45,
           createdAt: new Date().toISOString(),
+          profileId: activeProfileId,
+          isBookmarked: bookmarked,
         });
         onPendingOfflineChange();
         setQuestions((prev) =>
@@ -197,7 +218,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                   userAttempt: {
                     selectedOption: chosen,
                     isCorrect,
-                    isBookmarked: Boolean(bookmarkedIds[q.id]),
+                    isBookmarked: bookmarked,
                   },
                 }
               : item,
@@ -211,7 +232,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         selectedOption: chosen,
         timeSpentSec: 45,
         profileId: activeProfileId,
-        isBookmarked: Boolean(bookmarkedIds[q.id]),
+        isBookmarked: bookmarked,
       });
 
       if (res.user) {
@@ -227,7 +248,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                 userAttempt: {
                   selectedOption: chosen,
                   isCorrect: res.isCorrect,
-                  isBookmarked: Boolean(bookmarkedIds[q.id]),
+                  isBookmarked: bookmarked,
                 },
               }
             : item,
@@ -516,7 +537,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
           {questions.map((q) => {
             const answered = q.userAttempt;
             const currentSelection = selectedOptions[q.id] ?? answered?.selectedOption ?? '';
-            const isBookmarked = bookmarkedIds[q.id] ?? answered?.isBookmarked ?? false;
+            const isBookmarked = currentBookmark(q);
 
             return (
               <article
@@ -525,6 +546,11 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
               >
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    {q.sourceLabel && (
+                      <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                        {q.sourceLabel}
+                      </span>
+                    )}
                     <span className="font-mono-num font-semibold text-slate-700 dark:text-slate-200">
                       {q.code}
                     </span>
@@ -571,12 +597,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() =>
-                        setBookmarkedIds((prev) => ({
-                          ...prev,
-                          [q.id]: !isBookmarked,
-                        }))
-                      }
+                      onClick={() => void toggleBookmark(q, isBookmarked)}
                       className={`p-2 rounded-lg border transition-colors cursor-pointer ${
                         isBookmarked
                           ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300'

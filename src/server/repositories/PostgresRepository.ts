@@ -20,6 +20,7 @@ import type {
   MockExamRecord,
   PdfImportHistory,
   QuestionItem,
+  QuestionPage,
   RankingEntry,
   UserProfile,
   UserRole,
@@ -58,6 +59,7 @@ import {
   pgReplyForumPost,
   pgSaveChatMessage,
   pgSaveScrapedQuestions,
+  pgSetQuestionBookmark,
   pgSubmitAttempt,
   pgSubmitMockExam,
   pgSyncWorkspace,
@@ -166,31 +168,40 @@ export class PostgresQuestionRepository extends PostgresRepository<
   QuestionMutationPayload,
   QuestionMutationPayload,
   QuestionFilters,
-  { questions: QuestionItem[]; total: number }
+  QuestionPage
 > {
   readonly entityName = 'questions';
 
   findById(id: string, context?: RepositoryContext): Promise<QuestionItem | null> {
-    return pgFindQuestionById(id, context?.uid);
+    return pgFindQuestionById(id, context?.uid, context?.role);
   }
 
-  findAll(
-    filters: QuestionFilters = {},
-    context?: RepositoryContext,
-  ): Promise<{ questions: QuestionItem[]; total: number }> {
+  findAll(filters: QuestionFilters = {}, context?: RepositoryContext): Promise<QuestionPage> {
     return pgQueryQuestions(this.requireUid(context), filters);
+  }
+
+  setBookmark(
+    questionId: string,
+    isBookmarked: boolean,
+    context?: RepositoryContext,
+  ): Promise<void> {
+    return pgSetQuestionBookmark(this.requireUid(context), questionId, isBookmarked, context?.role);
   }
 
   create(data: QuestionMutationPayload, context?: RepositoryContext): Promise<QuestionItem> {
     return pgCreateManualQuestion(this.requireUid(context), data);
   }
 
-  update(id: string, data: QuestionMutationPayload): Promise<QuestionItem> {
-    return pgUpdateQuestion(id, data);
+  update(
+    id: string,
+    data: QuestionMutationPayload,
+    context?: RepositoryContext,
+  ): Promise<QuestionItem> {
+    return pgUpdateQuestion(id, data, context?.uid);
   }
 
-  delete(id: string): Promise<void> {
-    return pgDeleteQuestion(id);
+  delete(id: string, context?: RepositoryContext): Promise<void> {
+    return pgDeleteQuestion(id, context?.uid);
   }
 
   query(uid: string, filters: QuestionFilters) {
@@ -210,8 +221,9 @@ export class PostgresQuestionRepository extends PostgresRepository<
       profileId?: string | null;
       isBookmarked?: boolean;
     },
+    role?: string,
   ) {
-    return pgSubmitAttempt(uid, payload);
+    return pgSubmitAttempt(uid, payload, role);
   }
 }
 

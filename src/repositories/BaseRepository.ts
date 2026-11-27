@@ -1,6 +1,8 @@
 export interface RepositoryContext {
   uid?: string;
   email?: string | null;
+  /** Papel derivado da sessão no servidor; nunca confiado ao cliente. */
+  role?: string;
 }
 
 export interface BaseRepository<

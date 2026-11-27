@@ -19,14 +19,40 @@ export interface QuestionItem {
   correctOption: string;
   commentary: string;
   sourceType: 'curated' | 'pdf_import' | 'portal_scrape' | string;
+  /** Estado editorial: draft | needs_key | in_review | approved | rejected | archived. */
+  status: 'draft' | 'needs_key' | 'in_review' | 'approved' | 'rejected' | 'archived' | string;
+  /** official_exam | doctrine | manual | scrape. */
+  origin: 'official_exam' | 'doctrine' | 'manual' | 'scrape' | string;
+  /** concurso | estudo — controla o rótulo visível ao aluno. */
+  sourceKind: 'concurso' | 'estudo' | string;
+  /** Rótulo pt-BR derivado de origin/sourceKind/answerOrigin. */
+  sourceLabel: string;
+  answerOrigin: 'answer_key' | 'ai_inferred' | null;
+  /** Campo interno: presente apenas em respostas para admin/editor. */
+  answerConfidence?: number | null;
+  answerApprovedBy?: string;
+  answerApprovedAt?: string;
+  aiSuggestion?: string;
+  warnings: string[];
+  version: number;
   pdfImportId?: string;
   createdByUserId?: string;
   createdAt?: string;
+  /** Estado persistido do bookmark do aluno (independente de ter respondido). */
+  isBookmarked?: boolean;
   userAttempt?: {
     selectedOption: string;
     isCorrect: boolean;
     isBookmarked: boolean;
   } | null;
+}
+
+/** Resultado de uma página do banco de questões com paginação por cursor. */
+export interface QuestionPage {
+  questions: QuestionItem[];
+  total: number;
+  nextCursor: string | null;
+  hasMore: boolean;
 }
 
 export type UserRole = 'admin' | 'editor' | 'user';

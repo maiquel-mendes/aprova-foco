@@ -1,4 +1,20 @@
-import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type {
   AchievementBadge,
   AdminUserItem,
@@ -11,6 +27,7 @@ import type {
   PdfImportHistory,
   QuestionItem,
   QuestionOption,
+  QuestionPage,
   RankingEntry,
   ScrapeJobHistory,
   StudyGoalProfile,
@@ -41,13 +58,32 @@ import {
   mockExamsTable,
   pdfImportsTable,
   questionAttemptsTable,
+  questionReviewsTable,
+  questionRevisionsTable,
   questionsTable,
   scrapeJobsTable,
   studyProfilesTable,
   studySchedulesTable,
+  userQuestionStateTable,
   usersTable,
 } from '../db/schema.ts';
 import { ensurePostgresSeeded } from '../db/seed.ts';
+import {
+  buildQuestionWarnings,
+  canonicalQuestionKey,
+  canScoreQuestion,
+  checkAnswerKeyDivergence,
+  normalizeSearchText,
+  sourceLabelFor,
+} from '../questions/curation.ts';
+import {
+  assertCanReview,
+  pgArchiveQuestion,
+  pgEnsureQuestionBatch,
+  pgFinishQuestionBatch,
+  pgSaveRawItems,
+  sourceFileHash,
+} from './question-curation.ts';
 
 function clampStr(val: unknown, fallback: string, min: number, max: number): string {
   const s = String(val ?? '').trim();
@@ -81,6 +117,8 @@ function mapQuestion(
     isCorrect: boolean;
     isBookmarked: boolean;
   } | null,
+  isBookmarked?: boolean | null,
+  includeInternal = false,
 ): QuestionItem {
   return {
     id: row.id,
@@ -98,9 +136,25 @@ function mapQuestion(
     correctOption: row.correctOption,
     commentary: row.commentary,
     sourceType: row.sourceType,
+    status: row.status,
+    origin: row.origin,
+    sourceKind: row.sourceKind,
+    sourceLabel: sourceLabelFor(row.origin, row.sourceKind, row.answerOrigin),
+    answerOrigin: row.answerOrigin as QuestionItem['answerOrigin'],
+    ...(includeInternal
+      ? {
+          answerConfidence: row.answerConfidence,
+          answerApprovedBy: row.answerApprovedBy ?? undefined,
+          answerApprovedAt: row.answerApprovedAt?.toISOString(),
+          aiSuggestion: row.aiSuggestion ?? undefined,
+        }
+      : {}),
+    warnings: Array.isArray(row.warnings) ? row.warnings : [],
+    version: row.version,
     pdfImportId: row.pdfImportId ?? undefined,
     createdByUserId: row.createdByUserId ?? undefined,
     createdAt: row.createdAt.toISOString(),
+    isBookmarked: isBookmarked ?? attempt?.isBookmarked ?? false,
     userAttempt: attempt ?? null,
   };
 }
@@ -475,6 +529,46 @@ export async function pgUpdateUserRole(
   };
 }
 
+interface QuestionCursor {
+  /** Texto exato do `timestamptz` do Postgres (microsegundos preservados). */
+  createdAt: string;
+  id: string;
+}
+
+/**
+ * Cursor opaco: data exata + UUID. `Date.toISOString()` trunca para ms e
+ * saltaria linhas inseridas no mesmo lote (microsegundos), por isso o texto
+ * vem de `created_at::text` no próprio banco.
+ */
+function encodeQuestionCursor(row: { createdAtText: string; id: string }): string {
+  const cursor: QuestionCursor = { createdAt: row.createdAtText, id: row.id };
+  return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
+}
+
+const POSTGRES_TIMESTAMP_TEXT =
+  /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[+-]\d{2}(?::?\d{2})?|Z)?$/;
+
+function decodeQuestionCursor(value: string): QuestionCursor {
+  try {
+    const parsed = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as QuestionCursor;
+    if (
+      typeof parsed?.createdAt !== 'string' ||
+      !POSTGRES_TIMESTAMP_TEXT.test(parsed.createdAt) ||
+      typeof parsed?.id !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parsed.id)
+    ) {
+      throw new Error('Formato inválido.');
+    }
+    return parsed;
+  } catch {
+    throw new Error('Cursor inválido.');
+  }
+}
+
+/**
+ * Listagem paginada no banco: FTS com índice GIN, filtros de status em SQL e
+ * cursor (created_at, id). Nunca carrega o banco inteiro nem todos os attempts.
+ */
 export async function pgQueryQuestions(
   userId: string,
   filters: {
@@ -484,54 +578,144 @@ export async function pgQueryQuestions(
     difficulty?: string;
     sourceType?: string;
     status?: string;
+    reviewStatus?: string;
+    origin?: string;
+    sourceKind?: string;
     search?: string;
     limitCount?: number;
+    cursor?: string;
+    includeTotal?: boolean;
+    viewerRole?: string;
   },
-): Promise<{ questions: QuestionItem[]; total: number }> {
+): Promise<QuestionPage> {
   const db = getPgDb();
   const conditions = [];
+  const baseConditions = [];
+  const isEditor = filters.viewerRole === 'admin' || filters.viewerRole === 'editor';
+
+  if (isEditor) {
+    if (filters.reviewStatus && filters.reviewStatus !== 'Todos') {
+      baseConditions.push(eq(questionsTable.status, filters.reviewStatus));
+    }
+  } else {
+    baseConditions.push(eq(questionsTable.status, 'approved'));
+  }
 
   if (filters.board && filters.board !== 'Todas') {
-    conditions.push(eq(questionsTable.board, filters.board));
+    baseConditions.push(eq(questionsTable.board, filters.board));
   }
   if (filters.career && filters.career !== 'Todas') {
-    conditions.push(eq(questionsTable.career, filters.career));
+    baseConditions.push(eq(questionsTable.career, filters.career));
   }
   if (filters.subject && filters.subject !== 'Todas') {
-    conditions.push(eq(questionsTable.subject, filters.subject));
+    baseConditions.push(eq(questionsTable.subject, filters.subject));
   }
   if (filters.difficulty && filters.difficulty !== 'Todas') {
-    conditions.push(eq(questionsTable.difficulty, filters.difficulty));
+    baseConditions.push(eq(questionsTable.difficulty, filters.difficulty));
   }
   if (filters.sourceType && filters.sourceType !== 'Todos') {
-    conditions.push(eq(questionsTable.sourceType, filters.sourceType));
+    baseConditions.push(eq(questionsTable.sourceType, filters.sourceType));
+  }
+  if (filters.origin && filters.origin !== 'Todos') {
+    baseConditions.push(eq(questionsTable.origin, filters.origin));
+  }
+  if (filters.sourceKind && filters.sourceKind !== 'Todos') {
+    baseConditions.push(eq(questionsTable.sourceKind, filters.sourceKind));
   }
   if (filters.search && filters.search.trim()) {
-    const pattern = `%${filters.search.trim()}%`;
+    const term = normalizeSearchText(filters.search.trim()).slice(0, 200);
+    if (term) {
+      baseConditions.push(
+        sql`${sql.identifier('search_vector')} @@ websearch_to_tsquery('portuguese', ${term})`,
+      );
+    }
+  }
+
+  const stateConditions = [eq(userQuestionStateTable.userId, userId)];
+  if (filters.status === 'unanswered') {
+    baseConditions.push(
+      notExists(
+        db
+          .select({ id: userQuestionStateTable.questionId })
+          .from(userQuestionStateTable)
+          .where(and(...stateConditions, eq(userQuestionStateTable.questionId, questionsTable.id))),
+      ),
+    );
+  } else if (filters.status === 'wrong' || filters.status === 'correct') {
+    baseConditions.push(
+      exists(
+        db
+          .select({ id: userQuestionStateTable.questionId })
+          .from(userQuestionStateTable)
+          .where(
+            and(
+              ...stateConditions,
+              eq(userQuestionStateTable.questionId, questionsTable.id),
+              eq(userQuestionStateTable.isCorrect, filters.status === 'correct'),
+            ),
+          ),
+      ),
+    );
+  } else if (filters.status === 'bookmarked') {
+    baseConditions.push(
+      exists(
+        db
+          .select({ id: userQuestionStateTable.questionId })
+          .from(userQuestionStateTable)
+          .where(
+            and(
+              ...stateConditions,
+              eq(userQuestionStateTable.questionId, questionsTable.id),
+              eq(userQuestionStateTable.isBookmarked, true),
+            ),
+          ),
+      ),
+    );
+  }
+  conditions.push(...baseConditions);
+
+  let cursor: QuestionCursor | null = null;
+  if (filters.cursor) {
+    cursor = decodeQuestionCursor(filters.cursor);
     conditions.push(
       or(
-        ilike(questionsTable.statement, pattern),
-        ilike(questionsTable.topic, pattern),
-        ilike(questionsTable.organ, pattern),
-        ilike(questionsTable.code, pattern),
+        sql`${questionsTable.createdAt} < ${cursor.createdAt}::timestamptz`,
+        and(
+          sql`${questionsTable.createdAt} = ${cursor.createdAt}::timestamptz`,
+          lt(questionsTable.id, cursor.id),
+        ),
       )!,
     );
   }
 
-  const [qRows, attRows] = await Promise.all([
-    conditions.length > 0
-      ? db
-          .select()
-          .from(questionsTable)
-          .where(and(...conditions))
-          .orderBy(desc(questionsTable.createdAt))
-      : db.select().from(questionsTable).orderBy(desc(questionsTable.createdAt)),
-    db
-      .select()
-      .from(questionAttemptsTable)
-      .where(eq(questionAttemptsTable.userId, userId))
-      .orderBy(desc(questionAttemptsTable.createdAt)),
-  ]);
+  const limit = Math.max(1, Math.min(100, Math.round(Number(filters.limitCount) || 40)));
+  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const rows = await db
+    .select({
+      ...getTableColumns(questionsTable),
+      createdAtText: sql<string>`${questionsTable.createdAt}::text`,
+    })
+    .from(questionsTable)
+    .where(where)
+    .orderBy(desc(questionsTable.createdAt), desc(questionsTable.id))
+    .limit(limit + 1);
+
+  const hasMore = rows.length > limit;
+  const pageRows = rows.slice(0, limit);
+  const pageIds = pageRows.map((row) => row.id);
+
+  const attRows = pageIds.length
+    ? await db
+        .select()
+        .from(questionAttemptsTable)
+        .where(
+          and(
+            eq(questionAttemptsTable.userId, userId),
+            inArray(questionAttemptsTable.questionId, pageIds),
+          ),
+        )
+        .orderBy(desc(questionAttemptsTable.createdAt))
+    : [];
 
   const attemptMap = new Map<
     string,
@@ -547,32 +731,57 @@ export async function pgQueryQuestions(
     }
   }
 
-  let items = qRows.map((q) => mapQuestion(q, attemptMap.get(q.id) || null));
+  // Bookmark vive no estado consolidado: também existe em questão ainda não respondida.
+  const stateRows = pageIds.length
+    ? await db
+        .select()
+        .from(userQuestionStateTable)
+        .where(
+          and(
+            eq(userQuestionStateTable.userId, userId),
+            inArray(userQuestionStateTable.questionId, pageIds),
+          ),
+        )
+    : [];
+  const bookmarkMap = new Map(stateRows.map((state) => [state.questionId, state.isBookmarked]));
 
-  if (filters.status === 'unanswered') {
-    items = items.filter((q) => !q.userAttempt);
-  } else if (filters.status === 'wrong') {
-    items = items.filter((q) => q.userAttempt && !q.userAttempt.isCorrect);
-  } else if (filters.status === 'correct') {
-    items = items.filter((q) => q.userAttempt && q.userAttempt.isCorrect);
-  } else if (filters.status === 'bookmarked') {
-    items = items.filter((q) => q.userAttempt?.isBookmarked);
+  // includeTotal=0 evita COUNT(*); total volta zerado (não é número de itens da página).
+  let total = 0;
+  if (filters.includeTotal !== false) {
+    const baseWhere = baseConditions.length > 0 ? and(...baseConditions) : undefined;
+    const [countRow] = await db.select({ value: count() }).from(questionsTable).where(baseWhere);
+    total = Number(countRow?.value ?? 0);
   }
 
-  const total = items.length;
+  const last = pageRows.at(-1);
   return {
-    questions: items.slice(0, filters.limitCount || 40),
+    questions: pageRows.map((row) =>
+      mapQuestion(row, attemptMap.get(row.id) || null, bookmarkMap.get(row.id) ?? null, isEditor),
+    ),
     total,
+    hasMore,
+    nextCursor: hasMore && last ? encodeQuestionCursor(last) : null,
   };
 }
 
-export async function pgFetchOfflinePack(): Promise<QuestionItem[]> {
+/** Tradução SQL de `canScoreQuestion`: gabarito, inferência aprovada ou legado. */
+function scoreableQuestionFilter() {
+  return or(
+    isNull(questionsTable.answerOrigin),
+    eq(questionsTable.answerOrigin, 'answer_key'),
+    and(eq(questionsTable.answerOrigin, 'ai_inferred'), isNotNull(questionsTable.answerApprovedBy)),
+  )!;
+}
+
+export async function pgFetchOfflinePack(limitCount = 100): Promise<QuestionItem[]> {
   const db = getPgDb();
+  const limit = Math.max(1, Math.min(500, Math.round(Number(limitCount) || 100)));
   const rows = await db
     .select()
     .from(questionsTable)
+    .where(and(eq(questionsTable.status, 'approved'), scoreableQuestionFilter()))
     .orderBy(desc(questionsTable.createdAt))
-    .limit(100);
+    .limit(limit);
   return rows.map((r) => mapQuestion(r, null));
 }
 
@@ -623,11 +832,18 @@ export async function pgCreateManualQuestion(
         5000,
       ),
       sourceType: 'curated',
+      origin: 'manual',
+      sourceKind: 'concurso',
+      status: 'approved',
+      answerOrigin: 'answer_key',
+      answerApprovedBy: userId,
+      answerApprovedAt: new Date(),
+      canonicalKey: canonicalQuestionKey(payload.statement, payload.optionsJson),
       createdByUserId: userId,
     })
     .returning();
 
-  return mapQuestion(created, null);
+  return mapQuestion(created, null, null, true);
 }
 
 export async function pgUpdateQuestion(
@@ -646,43 +862,111 @@ export async function pgUpdateQuestion(
     correctOption: string;
     commentary: string;
   },
+  editorId?: string,
 ): Promise<QuestionItem> {
   const db = getPgDb();
-  const [updated] = await db
-    .update(questionsTable)
-    .set({
-      board: clampStr(payload.board, 'FGV', 2, 40),
-      career: clampStr(payload.career, 'Tribunais', 2, 60),
-      subject: clampStr(payload.subject, 'Direito Constitucional', 2, 80),
-      topic: clampStr(payload.topic, 'Tópico Geral', 2, 140),
-      organ: clampStr(payload.organ, 'Órgão Público', 2, 100),
-      year: Math.max(1990, Math.min(2035, Math.round(Number(payload.year) || 2025))),
-      difficulty:
-        payload.difficulty === 'Fácil' || payload.difficulty === 'Difícil'
-          ? payload.difficulty
-          : 'Média',
-      questionType: payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
-      statement: clampStr(payload.statement, 'Enunciado da questão.', 10, 5000),
-      optionsJson: payload.optionsJson.slice(0, 5),
-      correctOption: clampStr(payload.correctOption.toUpperCase(), 'A', 1, 5),
-      commentary: clampStr(
-        payload.commentary,
-        'Comentário cadastrado pela equipe editorial.',
-        5,
-        5000,
-      ),
-      updatedAt: new Date(),
-    })
-    .where(eq(questionsTable.id, questionId))
-    .returning();
+  return db.transaction(async (tx) => {
+    const current = editorId ? await assertCanReview(tx, questionId, editorId) : null;
 
-  if (!updated) throw new Error('Questão não encontrada.');
-  return mapQuestion(updated, null);
+    const statement = clampStr(payload.statement, 'Enunciado da questão.', 10, 5000);
+    const optionsJson = payload.optionsJson.slice(0, 5);
+    const correctOption = clampStr(payload.correctOption.toUpperCase(), 'A', 1, 5);
+    const answerEdited = current
+      ? statement !== current.statement ||
+        correctOption !== current.correctOption ||
+        JSON.stringify(optionsJson) !== JSON.stringify(current.optionsJson)
+      : false;
+
+    // Trocar enunciado/opções/gabarito invalida a aprovação anterior: o curador
+    // aprovou um conteúdo diferente do que passa a valer agora.
+    const invalidation =
+      answerEdited && (Boolean(current?.answerApprovedBy) || current?.status === 'approved')
+        ? {
+            answerApprovedBy: null,
+            answerApprovedAt: null,
+            // Gabarito oficial continua sendo gabarito; apenas perde a aprovação
+            // e exige nova revisão porque o conteúdo avaliado mudou.
+            answerOrigin: current?.answerOrigin === 'answer_key' ? 'answer_key' : 'ai_inferred',
+            aiSuggestion: null,
+            status: 'in_review',
+          }
+        : {};
+
+    const [updated] = await tx
+      .update(questionsTable)
+      .set({
+        ...invalidation,
+        canonicalKey: canonicalQuestionKey(statement, optionsJson),
+        version: sql`${questionsTable.version} + 1`,
+        board: clampStr(payload.board, 'FGV', 2, 40),
+        career: clampStr(payload.career, 'Tribunais', 2, 60),
+        subject: clampStr(payload.subject, 'Direito Constitucional', 2, 80),
+        topic: clampStr(payload.topic, 'Tópico Geral', 2, 140),
+        organ: clampStr(payload.organ, 'Órgão Público', 2, 100),
+        year: Math.max(1990, Math.min(2035, Math.round(Number(payload.year) || 2025))),
+        difficulty:
+          payload.difficulty === 'Fácil' || payload.difficulty === 'Difícil'
+            ? payload.difficulty
+            : 'Média',
+        questionType: payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+        statement,
+        optionsJson,
+        correctOption,
+        commentary: clampStr(
+          payload.commentary,
+          'Comentário cadastrado pela equipe editorial.',
+          5,
+          5000,
+        ),
+        updatedAt: new Date(),
+      })
+      .where(
+        current
+          ? and(eq(questionsTable.id, questionId), eq(questionsTable.version, current.version))
+          : eq(questionsTable.id, questionId),
+      )
+      .returning();
+
+    if (!updated) throw new Error('Questão não encontrada ou alterada por outro editor.');
+    if (editorId) {
+      await tx.insert(questionRevisionsTable).values({
+        questionId,
+        editorId,
+        version: updated.version,
+        snapshot: {
+          statement: updated.statement,
+          correctOption: updated.correctOption,
+          commentary: updated.commentary,
+          ...(answerEdited ? { approvalInvalidated: true } : {}),
+        },
+      });
+      if (answerEdited) {
+        await tx.insert(questionReviewsTable).values({
+          questionId,
+          reviewerId: editorId,
+          decision: 'answer_invalidated',
+          note: 'Enunciado, opções ou gabarito alterados após aprovação.',
+        });
+      }
+    }
+    return mapQuestion(updated, null, null, true);
+  });
 }
 
-export async function pgDeleteQuestion(questionId: string): Promise<void> {
+/**
+ * Exclusão lógica: histórico, tentativas e auditoria permanecem consultáveis.
+ * Com revisor autenticado, vale a mesma regra de independência da curadoria.
+ */
+export async function pgDeleteQuestion(questionId: string, reviewerId?: string): Promise<void> {
+  if (reviewerId) {
+    await pgArchiveQuestion(questionId, reviewerId);
+    return;
+  }
   const db = getPgDb();
-  await db.delete(questionsTable).where(eq(questionsTable.id, questionId));
+  await db
+    .update(questionsTable)
+    .set({ status: 'archived', version: sql`${questionsTable.version} + 1`, updatedAt: new Date() })
+    .where(eq(questionsTable.id, questionId));
 }
 
 export async function pgSubmitAttempt(
@@ -694,23 +978,46 @@ export async function pgSubmitAttempt(
     profileId?: string | null;
     isBookmarked?: boolean;
   },
+  viewerRole?: string,
 ): Promise<{
   isCorrect: boolean;
   correctOption: string;
   commentary: string;
   xpEarned: number;
+  scored: boolean;
   user: UserProfile | null;
 }> {
   const db = getPgDb();
+  const conditions = [eq(questionsTable.id, payload.questionId)];
+  // Gabarito/comentário de itens em curadoria não podem vazar por UUID.
+  if (viewerRole !== 'admin' && viewerRole !== 'editor') {
+    conditions.push(eq(questionsTable.status, 'approved'));
+  }
   const [question] = await db
     .select()
     .from(questionsTable)
-    .where(eq(questionsTable.id, payload.questionId))
+    .where(and(...conditions))
     .limit(1);
   if (!question) throw new Error('Questão não encontrada.');
 
   const cleanOption = clampStr(payload.selectedOption.toUpperCase(), 'A', 1, 5);
   const isCorrect = cleanOption === question.correctOption.trim().toUpperCase();
+  // Quando o cliente informa o bookmark, ele é a intenção atual (marcar OU
+  // desmarcar). Sem o campo, preserva-se o estado já consolidado.
+  const bookmarkProvided = typeof payload.isBookmarked === 'boolean';
+  const [priorState] = await db
+    .select({ isBookmarked: userQuestionStateTable.isBookmarked })
+    .from(userQuestionStateTable)
+    .where(
+      and(
+        eq(userQuestionStateTable.userId, userId),
+        eq(userQuestionStateTable.questionId, question.id),
+      ),
+    )
+    .limit(1);
+  const effectiveBookmark = bookmarkProvided
+    ? payload.isBookmarked!
+    : Boolean(priorState?.isBookmarked);
 
   await db.insert(questionAttemptsTable).values({
     userId,
@@ -722,30 +1029,95 @@ export async function pgSubmitAttempt(
     selectedOption: cleanOption,
     isCorrect,
     timeSpentSec: Math.max(1, Math.min(3600, Math.round(Number(payload.timeSpentSec) || 45))),
-    isBookmarked: Boolean(payload.isBookmarked),
+    isBookmarked: effectiveBookmark,
   });
 
-  const xpEarned = isCorrect ? 25 : 10;
-  const updatedUser = await addXpAndCheckStreak(userId, xpEarned);
-  await awardAchievementIfMissing(
-    userId,
-    'first_question',
-    'Primeira Questão Resolvida',
-    'Iniciou sua jornada prática no banco de questões comentadas.',
-  );
+  await db
+    .insert(userQuestionStateTable)
+    .values({
+      userId,
+      questionId: question.id,
+      isCorrect,
+      isBookmarked: effectiveBookmark,
+      attemptCount: 1,
+      lastSelectedOption: cleanOption,
+    })
+    .onConflictDoUpdate({
+      target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
+      set: {
+        isCorrect,
+        isBookmarked: sql.raw('excluded."is_bookmarked"'),
+        attemptCount: sql`${userQuestionStateTable.attemptCount} + 1`,
+        lastSelectedOption: cleanOption,
+        updatedAt: new Date(),
+      },
+    });
+
+  const scored = canScoreQuestion(question);
+  const xpEarned = scored ? (isCorrect ? 25 : 10) : 0;
+  const updatedUser = scored
+    ? await addXpAndCheckStreak(userId, xpEarned)
+    : await pgFindUserById(userId);
+  if (scored) {
+    await awardAchievementIfMissing(
+      userId,
+      'first_question',
+      'Primeira Questão Resolvida',
+      'Iniciou sua jornada prática no banco de questões comentadas.',
+    );
+  }
 
   return {
     isCorrect,
     correctOption: question.correctOption,
     commentary: question.commentary,
     xpEarned,
+    scored,
     user: updatedUser,
   };
 }
 
+/**
+ * Bookmark é uma ação explícita do aluno e independe de haver tentativa.
+ * A atribuição é exata — desfavoritar precisa apagar o estado anterior.
+ */
+export async function pgSetQuestionBookmark(
+  userId: string,
+  questionId: string,
+  isBookmarked: boolean,
+  viewerRole?: string,
+): Promise<void> {
+  const db = getPgDb();
+  const conditions = [eq(questionsTable.id, questionId)];
+  if (viewerRole !== 'admin' && viewerRole !== 'editor') {
+    conditions.push(eq(questionsTable.status, 'approved'));
+  }
+  const [question] = await db
+    .select({ id: questionsTable.id })
+    .from(questionsTable)
+    .where(and(...conditions))
+    .limit(1);
+  if (!question) throw new Error('Questão não encontrada.');
+
+  await db
+    .insert(userQuestionStateTable)
+    .values({ userId, questionId, isBookmarked, isCorrect: false, attemptCount: 0 })
+    .onConflictDoUpdate({
+      target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
+      set: {
+        isBookmarked: sql.raw('excluded."is_bookmarked"'),
+        updatedAt: new Date(),
+      },
+    });
+}
+
 export async function pgListPdfImports(): Promise<PdfImportHistory[]> {
   const db = getPgDb();
-  const rows = await db.select().from(pdfImportsTable).orderBy(desc(pdfImportsTable.createdAt));
+  const rows = await db
+    .select()
+    .from(pdfImportsTable)
+    .where(ne(pdfImportsTable.status, 'archived'))
+    .orderBy(desc(pdfImportsTable.createdAt));
   return rows.map((r) => ({
     id: r.id,
     title: r.title,
@@ -767,6 +1139,9 @@ export async function pgCommitPdfQuestions(
     board: string;
     career: string;
     year: number;
+    origin?: 'official_exam' | 'doctrine';
+    sourceKind?: 'concurso' | 'estudo';
+    hasAnswerKey?: boolean;
     items: {
       subject: string;
       topic: string;
@@ -777,6 +1152,8 @@ export async function pgCommitPdfQuestions(
       options: QuestionOption[];
       correctOption: string;
       commentary: string;
+      aiSuggestion?: string;
+      answerConfidence?: number;
     }[];
   },
 ): Promise<{ insertedCount: number; user: UserProfile | null }> {
@@ -786,6 +1163,31 @@ export async function pgCommitPdfQuestions(
   const cleanYear = Math.max(1990, Math.min(2035, Math.round(Number(payload.year) || 2025)));
   const cleanItems = payload.items.slice(0, 200);
   const stamp = Date.now().toString().slice(-6);
+  const origin = payload.origin === 'doctrine' ? 'doctrine' : 'official_exam';
+  const sourceKind = payload.sourceKind === 'estudo' ? 'estudo' : 'concurso';
+  const fileHash = sourceFileHash({
+    fileName: payload.fileName,
+    title: payload.title,
+    board: cleanBoard,
+    career: cleanCareer,
+    year: cleanYear,
+  });
+  const batch = await pgEnsureQuestionBatch({
+    sourceType: 'pdf',
+    fileHash,
+    fileName: payload.fileName,
+    title: payload.title,
+    board: cleanBoard,
+    career: cleanCareer,
+    year: cleanYear,
+    origin,
+    sourceKind,
+    requestedCount: cleanItems.length,
+    createdBy: userId,
+  });
+  if (batch.reused) {
+    return { insertedCount: 0, user: await pgFindUserById(userId) };
+  }
 
   const [pdfRow] = await db
     .insert(pdfImportsTable)
@@ -801,46 +1203,88 @@ export async function pgCommitPdfQuestions(
     })
     .returning();
 
+  let inserted = 0;
   if (cleanItems.length > 0) {
-    await db.insert(questionsTable).values(
-      cleanItems.map((item, idx) => {
-        const validOpts =
-          Array.isArray(item.options) && item.options.length >= 2
-            ? item.options.slice(0, 5)
-            : [
-                { key: 'C', text: 'Certo' },
-                { key: 'E', text: 'Errado' },
-              ];
-        return {
-          code: `PDF-${cleanBoard.slice(0, 3).toUpperCase()}-${stamp}-${idx + 1}`,
-          board: cleanBoard,
-          career: cleanCareer,
-          subject: clampStr(item.subject, 'Conhecimentos Gerais', 2, 80),
-          topic: clampStr(item.topic, 'Tópico Extraído', 2, 140),
-          organ: clampStr(item.organ || payload.title, 'Prova Personalizada', 2, 100),
-          year: cleanYear,
-          difficulty:
-            item.difficulty === 'Fácil' || item.difficulty === 'Difícil'
-              ? item.difficulty
-              : 'Média',
-          questionType: item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
-          statement: clampStr(item.statement, 'Enunciado extraído do PDF.', 10, 5000),
-          optionsJson: validOpts,
-          correctOption: clampStr(
-            String(item.correctOption || validOpts[0]?.key || 'A').toUpperCase(),
-            'A',
-            1,
-            5,
-          ),
-          commentary: clampStr(item.commentary, 'Comentário gerado a partir do PDF.', 5, 5000),
-          sourceType: 'pdf_import',
-          pdfImportId: pdfRow.id,
-          createdByUserId: userId,
-        };
-      }),
+    const values = cleanItems.map((item, idx) => {
+      const validOpts =
+        Array.isArray(item.options) && item.options.length >= 2
+          ? item.options.slice(0, 5)
+          : [
+              { key: 'C', text: 'Certo' },
+              { key: 'E', text: 'Errado' },
+            ];
+      const correctOption = clampStr(
+        String(item.correctOption || validOpts[0]?.key || 'A').toUpperCase(),
+        'A',
+        1,
+        5,
+      );
+      const answerKeyApplied = (item as { answerKeyApplied?: boolean }).answerKeyApplied === true;
+      const divergence = checkAnswerKeyDivergence(item.aiSuggestion, correctOption);
+      const answerOrigin = answerKeyApplied ? 'answer_key' : 'ai_inferred';
+      const rawConfidence = item.answerConfidence;
+      const answerConfidence =
+        typeof rawConfidence === 'number' && Number.isFinite(rawConfidence)
+          ? Math.max(0, Math.min(1, rawConfidence))
+          : null;
+      return {
+        code: `PDF-${cleanBoard.slice(0, 3).toUpperCase()}-${stamp}-${idx + 1}`,
+        board: cleanBoard,
+        career: cleanCareer,
+        subject: clampStr(item.subject, 'Conhecimentos Gerais', 2, 80),
+        topic: clampStr(item.topic, 'Tópico Extraído', 2, 140),
+        organ: clampStr(item.organ || payload.title, 'Prova Personalizada', 2, 100),
+        year: cleanYear,
+        difficulty:
+          item.difficulty === 'Fácil' || item.difficulty === 'Difícil' ? item.difficulty : 'Média',
+        questionType: item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+        statement: clampStr(item.statement, 'Enunciado extraído do PDF.', 10, 5000),
+        optionsJson: validOpts,
+        correctOption,
+        commentary: clampStr(item.commentary, 'Comentário gerado a partir do PDF.', 5, 5000),
+        sourceType: 'pdf_import',
+        origin,
+        sourceKind,
+        status: 'in_review',
+        answerOrigin,
+        answerConfidence,
+        aiSuggestion: divergence.diverged
+          ? divergence.inferredOption
+          : item.aiSuggestion
+            ? clampStr(item.aiSuggestion, '', 0, 5) || null
+            : null,
+        warnings: buildQuestionWarnings({
+          hasAnswerKey: Boolean(payload.hasAnswerKey),
+          hasInferredAnswer: !answerKeyApplied,
+          diverged: divergence.diverged,
+          confidence: answerConfidence,
+        }),
+        canonicalKey: canonicalQuestionKey(item.statement, validOpts),
+        batchId: batch.id,
+        pdfImportId: pdfRow.id,
+        createdByUserId: userId,
+      };
+    });
+    const saved = await db
+      .insert(questionsTable)
+      .values(values)
+      .onConflictDoNothing()
+      .returning({ id: questionsTable.id });
+    inserted = saved.length;
+    await pgSaveRawItems(
+      batch.id,
+      values.map((value, index) => ({
+        sourceNumber: String(index + 1),
+        statement: value.statement,
+        payload: cleanItems[index],
+      })),
     );
   }
 
+  await pgFinishQuestionBatch(batch.id, {
+    imported: inserted,
+    rejected: cleanItems.length - inserted,
+  });
   const updatedUser = await addXpAndCheckStreak(userId, 60);
   await awardAchievementIfMissing(
     userId,
@@ -849,12 +1293,13 @@ export async function pgCommitPdfQuestions(
     'Transformou um caderno PDF em questões comentadas no banco.',
   );
 
-  return { insertedCount: cleanItems.length, user: updatedUser };
+  return { insertedCount: inserted, user: updatedUser };
 }
 
+/** Arquiva a origem sem cascatear para questões, tentativas ou auditoria. */
 export async function pgDeletePdfImport(pdfId: string): Promise<void> {
   const db = getPgDb();
-  await db.delete(pdfImportsTable).where(eq(pdfImportsTable.id, pdfId));
+  await db.update(pdfImportsTable).set({ status: 'archived' }).where(eq(pdfImportsTable.id, pdfId));
 }
 
 export async function pgListScrapeHistory(): Promise<ScrapeJobHistory[]> {
@@ -891,6 +1336,7 @@ export async function pgSaveScrapedQuestions(
       options: QuestionOption[];
       correctOption: string;
       commentary: string;
+      answerConfidence?: number;
     }[];
   },
 ): Promise<{
@@ -903,9 +1349,29 @@ export async function pgSaveScrapedQuestions(
   const cleanCareer = clampStr(payload.career, 'Tribunais', 2, 60);
   const items = payload.questions.slice(0, 100);
   const stamp = Date.now().toString().slice(-6);
+  const fileHash = sourceFileHash({
+    fileName: payload.sourceUrl,
+    title: payload.sourceName,
+    board: cleanBoard,
+    career: cleanCareer,
+    year: 2025,
+  });
+  const batch = await pgEnsureQuestionBatch({
+    sourceType: 'scrape',
+    fileHash,
+    fileName: payload.sourceName,
+    title: payload.summary,
+    board: cleanBoard,
+    career: cleanCareer,
+    year: 2025,
+    origin: 'official_exam',
+    sourceKind: 'concurso',
+    requestedCount: items.length,
+    createdBy: userId,
+  });
 
   let insertedQuestions: QuestionItem[] = [];
-  if (items.length > 0) {
+  if (!batch.reused && items.length > 0) {
     const qRows = await db
       .insert(questionsTable)
       .values(
@@ -940,12 +1406,29 @@ export async function pgSaveScrapedQuestions(
             ),
             commentary: clampStr(item.commentary, 'Comentário estruturado na coleta.', 5, 5000),
             sourceType: 'portal_scrape',
+            origin: 'official_exam',
+            sourceKind: 'concurso',
+            status: 'in_review',
+            answerOrigin: 'ai_inferred',
+            answerConfidence:
+              typeof item.answerConfidence === 'number' && Number.isFinite(item.answerConfidence)
+                ? Math.max(0, Math.min(1, item.answerConfidence))
+                : null,
+            canonicalKey: canonicalQuestionKey(item.statement, validOpts),
+            batchId: batch.id,
             createdByUserId: userId,
           };
         }),
       )
+      .onConflictDoNothing()
       .returning();
-    insertedQuestions = qRows.map((r) => mapQuestion(r, null));
+    insertedQuestions = qRows.map((r) => mapQuestion(r, null, null, true));
+    await pgFinishQuestionBatch(batch.id, {
+      imported: insertedQuestions.length,
+      rejected: items.length - insertedQuestions.length,
+    });
+  } else if (batch.reused) {
+    await pgFinishQuestionBatch(batch.id, { imported: 0, rejected: 0 });
   }
 
   const [jobRow] = await db
@@ -1050,9 +1533,21 @@ export async function pgSubmitMockExam(
   },
 ) {
   const db = getPgDb();
-  const qRows = await db.select().from(questionsTable);
+  const ids = [...new Set(payload.questionIds.map(String))].slice(0, 200);
+  const qRows = ids.length
+    ? await db
+        .select()
+        .from(questionsTable)
+        .where(
+          and(
+            inArray(questionsTable.id, ids),
+            eq(questionsTable.status, 'approved'),
+            scoreableQuestionFilter(),
+          ),
+        )
+    : [];
   const qMap = new Map(qRows.map((q) => [q.id, q]));
-  const orderedQuestions = payload.questionIds
+  const orderedQuestions = ids
     .map((id) => qMap.get(id))
     .filter((q): q is typeof questionsTable.$inferSelect => Boolean(q));
 
@@ -1068,6 +1563,7 @@ export async function pgSubmitMockExam(
     correctOption: string;
     isCorrect: boolean;
     commentary: string;
+    sourceLabel: string;
   }[] = [];
 
   const perQSec = Math.max(
@@ -1107,7 +1603,8 @@ export async function pgSubmitMockExam(
         selectedOption: clampStr(sel, 'A', 1, 5),
         isCorrect,
         timeSpentSec: perQSec,
-        isBookmarked: !isCorrect,
+        // Erro em simulado não é bookmark: favoritar é decisão explícita do aluno.
+        isBookmarked: false,
       });
     }
 
@@ -1119,11 +1616,34 @@ export async function pgSubmitMockExam(
       correctOption: q.correctOption,
       isCorrect,
       commentary: q.commentary,
+      sourceLabel: sourceLabelFor(q.origin, q.sourceKind, q.answerOrigin),
     });
   }
 
   if (attemptInserts.length > 0) {
     await db.insert(questionAttemptsTable).values(attemptInserts);
+    await db
+      .insert(userQuestionStateTable)
+      .values(
+        attemptInserts.map((attempt) => ({
+          userId: attempt.userId,
+          questionId: attempt.questionId,
+          isCorrect: attempt.isCorrect,
+          isBookmarked: attempt.isBookmarked,
+          attemptCount: 1,
+          lastSelectedOption: attempt.selectedOption,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
+        set: {
+          isCorrect: sql.raw('excluded."is_correct"'),
+          // Simulado não altera bookmark; apenas a rota explícita pode mudá-lo.
+          attemptCount: sql`${userQuestionStateTable.attemptCount} + 1`,
+          lastSelectedOption: sql.raw('excluded."last_selected_option"'),
+          updatedAt: new Date(),
+        },
+      });
   }
 
   const rawNet = payload.cebraspePenalty ? Math.max(0, correctCount - wrongCount) : correctCount;
@@ -1167,13 +1687,18 @@ export async function pgSubmitMockExam(
     })
     .returning();
 
-  const updatedUser = await addXpAndCheckStreak(userId, 100);
-  await awardAchievementIfMissing(
-    userId,
-    'simulado_finisher',
-    'Maratonista de Simulado',
-    'Concluiu um simulado cronometrado completo com diagnóstico.',
-  );
+  const scored = orderedQuestions.some((question) => canScoreQuestion(question));
+  const updatedUser = scored
+    ? await addXpAndCheckStreak(userId, 100)
+    : await pgFindUserById(userId);
+  if (scored) {
+    await awardAchievementIfMissing(
+      userId,
+      'simulado_finisher',
+      'Maratonista de Simulado',
+      'Concluiu um simulado cronometrado completo com diagnóstico.',
+    );
+  }
 
   return {
     exam: {
@@ -1192,6 +1717,7 @@ export async function pgSubmitMockExam(
       createdAt: examRow.createdAt.toISOString(),
     },
     detailedResults,
+    scored,
     user: updatedUser,
   };
 }
@@ -1547,12 +2073,18 @@ export async function pgFindUserById(userId: string): Promise<UserProfile | null
 export async function pgFindQuestionById(
   questionId: string,
   userId?: string,
+  viewerRole?: string,
 ): Promise<QuestionItem | null> {
   const db = getPgDb();
+  const conditions = [eq(questionsTable.id, questionId)];
+  // Itens em curadoria só são visíveis para admin/editor; UUID vazado não basta.
+  if (viewerRole !== 'admin' && viewerRole !== 'editor') {
+    conditions.push(eq(questionsTable.status, 'approved'));
+  }
   const [row] = await db
     .select()
     .from(questionsTable)
-    .where(eq(questionsTable.id, questionId))
+    .where(and(...conditions))
     .limit(1);
   if (!row) return null;
 
@@ -1561,6 +2093,7 @@ export async function pgFindQuestionById(
     isCorrect: boolean;
     isBookmarked: boolean;
   } | null = null;
+  let bookmarkState: boolean | null = null;
 
   if (userId) {
     const [att] = await db
@@ -1581,9 +2114,26 @@ export async function pgFindQuestionById(
         isBookmarked: att.isBookmarked,
       };
     }
+
+    const [state] = await db
+      .select({ isBookmarked: userQuestionStateTable.isBookmarked })
+      .from(userQuestionStateTable)
+      .where(
+        and(
+          eq(userQuestionStateTable.userId, userId),
+          eq(userQuestionStateTable.questionId, questionId),
+        ),
+      )
+      .limit(1);
+    bookmarkState = state?.isBookmarked ?? null;
   }
 
-  return mapQuestion(row, attempt);
+  return mapQuestion(
+    row,
+    attempt,
+    bookmarkState,
+    viewerRole === 'admin' || viewerRole === 'editor',
+  );
 }
 
 export async function pgFindMockExamById(

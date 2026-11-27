@@ -1,9 +1,12 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
+  real,
   text,
   timestamp,
   uniqueIndex,
@@ -76,6 +79,63 @@ export const pdfImportsTable = pgTable(
   (table) => [index('pdf_imports_user_idx').on(table.userId)],
 );
 
+/**
+ * Origem imutável de um lote de questões. `fileHash` permite reenviar o mesmo
+ * PDF sem duplicar questões (idempotência por origem + conteúdo do arquivo).
+ */
+export const questionSourcesTable = pgTable(
+  'question_sources',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    sourceType: text('source_type').notNull(),
+    fileHash: text('file_hash'),
+    fileName: text('file_name'),
+    title: text('title'),
+    board: text('board'),
+    career: text('career'),
+    year: integer('year'),
+    uploadedBy: uuid('uploaded_by').references(() => usersTable.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('question_sources_file_hash_idx')
+      .on(table.sourceType, table.fileHash)
+      .where(sql`${table.fileHash} is not null`),
+  ],
+);
+
+/** Lote retomável de ingestão: contadores e chave de idempotência por origem. */
+export const questionBatchesTable = pgTable(
+  'question_batches',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    sourceId: uuid('source_id').references(() => questionSourcesTable.id, {
+      onDelete: 'set null',
+    }),
+    idempotencyKey: text('idempotency_key').notNull(),
+    origin: text('origin').notNull(),
+    sourceKind: text('source_kind').notNull(),
+    status: text('status').notNull().default('draft'),
+    requestedCount: integer('requested_count').notNull().default(0),
+    importedCount: integer('imported_count').notNull().default(0),
+    rejectedCount: integer('rejected_count').notNull().default(0),
+    errorSummary: text('error_summary'),
+    createdBy: uuid('created_by').references(() => usersTable.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('question_batches_idempotency_idx').on(table.idempotencyKey),
+    index('question_batches_status_idx').on(table.status, table.createdAt),
+  ],
+);
+
+/**
+ * A coluna gerada `search_vector` e o índice GIN `questions_search_idx` são
+ * criados apenas em `drizzle/0003_question_scale.sql` (Drizzle não os inferiria
+ * com `translate()`). Antes de gerar uma nova migração, reconcilie o snapshot:
+ * veja `docs/data-model.md` e `docs/runbooks/question-scale.md`.
+ */
 export const questionsTable = pgTable(
   'questions',
   {
@@ -94,6 +154,31 @@ export const questionsTable = pgTable(
     correctOption: text('correct_option').notNull(),
     commentary: text('commentary').notNull(),
     sourceType: text('source_type').notNull().default('curated'),
+    /** `official_exam` (prova), `doctrine` (doutrina), `manual`, `scrape`. */
+    origin: text('origin').notNull().default('official_exam'),
+    /** `concurso` ou `estudo`. Define o rótulo exibido ao aluno. */
+    sourceKind: text('source_kind').notNull().default('concurso'),
+    /**
+     * Fluxo editorial. Linhas legadas nascem `approved` para não sumir do app;
+     * itens novos de IA entram `draft`/`in_review` até aprovação humana.
+     */
+    status: text('status').notNull().default('approved'),
+    /** `answer_key` (gabarito oficial) ou `ai_inferred` (validado por curador). */
+    answerOrigin: text('answer_origin'),
+    answerConfidence: real('answer_confidence'),
+    answerApprovedBy: uuid('answer_approved_by').references(() => usersTable.id, {
+      onDelete: 'set null',
+    }),
+    answerApprovedAt: timestamp('answer_approved_at', { withTimezone: true }),
+    /** Resposta inferida pela IA quando ela divergiu do gabarito enviado. */
+    aiSuggestion: text('ai_suggestion'),
+    warnings: jsonb('warnings').$type<string[]>().notNull().default([]),
+    /** Hash canônico usado para dedupe; texto normalizado + opções ordenadas. */
+    canonicalKey: text('canonical_key'),
+    version: integer('version').notNull().default(1),
+    batchId: uuid('batch_id').references(() => questionBatchesTable.id, {
+      onDelete: 'set null',
+    }),
     pdfImportId: uuid('pdf_import_id').references(() => pdfImportsTable.id, {
       onDelete: 'cascade',
     }),
@@ -107,6 +192,20 @@ export const questionsTable = pgTable(
     index('questions_board_career_idx').on(table.board, table.career),
     index('questions_subject_idx').on(table.subject),
     index('questions_pdf_idx').on(table.pdfImportId),
+    index('questions_feed_idx').on(table.status, table.createdAt.desc(), table.id.desc()),
+    index('questions_filter_idx').on(
+      table.status,
+      table.board,
+      table.career,
+      table.subject,
+      table.year,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index('questions_batch_idx').on(table.batchId),
+    uniqueIndex('questions_canonical_key_idx')
+      .on(table.canonicalKey)
+      .where(sql`${table.canonicalKey} is not null`),
   ],
 );
 
@@ -135,6 +234,109 @@ export const questionAttemptsTable = pgTable(
   (table) => [
     index('attempts_user_idx').on(table.userId),
     index('attempts_user_question_idx').on(table.userId, table.questionId),
+  ],
+);
+
+/**
+ * Read model dos filtros de status. Substitui varrer todos os attempts do
+ * usuário em memória; o estado é consolidado por (user_id, question_id).
+ */
+export const userQuestionStateTable = pgTable(
+  'user_question_state',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => usersTable.id, { onDelete: 'cascade' }),
+    questionId: uuid('question_id')
+      .notNull()
+      .references(() => questionsTable.id, { onDelete: 'cascade' }),
+    isCorrect: boolean('is_correct').notNull().default(false),
+    isBookmarked: boolean('is_bookmarked').notNull().default(false),
+    attemptCount: integer('attempt_count').notNull().default(1),
+    lastSelectedOption: text('last_selected_option'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.questionId] }),
+    index('user_question_state_bookmark_idx').on(table.userId, table.isBookmarked),
+    index('user_question_state_correct_idx').on(table.userId, table.isCorrect),
+  ],
+);
+
+/** Payload bruto de cada item extraído, preservado antes da normalização. */
+export const questionRawItemsTable = pgTable(
+  'question_raw_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    batchId: uuid('batch_id')
+      .notNull()
+      .references(() => questionBatchesTable.id, { onDelete: 'cascade' }),
+    sourceNumber: integer('source_number'),
+    fingerprint: text('fingerprint').notNull(),
+    payload: jsonb('payload').notNull(),
+    status: text('status').notNull().default('raw'),
+    questionId: uuid('question_id').references(() => questionsTable.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('question_raw_items_batch_idx').on(table.batchId, table.sourceNumber),
+    uniqueIndex('question_raw_items_fingerprint_idx').on(table.batchId, table.fingerprint),
+  ],
+);
+
+/** Decisão editorial de um curador sobre um item (nunca o próprio autor). */
+export const questionReviewsTable = pgTable(
+  'question_reviews',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    questionId: uuid('question_id')
+      .notNull()
+      .references(() => questionsTable.id, { onDelete: 'cascade' }),
+    reviewerId: uuid('reviewer_id').references(() => usersTable.id, { onDelete: 'set null' }),
+    decision: text('decision').notNull(),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('question_reviews_question_idx').on(table.questionId, table.createdAt)],
+);
+
+/** Histórico append-only de revisões; nunca é atualizado ou removido. */
+export const questionRevisionsTable = pgTable(
+  'question_revisions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    questionId: uuid('question_id')
+      .notNull()
+      .references(() => questionsTable.id, { onDelete: 'cascade' }),
+    editorId: uuid('editor_id').references(() => usersTable.id, { onDelete: 'set null' }),
+    version: integer('version').notNull(),
+    snapshot: jsonb('snapshot').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('question_revisions_question_idx').on(table.questionId, table.version)],
+);
+
+/** Candidatos a duplicata para decisão humana (score de similaridade). */
+export const questionDuplicatesTable = pgTable(
+  'question_duplicates',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    questionId: uuid('question_id')
+      .notNull()
+      .references(() => questionsTable.id, { onDelete: 'cascade' }),
+    candidateId: uuid('candidate_id')
+      .notNull()
+      .references(() => questionsTable.id, { onDelete: 'cascade' }),
+    score: real('score').notNull(),
+    decision: text('decision').notNull().default('pending'),
+    decidedBy: uuid('decided_by').references(() => usersTable.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('question_duplicates_pair_idx').on(table.questionId, table.candidateId),
+    index('question_duplicates_decision_idx').on(table.decision, table.createdAt),
   ],
 );
 

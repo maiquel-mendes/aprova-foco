@@ -11,6 +11,8 @@ export interface PendingAttempt {
   selectedOption: string;
   timeSpentSec: number;
   createdAt: string;
+  profileId?: string | null;
+  isBookmarked?: boolean;
 }
 
 function openOfflineDb(): Promise<IDBDatabase> {
@@ -85,6 +87,17 @@ export async function clearPendingAttempts(): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_PENDING_ATTEMPTS, 'readwrite');
     tx.objectStore(STORE_PENDING_ATTEMPTS).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+/** Remove apenas a tentativa sincronizada; as demais permanecem na fila. */
+export async function removePendingAttempt(id: number): Promise<void> {
+  const db = await openOfflineDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_PENDING_ATTEMPTS, 'readwrite');
+    tx.objectStore(STORE_PENDING_ATTEMPTS).delete(id);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });

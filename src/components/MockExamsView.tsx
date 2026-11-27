@@ -17,6 +17,7 @@ interface GradedResult {
   correctOption: string;
   isCorrect: boolean;
   commentary: string;
+  sourceLabel?: string;
 }
 
 export const MockExamsView: React.FC<MockExamsViewProps> = ({
@@ -405,6 +406,11 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-slate-600 dark:text-slate-300">
                   Questão {idx + 1} · {item.subject}
+                  {item.sourceLabel && (
+                    <span className="ml-2 rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 font-medium text-emerald-700 dark:text-emerald-300">
+                      {item.sourceLabel}
+                    </span>
+                  )}
                 </span>
                 {item.isCorrect ? (
                   <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">

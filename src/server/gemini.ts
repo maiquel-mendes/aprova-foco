@@ -31,6 +31,9 @@ export interface ExtractedQuestionItem {
   commentary: string;
   sourceNumber?: string;
   answerKeyApplied?: boolean;
+  aiSuggestion?: string;
+  /** Confiança da IA na resposta inferida (0..1); ausente quando há gabarito oficial. */
+  answerConfidence?: number;
 }
 
 export interface PdfExtractionResult {
@@ -122,6 +125,12 @@ function normalizeQuestionItem(
       settings.commentaryMaxChars,
     ),
     sourceNumber: rawNumber.trim().slice(0, 10) || undefined,
+    ...(() => {
+      const raw = question.answerConfidence;
+      return typeof raw === 'number' && Number.isFinite(raw)
+        ? { answerConfidence: Math.max(0, Math.min(1, raw)) }
+        : {};
+    })(),
   };
 }
 
@@ -339,6 +348,7 @@ Para cada questão, forneça:
 - statement (enunciado completo e fiel, com até 4000 caracteres)
 - options (array de { key, text }, no máximo 5 alternativas)
 - correctOption (letra exata do gabarito: A, B, C, D ou E; use o gabarito externo quando ele existir)
+- answerConfidence (número de 0 a 1: quão certo você está da resposta inferida; use 1 quando o gabarito externo foi aplicado)
 - commentary (comentário didático objetivo com até 500 caracteres)
 Preencha detectedMetadata com title, subject, topic, board, career, organ, year (string) e answerKeyDetected (boolean) identificados no documento. Responda apenas com o JSON exigido pelo schema.`;
 
@@ -383,6 +393,7 @@ Preencha detectedMetadata com title, subject, topic, board, career, organ, year 
                 },
               },
               correctOption: { type: Type.STRING },
+              answerConfidence: { type: Type.NUMBER },
               commentary: { type: Type.STRING },
             },
             required: [
@@ -395,6 +406,7 @@ Preencha detectedMetadata com title, subject, topic, board, career, organ, year 
               'statement',
               'options',
               'correctOption',
+              'answerConfidence',
               'commentary',
             ],
           },
