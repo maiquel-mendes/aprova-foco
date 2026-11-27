@@ -35,20 +35,27 @@ vi.mock('../../src/server/repositories/postgres.ts', () => ({
 
 vi.stubEnv('DATABASE_URL', 'postgres://localhost/aprovafoco-test');
 vi.stubEnv('GEMINI_API_KEY', 'gemini-secret-abcdefgh');
+vi.stubEnv('AI_PROVIDER_ENCRYPTION_SECRET', 'test-encryption-secret-32-chars-minimum');
 
-const { generateWithFallback, orderAiProviders, resolveAiProviders, testAiProvider } = await import(
-  '../../src/server/ai/router.ts'
-);
+const { encryptProviderKey } = await import('../../src/server/ai/provider-key.ts');
+const {
+  discoverProviderModels,
+  generateWithFallback,
+  orderAiProviders,
+  resolveAiProviders,
+  testAiProvider,
+} = await import('../../src/server/ai/router.ts');
 const {
   getCachedAiProviders,
   invalidateProviderCache,
   isAllowedBaseUrl,
-  isAllowedSecretRef,
   normalizeProviderInput,
   redactSecrets,
+  slugifyProviderName,
 } = await import('../../src/server/ai/provider-config.ts');
 
 function provider(overrides: Record<string, unknown> = {}): any {
+  const configured = overrides.configured !== false;
   return {
     id: `provider-${Math.random().toString(36).slice(2)}`,
     slug: 'gemini-a',
@@ -56,14 +63,15 @@ function provider(overrides: Record<string, unknown> = {}): any {
     kind: 'gemini',
     model: 'gemini-4-hydrogen',
     baseUrl: null,
-    secretRef: 'GEMINI_API_KEY',
+    keyHint: '•••• A1B2',
+    apiKeyCiphertext: configured ? encryptProviderKey('gemini-secret-abcdefgh') : null,
     tier: 'free',
     priority: 0,
     enabled: true,
     isRouter: false,
     timeoutMs: 2000,
     maxOutputTokens: 16384,
-    configured: true,
+    configured,
     lastTestStatus: 'untested',
     lastTestedAt: null,
     lastTestError: null,
@@ -106,27 +114,28 @@ describe('configuração de provedores', () => {
     expect(ordered.map((item) => item.slug)).toEqual(['gratuito-a', 'gratuito-b', 'pago']);
   });
 
-  it('aceita apenas refs de segredo permitidos e URLs base allowlistadas', () => {
-    expect(isAllowedSecretRef('GEMINI_API_KEY')).toBe(true);
-    expect(isAllowedSecretRef('AI_PROVIDER_OPENROUTER_API_KEY')).toBe(true);
-    expect(isAllowedSecretRef('process.env.SECRET')).toBe(false);
-    expect(isAllowedSecretRef('AI_PROVIDER_x')).toBe(false);
+  it('deriva o slug do nome e valida URLs base digitadas livremente', () => {
+    expect(slugifyProviderName('Groq — Llama 3.3 Gratuito!')).toBe('groq-llama-3-3-gratuito');
+    expect(slugifyProviderName('  Servidor Oficial  ')).toBe('servidor-oficial');
 
     expect(isAllowedBaseUrl('https://openrouter.ai/api/v1')).toBe(true);
+    expect(isAllowedBaseUrl('https://api.meuservidor.com/v1')).toBe(true);
     expect(isAllowedBaseUrl('http://127.0.0.1:11434/v1')).toBe(true);
     expect(isAllowedBaseUrl('http://169.254.169.254/latest/meta-data')).toBe(false);
+    expect(isAllowedBaseUrl('https://user:pass@api.exemplo.com/v1')).toBe(false);
+    expect(isAllowedBaseUrl('https://localhost:443/v1')).toBe(false);
+    expect(isAllowedBaseUrl('https://api.exemplo.com/v1?key=abc')).toBe(false);
     expect(isAllowedBaseUrl('https://openrouter.ai/api/v1/../../evil')).toBe(false);
   });
 
   it('rejeita SSRF, modelo inválido e caracteres de controle', () => {
     expect(() =>
       normalizeProviderInput({
-        slug: 'ruim',
         displayName: 'Ruim',
         kind: 'openai_compatible',
         model: 'gpt-4o',
         baseUrl: 'http://169.254.169.254/latest/meta-data',
-        secretRef: 'AI_PROVIDER_META',
+        apiKey: 'chave-de-teste',
         tier: 'free',
         priority: 0,
         enabled: true,
@@ -137,11 +146,10 @@ describe('configuração de provedores', () => {
     ).toThrow(/URL base não autorizada/);
 
     const base = {
-      slug: 'valido',
       displayName: 'Válido',
       kind: 'gemini',
       model: 'gemini-4-hydrogen',
-      secretRef: 'GEMINI_API_KEY',
+      apiKey: 'chave-de-teste',
       tier: 'free',
       priority: 0,
       enabled: true,
@@ -152,9 +160,12 @@ describe('configuração de provedores', () => {
     expect(() => normalizeProviderInput({ ...base, model: 'modelo com espaço' })).toThrow(
       /Modelo inválido/,
     );
-    expect(normalizeProviderInput({ ...base, displayName: 'Nome\u0000Limpo' }).displayName).toBe(
-      'NomeLimpo',
-    );
+    expect(
+      normalizeProviderInput({ ...base, displayName: 'Nome\u0000Limpo' }).input.displayName,
+    ).toBe('NomeLimpo');
+    expect(() =>
+      normalizeProviderInput({ ...base, apiKey: undefined }, { requireApiKey: true }),
+    ).toThrow(/Cole a chave/);
   });
 
   it('redata segredos e tokens em mensagens de erro', () => {
@@ -183,10 +194,9 @@ describe('roteador com fallback', () => {
         slug: 'segundo',
         kind: 'openai_compatible',
         baseUrl: 'https://api.groq.com/openai/v1',
-        secretRef: 'AI_PROVIDER_GROQ_API_KEY',
+        apiKeyCiphertext: encryptProviderKey('groq-secret-xyz'),
       }),
     ];
-    vi.stubEnv('AI_PROVIDER_GROQ_API_KEY', 'groq-secret-xyz');
     state.generateContent.mockRejectedValueOnce(new Error('429 too many requests'));
 
     const result = await generateWithFallback({ prompt: 'Responda em JSON.' });
@@ -215,10 +225,9 @@ describe('roteador com fallback', () => {
         slug: 'ssrf',
         kind: 'openai_compatible',
         baseUrl: 'http://169.254.169.254/latest/meta-data',
-        secretRef: 'AI_PROVIDER_GROQ_API_KEY',
+        apiKeyCiphertext: encryptProviderKey('groq-secret-xyz'),
       }),
     ];
-    vi.stubEnv('AI_PROVIDER_GROQ_API_KEY', 'groq-secret-xyz');
 
     await expect(generateWithFallback({ prompt: 'teste' })).rejects.toThrow(/Todos os provedores/);
     expect(state.fetchMock).not.toHaveBeenCalled();
@@ -262,7 +271,7 @@ describe('roteador com fallback', () => {
     vi.stubEnv('DATABASE_URL', '');
     const resolved = await resolveAiProviders();
     expect(resolved).toHaveLength(1);
-    expect(resolved[0].secretRef).toBe('GEMINI_API_KEY');
+    expect(resolved[0].slug).toBe('gemini-env');
     vi.stubEnv('DATABASE_URL', 'postgres://localhost/aprovafoco-test');
   });
 
@@ -272,11 +281,10 @@ describe('roteador com fallback', () => {
         slug: 'compativel',
         kind: 'openai_compatible',
         baseUrl: 'https://api.groq.com/openai/v1',
-        secretRef: 'AI_PROVIDER_GROQ_API_KEY',
+        apiKeyCiphertext: encryptProviderKey('groq-secret-xyz'),
       }),
       provider({ slug: 'gemini', kind: 'gemini' }),
     ];
-    vi.stubEnv('AI_PROVIDER_GROQ_API_KEY', 'groq-secret-xyz');
     state.generateContent.mockResolvedValue({ text: '{"ok":true}' });
 
     const result = await generateWithFallback({
@@ -295,10 +303,9 @@ describe('roteador com fallback', () => {
         slug: 'compativel',
         kind: 'openai_compatible',
         baseUrl: 'https://api.groq.com/openai/v1',
-        secretRef: 'AI_PROVIDER_GROQ_API_KEY',
+        apiKeyCiphertext: encryptProviderKey('groq-secret-xyz'),
       }),
     ];
-    vi.stubEnv('AI_PROVIDER_GROQ_API_KEY', 'groq-secret-xyz');
 
     await expect(
       generateWithFallback({
@@ -315,10 +322,9 @@ describe('roteador com fallback', () => {
         slug: 'compativel',
         kind: 'openai_compatible',
         baseUrl: 'https://api.groq.com/openai/v1',
-        secretRef: 'AI_PROVIDER_GROQ_API_KEY',
+        apiKeyCiphertext: encryptProviderKey('groq-secret-xyz'),
       }),
     ];
-    vi.stubEnv('AI_PROVIDER_GROQ_API_KEY', 'groq-secret-xyz');
     state.fetchMock.mockResolvedValue(openAiResponse('{"items":[{"statement":"Questão 1"}]}'));
 
     const result = await generateWithFallback({
@@ -331,5 +337,73 @@ describe('roteador com fallback', () => {
     const body = JSON.parse(options.body);
     expect(body.response_format).toEqual({ type: 'json_object' });
     expect(body.messages[0].content).toContain('"type":"object"');
+  });
+});
+
+describe('descoberta de modelos', () => {
+  it('busca modelos Gemini sem expor a chave na URL ou no resultado', async () => {
+    state.fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ models: [{ name: 'models/gemini-2.5-flash' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    const result = await discoverProviderModels({
+      kind: 'gemini',
+      apiKey: 'gemini-secret-abcdefgh',
+    });
+
+    expect(result.models).toEqual(['gemini-2.5-flash']);
+    expect(result.source).toBe('https://generativelanguage.googleapis.com/v1beta/models');
+    const [url, options] = state.fetchMock.mock.calls[0];
+    expect(url).not.toContain('gemini-secret-abcdefgh');
+    expect(options.headers['x-goog-api-key']).toBe('gemini-secret-abcdefgh');
+    expect(JSON.stringify(result)).not.toContain('gemini-secret-abcdefgh');
+  });
+
+  it('busca modelos compatíveis com OpenAI e rejeita origem SSRF', async () => {
+    state.fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ data: [{ id: 'llama-3.3-70b-versatile' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    const result = await discoverProviderModels({
+      kind: 'openai_compatible',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: 'groq-secret-xyz',
+    });
+    expect(result.models).toEqual(['llama-3.3-70b-versatile']);
+    const [url, options] = state.fetchMock.mock.calls[0];
+    expect(url).toBe('https://api.groq.com/openai/v1/models');
+    expect(options.headers.Authorization).toBe('Bearer groq-secret-xyz');
+
+    state.fetchMock.mockClear();
+    await expect(
+      discoverProviderModels({
+        kind: 'openai_compatible',
+        baseUrl: 'http://169.254.169.254/latest/meta-data',
+        apiKey: 'groq-secret-xyz',
+      }),
+    ).rejects.toThrow(/URL base não autorizada/);
+    expect(state.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('redata a chave mesmo quando a API a devolve em uma mensagem de erro', async () => {
+    state.fetchMock.mockResolvedValue(
+      new Response('chave groq-secret-xyz inválida', {
+        status: 401,
+        headers: { 'content-type': 'text/plain' },
+      }),
+    );
+    const error = await discoverProviderModels({
+      kind: 'openai_compatible',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: 'groq-secret-xyz',
+    }).catch((err: unknown) => err);
+    expect(String(error)).toContain('HTTP 401');
+    expect(String(error)).not.toContain('groq-secret-xyz');
   });
 });

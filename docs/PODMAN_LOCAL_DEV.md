@@ -45,6 +45,8 @@ Crie ou edite o arquivo `.env` na raiz do projeto:
 ```env
 DATABASE_URL="postgres://aprovafoco:aprovafoco_dev_local@localhost:5432/aprovafoco"
 AUTH_SECRET="gere_um_segredo_aleatorio_com_openssl_rand_hex_32"
+# Obrigatório para usar o painel Admin > Providers (mínimo 32 caracteres)
+AI_PROVIDER_ENCRYPTION_SECRET="gere_outro_segredo_aleatorio_com_openssl_rand_hex_32"
 BOOTSTRAP_ADMIN_EMAIL="seu-email@dominio.com"
 APP_URL="http://localhost:3000"
 
@@ -52,17 +54,20 @@ APP_URL="http://localhost:3000"
 GOOGLE_CLIENT_ID=""
 GOOGLE_CLIENT_SECRET=""
 
-# Opcional: necessário apenas se quiser usar extração de PDF / diagnóstico com Gemini
+# Opcional: fallback legado do provedor sintético `gemini-env`; não é necessário
+# para provedores cadastrados no painel (suas chaves ficam cifradas no Postgres)
 GEMINI_API_KEY=""
 ```
 
-`AUTH_SECRET` é obrigatório (mínimo 32 caracteres): o servidor falha no start se estiver ausente. Sem as duas variáveis do Google, o botão de login com Google não aparece.
+`AUTH_SECRET` é obrigatório (mínimo 32 caracteres): o servidor falha no start se estiver ausente. `AI_PROVIDER_ENCRYPTION_SECRET` também é obrigatório para cadastrar provedores/chaves: a chave mestra é derivada com SHA-256 desse secret e não há fallback inseguro. Sem as duas variáveis do Google, o botão de login com Google não aparece.
 
-Para gerar um `AUTH_SECRET` forte no terminal Debian:
+Para gerar cada secret forte no terminal Debian:
 
 ```bash
 openssl rand -hex 32
 ```
+
+> **Atenção à rotação:** se `AI_PROVIDER_ENCRYPTION_SECRET` mudar, as chaves já salvas deixam de ser descriptografáveis (`configured=false`) e precisam ser recoladas no painel. Não é preciso reiniciar o servidor ao cadastrar ou atualizar provedores/chaves: o cache de 15 s é invalidado nas escritas (a troca do secret, sim, exige reinício).
 
 ---
 
@@ -75,7 +80,7 @@ npm install
 npx drizzle-kit migrate
 ```
 
-A migração versionada também cria as tabelas do Better Auth (`sessions`, `accounts`, `verifications`) e as colunas de papel/banimento em `users`. Para experimentar alterações de schema sem gerar uma migração, use `npx drizzle-kit push` apenas neste ambiente local. Na primeira execução da aplicação, o backend (`ensurePostgresSeeded()`) popula automaticamente as questões iniciais comentadas caso o banco esteja vazio.
+As migrações versionadas também criam as tabelas do Better Auth (`sessions`, `accounts`, `verifications`), as colunas de papel/banimento em `users` e, em `0002_provider_key_ciphertext.sql`, as colunas `api_key_ciphertext` e `key_hint` de provedores de IA (ADR-0005). Para experimentar alterações de schema sem gerar uma migração, use `npx drizzle-kit push` apenas neste ambiente local. Na primeira execução da aplicação, o backend (`ensurePostgresSeeded()`) popula automaticamente as questões iniciais comentadas caso o banco esteja vazio.
 
 ---
 
@@ -91,6 +96,8 @@ Acesse `http://localhost:3000`.
 - **Banco existente:** a aplicação falha no start se o Postgres já tiver usuários do auth antigo e `BOOTSTRAP_ADMIN_EMAIL` não apontar para um usuário real. A Branch B não converte hashes legados (parâmetros scrypt diferentes): use um banco novo ou recrie as contas com o Better Auth após backup.
 - Requisições que alteram estado exigem `Origin` confiável (ou `Sec-Fetch-Site: same-origin`); o WebSocket usa a mesma allowlist no handshake.
 - A sessão fica em cookie HttpOnly; não é necessário copiar tokens para o front nem para o WebSocket do chat.
+- No painel `Administração > Providers`, cole a chave no formulário: ela é cifrada no servidor (AES-256-GCM) e nunca volta na API. A API devolve apenas `configured` e `keyHint`. A descoberta de modelos usa a chave do request e, se falhar, digite o modelo manualmente.
+- Cadastrar ou atualizar provedores/chaves não exige reiniciar o servidor (o cache de 15 s é invalidado nas escritas); reinicie apenas ao trocar `AI_PROVIDER_ENCRYPTION_SECRET` e recolha as chaves.
 
 ### Rodar tudo containerizado (App + PostgreSQL)
 
@@ -100,7 +107,7 @@ Se preferir rodar tanto o servidor Node quanto o Postgres dentro do Podman:
 podman compose --profile full up --build -d
 ```
 
-Nesse perfil, `AUTH_SECRET` do `.env` **não** é reaproveitado automaticamente: defina `COMPOSE_AUTH_SECRET` com o mesmo valor. `COMPOSE_APP_URL`, `COMPOSE_CORS_ORIGIN`, `COMPOSE_BOOTSTRAP_ADMIN_EMAIL`, `COMPOSE_GOOGLE_CLIENT_ID`, `COMPOSE_GOOGLE_CLIENT_SECRET` e `COMPOSE_GEMINI_API_KEY` são opcionais e equivalem às variáveis de mesmo nome sem o prefixo. A `DATABASE_URL` do app é montada pelo compose com o host `db` e as variáveis `COMPOSE_DB_*`.
+Nesse perfil, `AUTH_SECRET` do `.env` **não** é reaproveitado automaticamente: defina `COMPOSE_AUTH_SECRET` com o mesmo valor. O mesmo vale para o secret do painel de provedores: defina `COMPOSE_AI_PROVIDER_ENCRYPTION_SECRET` com o valor de `AI_PROVIDER_ENCRYPTION_SECRET` (sem valor fixo no compose; obrigatório para salvar chaves). `COMPOSE_APP_URL`, `COMPOSE_CORS_ORIGIN`, `COMPOSE_BOOTSTRAP_ADMIN_EMAIL`, `COMPOSE_GOOGLE_CLIENT_ID`, `COMPOSE_GOOGLE_CLIENT_SECRET` e `COMPOSE_GEMINI_API_KEY` (fallback legado `gemini-env`) são opcionais e equivalem às variáveis de mesmo nome sem o prefixo. A `DATABASE_URL` do app é montada pelo compose com o host `db` e as variáveis `COMPOSE_DB_*`.
 
 ---
 

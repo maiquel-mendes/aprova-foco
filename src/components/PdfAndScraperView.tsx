@@ -602,6 +602,12 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     setErrorMsg(null);
   };
 
+  const handleDiscoverProviderModels = (input: {
+    kind: 'gemini' | 'openai_compatible';
+    baseUrl: string | null;
+    apiKey: string;
+  }) => repos.aiProviders.discoverModels(input);
+
   const handleSaveProvider = async (payload: AiProviderMutation) => {
     await runExclusive('providers:save', async () => {
       setProviderBusy(true);
@@ -1348,7 +1354,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                     </h2>
                     <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                       Gratuitos são tentados primeiro; dentro da mesma categoria, a menor prioridade
-                      vem antes. Nenhuma chave é enviada ao navegador.
+                      vem antes. As chaves são criptografadas no banco e nunca exibidas.
                     </p>
                   </div>
                   <button
@@ -1389,9 +1395,8 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                       Nenhum provedor cadastrado
                     </p>
                     <p className="max-w-md text-xs text-slate-500 dark:text-slate-400">
-                      Sem configuração, o app continua usando o Gemini da variável GEMINI_API_KEY.
-                      Cadastre provedores para habilitar fallback e preferência por modelos
-                      gratuitos.
+                      Cadastre um provedor com a chave de API para habilitar o roteador com fallback
+                      e preferência por modelos gratuitos.
                     </p>
                   </div>
                 ) : (
@@ -1477,9 +1482,11 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                                   Chave ausente
                                 </span>
                               )}
-                              <span className="mt-1 block font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
-                                {provider.secretRef}
-                              </span>
+                              {provider.keyHint && (
+                                <span className="mt-1 block font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
+                                  {provider.keyHint}
+                                </span>
+                              )}
                             </td>
                             <td className="py-3 pr-4">
                               {provider.lastTestStatus === 'ok' ? (
@@ -1702,6 +1709,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         presets={providerPresets}
         busy={providerBusy}
         onSave={handleSaveProvider}
+        onDiscoverModels={handleDiscoverProviderModels}
         onClose={() => {
           setProviderModalOpen(false);
           setEditingProvider(null);
@@ -1711,7 +1719,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
       <ConfirmDialog
         open={Boolean(providerDeleteTarget)}
         title="Excluir Provedor de IA"
-        description={`Remover "${providerDeleteTarget?.displayName || ''}" da lista de fallback? A variável de ambiente não é alterada.`}
+        description={`Remover "${providerDeleteTarget?.displayName || ''}" da lista de fallback? A chave criptografada salva também será excluída.`}
         confirmLabel="Excluir provedor"
         isBusy={providerBusy}
         onConfirm={handleDeleteProvider}

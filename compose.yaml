@@ -45,6 +45,8 @@ services:
       GOOGLE_CLIENT_ID: ${COMPOSE_GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${COMPOSE_GOOGLE_CLIENT_SECRET:-}
       GEMINI_API_KEY: ${COMPOSE_GEMINI_API_KEY:-}
+      # Obrigatório para salvar chaves no painel de provedores; sem valor fixo.
+      AI_PROVIDER_ENCRYPTION_SECRET: ${COMPOSE_AI_PROVIDER_ENCRYPTION_SECRET:-}
       APP_URL: ${COMPOSE_APP_URL:-http://localhost:3000}
       CORS_ORIGIN: ${COMPOSE_CORS_ORIGIN:-http://localhost:3000}
       TRUST_PROXY_HOPS: ${COMPOSE_TRUST_PROXY_HOPS:-0}

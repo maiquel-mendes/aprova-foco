@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   userRow: null as any,
   repos: null as any,
   testCalls: 0,
+  discoverCalls: 0,
 }));
 
 vi.mock('../../src/server/db/client.ts', () => ({
@@ -37,6 +38,17 @@ vi.mock('../../src/server/auth/index.ts', () => ({
 
 vi.mock('../../src/server/repositories/PostgresRepository.ts', () => ({
   getPostgresServerRepositories: () => state.repos,
+}));
+
+vi.mock('../../src/server/ai/router.ts', () => ({
+  discoverProviderModels: vi.fn(async () => {
+    state.discoverCalls += 1;
+    return {
+      models: ['llama-3.1-8b-instant'],
+      source: 'https://api.groq.com/openai/v1/models',
+    };
+  }),
+  generateWithFallback: vi.fn(async () => ({ text: '{}' })),
 }));
 
 process.env.APP_URL = APP_URL;
@@ -73,7 +85,8 @@ const safeProvider = {
   kind: 'openai_compatible',
   model: 'llama-3.1-8b-instant',
   baseUrl: 'https://api.groq.com/openai/v1',
-  secretRef: 'AI_PROVIDER_GROQ_API_KEY',
+  keyHint: '•••• A1B2',
+  apiKeyCiphertext: 'ciphertext-que-nunca-deve-sair-da-api',
   tier: 'free',
   priority: 0,
   enabled: true,
@@ -91,6 +104,7 @@ const safeProvider = {
 describe('rotas administrativas de provedores de IA', () => {
   beforeEach(async () => {
     state.testCalls = 0;
+    state.discoverCalls = 0;
     state.repos = {
       aiProviders: {
         presets: vi
@@ -102,6 +116,10 @@ describe('rotas administrativas de provedores de IA', () => {
         update: vi.fn().mockResolvedValue(safeProvider),
         delete: vi.fn().mockResolvedValue(undefined),
         reorder: vi.fn().mockResolvedValue([safeProvider]),
+        discoverModels: vi.fn().mockResolvedValue({
+          models: ['llama-3.1-8b-instant'],
+          source: 'https://api.groq.com/openai/v1/models',
+        }),
         test: vi.fn().mockImplementation(async () => {
           state.testCalls += 1;
           return {
@@ -151,9 +169,36 @@ describe('rotas administrativas de provedores de IA', () => {
     expect(response.status).toBe(200);
     const payload = await response.json();
     expect(payload.providers).toHaveLength(1);
-    // O nome da variável é metadado necessário à UI; o VALOR nunca pode vazar.
+    // Nem a chave em claro nem o ciphertext podem vazar; só a dica curta.
     expect(JSON.stringify(payload)).not.toContain('groq-secret-value-123');
+    expect(JSON.stringify(payload)).not.toContain('ciphertext-que-nunca-deve-sair-da-api');
+    expect(payload.providers[0].keyHint).toBe('•••• A1B2');
     expect(payload.providers[0].configured).toBe(true);
+
+    const created = await fetch(`${baseUrl}/api/v1/admin/providers`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        displayName: 'Groq pago',
+        kind: 'openai_compatible',
+        model: 'llama-3.1-8b-instant',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        apiKey: 'groq-secret-value-123',
+        tier: 'paid',
+        priority: 0,
+        enabled: true,
+        isRouter: false,
+        timeoutMs: 20000,
+        maxOutputTokens: 16384,
+      }),
+    });
+    const createdPayload = await created.json();
+    expect(created.status).toBe(201);
+    expect(JSON.stringify(createdPayload)).not.toContain('groq-secret-value-123');
+    expect(JSON.stringify(createdPayload)).not.toContain('ciphertext-que-nunca-deve-sair-da-api');
+    expect(state.repos.aiProviders.create).toHaveBeenCalledWith(
+      expect.objectContaining({ apiKey: 'groq-secret-value-123' }),
+    );
 
     const presets = await fetch(`${baseUrl}/api/v1/admin/providers/presets`, { headers });
     expect(presets.status).toBe(200);
@@ -240,5 +285,64 @@ describe('rotas administrativas de provedores de IA', () => {
     });
     expect(response.status).toBe(403);
     expect(state.repos.aiProviders.create).not.toHaveBeenCalled();
+  });
+
+  it('busca modelos apenas para admin com CSRF válido e sem devolver a chave', async () => {
+    const url = `${baseUrl}/api/v1/admin/providers/models/discover`;
+    const body = JSON.stringify({
+      kind: 'openai_compatible',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: 'groq-secret-value-123',
+    });
+    const requestInit = {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body,
+    };
+
+    setSession('editor-models', 'editor');
+    expect((await fetch(url, requestInit)).status).toBe(403);
+    expect(state.discoverCalls).toBe(0);
+
+    setSession('admin-models', 'admin');
+    const response = await fetch(url, requestInit);
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.models).toEqual(['llama-3.1-8b-instant']);
+    expect(JSON.stringify(payload)).not.toContain('groq-secret-value-123');
+    expect(state.discoverCalls).toBe(1);
+  });
+
+  it('limita descoberta de modelos a seis requisições por minuto por sessão', async () => {
+    setSession('admin-rate', 'admin');
+    const url = `${baseUrl}/api/v1/admin/providers/models/discover`;
+    const requestInit = {
+      method: 'POST',
+      headers: { ...withCookie('discover-rate'), 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'gemini', apiKey: 'chave-de-teste' }),
+    };
+
+    for (let index = 0; index < 6; index += 1) {
+      expect((await fetch(url, requestInit)).status).toBe(200);
+    }
+    const blocked = await fetch(url, requestInit);
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get('retry-after')).toBeTruthy();
+    expect(state.discoverCalls).toBe(6);
+  });
+
+  it('rejeita descoberta cross-site antes de consultar a API', async () => {
+    setSession('admin-csrf', 'admin');
+    const response = await fetch(`${baseUrl}/api/v1/admin/providers/models/discover`, {
+      method: 'POST',
+      headers: {
+        cookie: headers.cookie,
+        'content-type': 'application/json',
+        'sec-fetch-site': 'cross-site',
+      },
+      body: JSON.stringify({ kind: 'gemini', apiKey: 'chave-de-teste' }),
+    });
+    expect(response.status).toBe(403);
+    expect(state.discoverCalls).toBe(0);
   });
 });

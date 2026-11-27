@@ -21,15 +21,16 @@ Mapear ameaças concretas do AprovaFoco e produzir um **plano de remediação pr
 - Nova rota, middleware ou regra de papel.
 - Mudança em `src/server/auth/**`, `src/repositories/api/BetterAuthApiAdapter.ts`, `middleware/auth.ts`.
 - Mudança em upload de PDF, scraper, endpoints Gemini ou WebSocket.
-- Alteração em `.env.example`, `compose.yaml`, `Containerfile`, CORS.
+- Alteração em `.env.example`, `compose.yaml`, `Containerfile`, CORS ou `AI_PROVIDER_ENCRYPTION_SECRET`.
+- Mudança no cadastro de provedores, na cifragem de chaves ou na descoberta de modelos (`POST /api/v1/admin/providers/models/discover`).
 - Antes de release, como complemento obrigatório à revisão geral.
 
 ## 3. Arquivos de verdade
 
 1. `docs/agents/00-contexto-projeto.md` — seção 10 (base e lacunas) e `docs/adr/`.
 2. `src/server/auth/**` (Better Auth, `roles.ts`, `headers.ts`), `src/middleware/auth.ts`, `src/repositories/api/BetterAuthApiAdapter.ts`.
-3. `server.ts` (upload, IA, CORS, WebSocket), `src/server/app.ts`, `src/server/rate-limit.ts`, `src/server/routes/v1.ts`, `src/server/scraper.ts`, `src/server/gemini.ts`, `src/server/ai/**`, `src/server/prompt-safety.ts`.
-4. `.env.example`, `compose.yaml`, `Containerfile`, `biome.json`, `tsconfig.json`.
+3. `server.ts` (upload, IA, CORS, WebSocket), `src/server/app.ts`, `src/server/rate-limit.ts`, `src/server/routes/v1.ts`, `src/server/scraper.ts`, `src/server/gemini.ts`, `src/server/ai/**` (inclui `provider-key.ts`), `src/server/prompt-safety.ts`.
+4. `.env.example`, `compose.yaml`, `Containerfile`, `biome.json`, `tsconfig.json`, `drizzle/0002_provider_key_ciphertext.sql` e `src/server/db/schema.ts`.
 
 ## 4. Responsabilidades
 
@@ -45,7 +46,8 @@ Mapear ameaças concretas do AprovaFoco e produzir um **plano de remediação pr
 | S6 | ~~Scraper: `fetch` segue redirects e allowlist valida só a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection); resposta `JSON.parse` sem limites~~ — resolvido: `fetchOfficialPortalHtml()` usa `redirect: 'manual'`, revalida cada hop na allowlist, bloqueia credenciais/userinfo, portas incomuns, destinos privados/circulares e limita redirects e tamanho; a URL final derivada de `Location` também é delimitada no prompt; textos externos passam por `wrapUntrustedData()`/`sanitizePromptData()` (que escapa `<`/`>` e remove controles C0/C1, zero-width e bidi); o PDF binário é declarado não confiável em `systemInstruction`, com a instrução antes do `inlineData`; respostas de IA passam por `parseJsonPayload()`, `parseQuestionItems()` e `parseAdaptiveDiagnosis()` com limites, validação de alternativas e dos itens do diagnóstico. Coberto por `tests/server/scraper.test.ts` e `tests/server/prompt-safety.test.ts` | `src/server/scraper.ts`, `src/server/gemini.ts`, `src/server/prompt-safety.ts` | P0 — fechado |
 | S7 | ~~`correctOption`/`commentary` enviados ao cliente em `GET /api/v1/questions`~~ — **decisão de produto aceita**: gabarito e comentário permanecem visíveis para qualquer usuário **autenticado** em `/questions`, `/questions/:id` e `/questions/offline-pack`, porque o modo offline precisa do gabarito localmente, o tutor IA usa o gabarito como contexto e o feedback pós-resposta é montado no cliente. As rotas exigem `requireAuth`; escrita editorial exige `requireRole('admin','editor')`. Se o produto passar a exigir "sem resposta antes do envio", será necessário mover o gabarito para a resposta de `/questions/:id/attempt` e ajustar o cliente/offline — não é uma mudança apenas do servidor. | `src/server/routes/v1.ts`, `src/components/QuestionBankView.tsx` | P2 — decisão registrada |
 | S8 | `strict` desligado e regras do Biome temporariamente desligadas (`noExplicitAny`, `noNonNullAssertion` etc.) — garantia estática parcial | `tsconfig.json`, `biome.json` | P1 |
-| S10 | ~~Provedores de IA com origem arbitrária e chave CRUDável~~ — resolvido (ADR-0004): `baseUrl` limitado a allowlist e revalidado em cada chamada, `secretRef` restrito a `GEMINI_API_KEY`/`AI_PROVIDER_*`, API devolve só `configured`, redator remove segredos de logs/erros, teto de 30 provedores e 6 tentativas por requisição, e cache de configuração de 15 s invalidado por escrita. Coberto por `tests/server/ai-providers.test.ts` e `tests/server/admin-providers-routes.test.ts` | `src/server/ai/provider-config.ts`, `src/server/ai/router.ts`, `src/server/routes/v1.ts` | P0 — fechado |
+| S10 | ~~Provedores de IA com origem arbitrária e credencial em env com restart~~ — resolvido (ADR-0004 + ADR-0005): `baseUrl` digitado é revalidado no servidor (HTTPS público em `/v1`, `/api/v1`, `/api` ou `/openai/v1`, ou presets explícitos inclusive Ollama local; IP privado, localhost arbitrário, userinfo, query/fragment e portas não-443 bloqueados) e novamente em cada chamada; `GEMINI_API_KEY` ficou apenas como fallback legado `gemini-env`. Coberto por `tests/server/ai-providers.test.ts` e `tests/server/admin-providers-routes.test.ts` | `src/server/ai/provider-config.ts`, `src/server/ai/router.ts`, `src/server/routes/v1.ts` | P0 — fechado |
+| S12 | Chave colada no painel: risco de plaintext em backup/API/log e secret fraco — mitigado (ADR-0005): chave write-only cifrada em `api_key_ciphertext` com AES-256-GCM, IV aleatório e tag; `AI_PROVIDER_ENCRYPTION_SECRET` obrigatório (≥32 caracteres, sem fallback); API devolve só `configured`/`keyHint`; descoberta admin-only com cota própria de 6/min e sem retorno ou log da chave. A rotação do secret exige recolagem das chaves | `src/server/ai/provider-key.ts`, `src/server/ai/provider-config.ts`, `src/server/ai/router.ts`, `src/server/routes/v1.ts`, `drizzle/0002_provider_key_ciphertext.sql` | P0 — mitigado; rotação manual é risco residual |
 | S11 | Abuso de endpoints caros (extração, coleta, tutor e teste de conexão), rotação de cookie para burlar cota e duplo clique por UI sem feedback — mitigado com rate limit em duas camadas (`src/server/rate-limit.ts`: teto por IP antes do parser/Better Auth e cota por sessão validada após o CSRF, casamento em minúsculas, cotas 240/20/30/8 por minuto, evicão LRU que preserva bloqueios, `TRUST_PROXY_HOPS` para `X-Forwarded-For`) e travas exclusivas por ação no cliente (`PdfAndScraperView.tsx`). `reorder` limita a 30 IDs e usa uma única atualização SQL. Em múltiplas réplicas o contador é local por processo (P2) | `src/server/app.ts`, `src/server/rate-limit.ts`, `src/middleware/auth.ts`, `src/server/repositories/postgres.ts`, `src/components/PdfAndScraperView.tsx` | P1 — mitigado |
 | S9 | Extração em lote: texto do PDF e gabarito externo viram blocos delimitados (`wrapUntrustedLines`, com `<`/`>` escapados e controles removidos); resposta por trecho passa por `parsePdfExtractionPayload()` (limite de 40 itens/trecho, 200 no total, no máximo 20 trechos) e o gabarito textual é aplicado somente se a letra existir nas opções. Uploads continuam autenticados e restritos a `admin`/`editor`, com 15 MB por arquivo e validação de magic bytes/trailer também no PDF do gabarito. Coberto por `tests/server/pdf-extraction.test.ts` e `tests/server/pdf-validation.test.ts` | `src/server/pdf-extraction.ts`, `src/server/gemini.ts`, `src/server/app.ts`, `src/server/prompt-safety.ts` | P2 — superfície revisada; custo de várias chamadas à IA aceito no MVP |
 
@@ -55,7 +57,7 @@ Mapear ameaças concretas do AprovaFoco e produzir um **plano de remediação pr
 
 1. **Enumerar superfície:** entradas (HTTP, WS, upload, prompt, env), saídas e fronteiras de confiança.
 2. **Classificar:** severidade P0 (bloqueante: auth, SSRF, secrets), P1 (explorável com condição), P2 (hardening/decisão).
-3. **Evitar revelar:** nunca imprimir valores de `AUTH_SECRET`, `DATABASE_URL`, `GEMINI_API_KEY`, tokens ou e-mails reais. Mencione apenas o nome da variável e o arquivo.
+3. **Evitar revelar:** nunca imprimir valores de `AUTH_SECRET`, `DATABASE_URL`, `AI_PROVIDER_ENCRYPTION_SECRET`, `GEMINI_API_KEY`, chaves de provedores (coladas na UI ou em env), ciphertext, tokens ou e-mails reais. Mencione apenas o nome da variável e o arquivo.
 4. **Propor correção mínima:** com `arquivo:linha`, código sugerido quando útil e teste correspondente (delegado ao agente Testing).
 5. **Verificar autorização no servidor:** toda regra de acesso vive no middleware/rotas Express; nunca confiar no cliente.
 6. **Revalidar depois da correção:** nova análise com o diff atual; se o agente tiver escrito o código corretivo, ele **não pode** ser o revisor — acionar outra instância do revisor.
@@ -78,16 +80,18 @@ P1: ...
 P2: ...
 
 ## Verificação pós-correção
-- [ ] nenhum segredo em log/diff
-- [ ] requireAuth + requireRole presentes em toda rota sensível
+- [ ] nenhum segredo em log/diff (inclui `AI_PROVIDER_ENCRYPTION_SECRET`, chaves coladas e ciphertext)
+- [ ] requireAuth + requireRole presentes em toda rota sensível, inclusive descoberta de modelos
+- [ ] respostas da API expõem só `configured`/`keyHint`; `baseUrl` revalidado no servidor
 - [ ] revisão independente acionada (nunca auto-revisão)
 ```
 
 ## 5. Critérios de aceite
 
 - Todo achado tem severidade, localização e correção acionável.
-- Nenhum segredo, token, e-mail real de bootstrap ou valor de env sensível aparece no relatório.
-- Correções de autorização cobrem todas as rotas do backend único.
+- Nenhum segredo, token, chave de provedor, ciphertext, e-mail real de bootstrap ou valor de env sensível (inclusive `AI_PROVIDER_ENCRYPTION_SECRET`) aparece no relatório.
+- A rotação do secret de criptografia é tratada como operação explícita: trocar o secret invalida chaves salvas e exige recolagem.
+- Correções de autorização cobrem todas as rotas do backend único, inclusive a descoberta de modelos.
 - Cada correção tem teste sugerido/escrito pelo agente Testing.
 - O plano prioriza blockers antes de hardening.
 - Se o security escreveu código, o manifesto o declara e a revisão é feita por outra instância.
@@ -97,8 +101,9 @@ P2: ...
 - ❌ Não executar comandos que imprimam `.env`, tokens ou credenciais.
 - ❌ Não "corrigir" removendo proteção para facilitar desenvolvimento.
 - ❌ Não reintroduzir dependência ou superfície de config sem ADR (ex.: credenciais de terceiros).
-- ❌ Não tratar `password` ou `AUTH_SECRET` fallback como aceitável em produção.
-- ❌ Não confiar em metadados enviados pelo cliente para identidade/autorização.
+- ❌ Não tratar `password`, `AUTH_SECRET` ou `AI_PROVIDER_ENCRYPTION_SECRET` fallback como aceitável em produção.
+- ❌ Não confiar em metadados enviados pelo cliente para identidade/autorização, nem em `baseUrl` sem revalidação no servidor.
+- ❌ Não logar/devolver a chave colada na descoberta de modelos nem gravar credencial em texto claro no banco.
 - ❌ Não interpolar conteúdo externo (HTML, PDF, forum, chat) em prompt sem delimitá-lo como dado não confiável.
 - ❌ Não auto-revisar correções que você escreveu.
 

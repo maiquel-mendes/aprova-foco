@@ -1,5 +1,10 @@
 import { GoogleGenAI, Type } from '@google/genai';
-import type { AiProviderItem, AiProviderTestResult } from '../../types.ts';
+import type {
+  AiProviderItem,
+  AiProviderKind,
+  AiProviderModelsResult,
+  AiProviderTestResult,
+} from '../../types.ts';
 import { getPostgresServerRepositories } from '../repositories/PostgresRepository.ts';
 import { pgRecordAiProviderTest } from '../repositories/postgres.ts';
 import {
@@ -7,9 +12,9 @@ import {
   isAllowedBaseUrl,
   MAX_FALLBACK_ATTEMPTS,
   redactSecrets,
-  resolveProviderSecret,
   toJsonSchema,
 } from './provider-config.ts';
+import { resolveProviderApiKey } from './provider-key.ts';
 
 export type AiContentPart = { text: string } | { inlineData: { mimeType: string; data: string } };
 
@@ -32,9 +37,13 @@ export interface AiGenerationResult {
 const DEFAULT_MODEL = 'gemini-4-hydrogen';
 const DEFAULT_TIMEOUT_MS = 30000;
 
-function errorMessage(error: unknown, fallback = 'Falha desconhecida na IA.'): string {
+function errorMessage(
+  error: unknown,
+  fallback = 'Falha desconhecida na IA.',
+  secrets: string[] = [],
+): string {
   const message = error instanceof Error ? error.message : String(error ?? '');
-  return redactSecrets(message) || fallback;
+  return redactSecrets(message, secrets) || fallback;
 }
 
 function envProvider(): AiProviderItem {
@@ -46,7 +55,7 @@ function envProvider(): AiProviderItem {
     kind: 'gemini',
     model: DEFAULT_MODEL,
     baseUrl: null,
-    secretRef: 'GEMINI_API_KEY',
+    keyHint: null,
     tier: 'free',
     priority: 0,
     enabled: true,
@@ -217,8 +226,8 @@ async function callProvider(
   provider: AiProviderItem,
   request: AiGenerationRequest,
 ): Promise<string> {
-  const apiKey = resolveProviderSecret(provider.secretRef);
-  if (!apiKey) throw new Error(`Chave não configurada: ${provider.secretRef}.`);
+  const apiKey = resolveProviderApiKey(provider);
+  if (!apiKey) throw new Error('Chave não configurada para este provedor.');
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), provider.timeoutMs || DEFAULT_TIMEOUT_MS);
@@ -235,6 +244,8 @@ async function callProvider(
       return await callOpenAiCompatible(provider, apiKey, request, controller.signal);
     }
     throw new Error('Configuração de provedor inválida.');
+  } catch (error) {
+    throw new Error(errorMessage(error, 'Falha na chamada do provedor.', [apiKey]));
   } finally {
     clearTimeout(timeout);
   }
@@ -313,5 +324,80 @@ export async function testAiProvider(id: string): Promise<AiProviderTestResult> 
       latencyMs,
       error: message,
     };
+  }
+}
+
+const MODEL_NAME_PATTERN = /^[A-Za-z0-9._:/-]{2,120}$/;
+const DISCOVERY_TIMEOUT_MS = 8_000;
+const DISCOVERY_MAX_CHARS = 256_000;
+
+function parseDiscoveredModels(payload: unknown): string[] {
+  const body = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+  const candidates = Array.isArray(body.models)
+    ? body.models
+    : Array.isArray(body.data)
+      ? body.data
+      : Array.isArray(payload)
+        ? payload
+        : [];
+  const ids = candidates
+    .map((entry) => {
+      if (typeof entry === 'string') return entry;
+      if (!entry || typeof entry !== 'object') return '';
+      const item = entry as Record<string, unknown>;
+      return typeof item.id === 'string' ? item.id : typeof item.name === 'string' ? item.name : '';
+    })
+    .map((id) => id.replace(/^models\//, '').trim())
+    .filter((id) => MODEL_NAME_PATTERN.test(id));
+  return [...new Set(ids)].slice(0, 80);
+}
+
+/**
+ * Descoberta de modelos feita no servidor com a chave recém-colada. Nunca grava,
+ * loga ou devolve a chave; a origem é revalidada contra a allowlist anti-SSRF.
+ */
+export async function discoverProviderModels(raw: unknown): Promise<AiProviderModelsResult> {
+  const data = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const kind = String(data.kind ?? '') as AiProviderKind;
+  if (kind !== 'gemini' && kind !== 'openai_compatible') {
+    throw new Error('Tipo de provedor inválido.');
+  }
+  const apiKey = String(data.apiKey ?? '').trim();
+  if (apiKey.length < 4 || apiKey.length > 512 || /[\r\n]/.test(apiKey)) {
+    throw new Error('Chave de API inválida.');
+  }
+
+  let source: string;
+  let headers: Record<string, string>;
+  if (kind === 'gemini') {
+    source = 'https://generativelanguage.googleapis.com/v1beta/models';
+    headers = { 'x-goog-api-key': apiKey, Accept: 'application/json' };
+  } else {
+    const baseUrl = String(data.baseUrl ?? '')
+      .trim()
+      .replace(/\/+$/, '');
+    if (!isAllowedBaseUrl(baseUrl)) throw new Error('URL base não autorizada.');
+    source = `${baseUrl}/models`;
+    headers = { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' };
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), DISCOVERY_TIMEOUT_MS);
+  try {
+    const response = await fetch(source, {
+      headers,
+      signal: controller.signal,
+      cache: 'no-store',
+      redirect: 'error',
+    });
+    if (!response.ok) throw new Error(`A API respondeu HTTP ${response.status}.`);
+    const body = (await response.text()).slice(0, DISCOVERY_MAX_CHARS);
+    const models = parseDiscoveredModels(JSON.parse(body) as unknown);
+    if (models.length === 0) throw new Error('A API não retornou modelos disponíveis.');
+    return { models, source: redactSecrets(source, [apiKey]) };
+  } catch (error) {
+    throw new Error(errorMessage(error, 'Não foi possível buscar os modelos.', [apiKey]));
+  } finally {
+    clearTimeout(timeout);
   }
 }

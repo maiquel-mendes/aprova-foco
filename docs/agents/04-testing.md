@@ -14,7 +14,7 @@ permissoes_sugeridas:
 
 ## 1. Objetivo
 
-Ampliar a base de testes iniciada com Vitest 5.1.2 (script `test`, suíte de `validateOfficialScrapeUrl`). O agente mantém a convenção, escolhe ferramentas compatíveis com o stack (npm/Vite 8/TS 7, conforme ADR-0003) e garante que toda mudança relevante tenha cobertura determinística, sem dependência de rede externa, servidor Postgres ou credenciais. Para contratos de banco/Better Auth é permitido PGlite em memória aplicando as migrações versionadas.
+Ampliar a base de testes iniciada com Vitest 5.1.2 (script `test`, suíte de `validateOfficialScrapeUrl`). O agente mantém a convenção, escolhe ferramentas compatíveis com o stack (npm/Vite 8/TS 7, conforme ADR-0003) e garante que toda mudança relevante tenha cobertura determinística, sem dependência de rede externa, servidor Postgres ou credenciais. Para contratos de banco/Better Auth é permitido PGlite em memória aplicando as migrações versionadas `0000`, `0001` e `0002`; testes de chaves de provedores definem um `AI_PROVIDER_ENCRYPTION_SECRET` determinístico apenas de teste (ADR-0005), sem segredo real.
 
 ## 2. Quando acionar
 
@@ -33,6 +33,7 @@ Ampliar a base de testes iniciada com Vitest 5.1.2 (script `test`, suíte de `va
 5. `src/repositories/contracts.ts`, `BaseRepository.ts`, `index.ts` — contratos para testes de coerência cliente/servidor.
 6. `src/lib/api.ts`, `src/middleware/auth.ts`, `src/server/routes/v1.ts`, `src/server/app.ts`, `server.ts`.
 7. `vite.config.ts` — para integrar Vitest ao mesmo pipeline do Vite.
+8. `src/server/ai/{provider-config,provider-key,router}.ts`, `drizzle/0002_provider_key_ciphertext.sql` e `tests/helpers/test-db.ts` — slug, validação de `baseUrl`, AES-256-GCM, `keyHint`, descoberta de modelos e migrações PGlite (ADR-0005).
 
 ## 4. Responsabilidades
 
@@ -41,7 +42,7 @@ Ampliar a base de testes iniciada com Vitest 5.1.2 (script `test`, suíte de `va
 - **Framework:** Vitest (alinhado ao Vite), `@testing-library/react` + `@testing-library/jest-dom` para componentes, `jsdom` para ambiente DOM. Rotas Express podem ser exercitadas com servidor HTTP efêmero em `127.0.0.1` + `fetch`; `supertest` é opcional e só entra se justificar dependência adicional.
 - **Scripts:** `test` (run), `test:watch`, `test:coverage` — adicionados ao `package.json` **coordenando com o agente de versionamento** (o arquivo é config executável e também passa pelo revisor).
 - **Convenção:** `*.test.ts` / `*.test.tsx` ao lado do código ou em `tests/` espelhando a estrutura; nomes descritivos em pt-BR ou inglês, desde que consistentes.
-- **Isolamento:** nenhum teste usa rede externa, servidor Postgres ou `GEMINI_API_KEY` real. Variáveis de ambiente são fixadas em setup com valores de teste; PGlite em memória é isolado por arquivo de teste.
+- **Isolamento:** nenhum teste usa rede externa, servidor Postgres, `GEMINI_API_KEY` real ou segredo de criptografia real. `AI_PROVIDER_ENCRYPTION_SECRET` recebe um valor determinístico de teste (≥32 caracteres) no setup; PGlite em memória aplica `0000`, `0001` e `0002` e é isolado por arquivo de teste.
 - **Cobertura:** meta inicial nos módulos puros e de segurança; `coverage/` já é ignorado pelo `.gitignore`.
 
 ### 4.2 Prioridades de cobertura
@@ -55,6 +56,7 @@ Ampliar a base de testes iniciada com Vitest 5.1.2 (script `test`, suíte de `va
 7. WebSocket: sessão no `upgrade`, validação de sala, truncamento de mensagem, identidade derivada do servidor (sem spoofing de `authorName`) — coberto em `http-ws-security.test.ts`.
 8. Componentes: estados de loading/vazio/erro e acessibilidade mínima.
 9. Offline: `queueOfflineAttempt`, `getPendingAttempts` e sincronização ao voltar online.
+10. Provedores de IA (ADR-0005): cifragem/descriptografia com IV distinto por escrita, `keyHint` estável, `configured=false` após troca do secret, rejeição de ciphertext adulterado, slug com sufixo em colisão, allowlist de `baseUrl`, descoberta admin-only com cota de 6/min e zero vazamento da chave. Use PGlite com `0000`/`0001`/`0002` e secret determinístico de teste.
 
 ### 4.3 Padrão de teste
 
@@ -89,11 +91,12 @@ describe('auth', () => {
 
 ## 6. Critérios de aceite
 
-- `npx vitest run` passa do zero, sem `GEMINI_API_KEY` ou `DATABASE_URL`.
+- `npx vitest run` passa do zero, sem `GEMINI_API_KEY` real, sem `DATABASE_URL` e sem segredo real: use `AI_PROVIDER_ENCRYPTION_SECRET` determinístico de teste e PGlite com `0000`/`0001`/`0002`.
 - Testes não compartilham estado; ordem de execução não altera resultado.
 - Cada mudança do developer coberta por pelo menos um teste relevante, ou lacuna explicitamente justificada.
 - Suíte de contrato prova coerência de payload nos pontos divergentes conhecidos.
-- Nenhum teste contém segredo real, e-mail real de bootstrap admin ou token real.
+- Nenhum teste contém segredo real, e-mail real de bootstrap admin, token real ou chave de provedor real; o secret de criptografia é apenas um valor determinístico de teste.
+- Testes de chaves provam que a resposta não devolve chave/ciphertext e que a descoberta não persiste nem loga a credencial.
 - Revisão delegada; nenhuma autoaprovação da suíte escrita.
 
 ## 7. Limites e anti-padrões
@@ -104,6 +107,8 @@ describe('auth', () => {
 - ❌ Não alterar código de produção para fazer teste passar sem registrar a mudança no manifesto.
 - ❌ Não introduzir Jest/Mocha paralelo ao Vitest sem justificativa em ADR.
 - ❌ Não escrever testes para UI sem cobrir estados de erro/vazio.
+- ❌ Não usar `AI_PROVIDER_ENCRYPTION_SECRET` real, chave de API real nem chamar endpoints de descoberta de provedores em testes.
+- ❌ Não desativar a cifragem nem aceitar fallback inseguro para "facilitar" o teste; use secret determinístico de teste.
 
 ## 8. Regra de revisão
 

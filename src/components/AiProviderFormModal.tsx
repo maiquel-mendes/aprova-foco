@@ -1,9 +1,9 @@
-import { Loader2, X } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import { Loader2, Search, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
-  AiProviderBaseUrlPreset,
   AiProviderItem,
   AiProviderKind,
+  AiProviderModelsResult,
   AiProviderMutation,
   AiProviderPresets,
   AiProviderTier,
@@ -15,16 +15,34 @@ interface AiProviderFormModalProps {
   presets: AiProviderPresets | null;
   busy?: boolean;
   onSave: (payload: AiProviderMutation) => void;
+  onDiscoverModels: (input: {
+    kind: AiProviderKind;
+    baseUrl: string | null;
+    apiKey: string;
+  }) => Promise<AiProviderModelsResult>;
   onClose: () => void;
 }
 
-const EMPTY_FORM: AiProviderMutation = {
-  slug: '',
+interface FormState {
+  displayName: string;
+  kind: AiProviderKind;
+  model: string;
+  baseUrl: string;
+  apiKey: string;
+  tier: AiProviderTier;
+  priority: number;
+  enabled: boolean;
+  isRouter: boolean;
+  timeoutMs: number;
+  maxOutputTokens: number;
+}
+
+const EMPTY_FORM: FormState = {
   displayName: '',
   kind: 'gemini',
   model: 'gemini-4-hydrogen',
-  baseUrl: null,
-  secretRef: 'GEMINI_API_KEY',
+  baseUrl: '',
+  apiKey: '',
   tier: 'free',
   priority: 0,
   enabled: true,
@@ -34,7 +52,19 @@ const EMPTY_FORM: AiProviderMutation = {
 };
 
 const INPUT_CLASS =
-  'w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100';
+  'w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400';
+
+/** Espelho do slugify do servidor, apenas para preview imediato. */
+function slugify(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+}
 
 export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
   open,
@@ -42,23 +72,35 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
   presets,
   busy = false,
   onSave,
+  onDiscoverModels,
   onClose,
 }) => {
-  const [form, setForm] = useState<AiProviderMutation>(EMPTY_FORM);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
+  const [discovering, setDiscovering] = useState(false);
+  const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
+  const [discoverySource, setDiscoverySource] = useState<string | null>(null);
+  const discoveryCache = useRef(new Map<string, string[]>());
+  const discoveryInFlight = useRef(new Set<string>());
+  const discoverySeq = useRef(0);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setDiscovering(false);
+    setDiscoveredModels([]);
+    setDiscoverySource(null);
+    discoveryCache.current.clear();
+    discoveryInFlight.current.clear();
+    discoverySeq.current += 1;
     setForm(
       initial
         ? {
-            slug: initial.slug,
             displayName: initial.displayName,
             kind: initial.kind,
             model: initial.model,
-            baseUrl: initial.baseUrl,
-            secretRef: initial.secretRef,
+            baseUrl: initial.baseUrl || '',
+            apiKey: '',
             tier: initial.tier,
             priority: initial.priority,
             enabled: initial.enabled,
@@ -70,27 +112,71 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
     );
   }, [open, initial]);
 
+  const slug = useMemo(() => slugify(form.displayName), [form.displayName]);
+  const modelSuggestions = presets?.models[form.kind] || [];
+  const allModelOptions = useMemo(
+    () => [...new Set([...discoveredModels, ...modelSuggestions])],
+    [discoveredModels, modelSuggestions],
+  );
+
   if (!open) return null;
 
-  const baseUrlOptions: AiProviderBaseUrlPreset[] = (presets?.baseUrls || []).filter(
-    (preset) => preset.kind === form.kind,
-  );
-  const modelSuggestions = presets?.models[form.kind] || [];
-
-  const update = <K extends keyof AiProviderMutation>(key: K, value: AiProviderMutation[K]) => {
+  const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
   const handleKindChange = (kind: AiProviderKind) => {
-    const firstPreset = (presets?.baseUrls || []).find((preset) => preset.kind === kind);
     setForm((prev) => ({
       ...prev,
       kind,
-      baseUrl: firstPreset ? firstPreset.value : null,
+      baseUrl: kind === 'gemini' ? '' : prev.baseUrl,
       model: presets?.models[kind]?.[0] || prev.model,
-      isRouter: firstPreset ? firstPreset.router : false,
-      secretRef: kind === 'gemini' ? 'GEMINI_API_KEY' : prev.secretRef,
+      isRouter: kind === 'gemini' ? false : prev.isRouter,
     }));
+    setDiscoveredModels([]);
+    setDiscoverySource(null);
+  };
+
+  const loadModels = async (apiKey: string) => {
+    const key = apiKey.trim();
+    if (key.length < 4) return;
+    if (form.kind === 'openai_compatible' && !form.baseUrl.trim()) {
+      setError('Informe a URL base antes de buscar os modelos.');
+      return;
+    }
+    const signature = `${form.kind}|${form.baseUrl.trim()}|${key}`;
+    const cached = discoveryCache.current.get(signature);
+    if (cached) {
+      setDiscoveredModels(cached);
+      setError(null);
+      return;
+    }
+    if (discoveryInFlight.current.has(signature)) return;
+    discoveryInFlight.current.add(signature);
+    const seq = ++discoverySeq.current;
+    setDiscovering(true);
+    setError(null);
+    try {
+      const result = await onDiscoverModels({
+        kind: form.kind,
+        baseUrl: form.kind === 'openai_compatible' ? form.baseUrl.trim() : null,
+        apiKey: key,
+      });
+      if (seq !== discoverySeq.current) return;
+      discoveryCache.current.set(signature, result.models);
+      setDiscoveredModels(result.models);
+      setDiscoverySource(result.source);
+    } catch (err: any) {
+      if (seq === discoverySeq.current) {
+        setDiscoveredModels([]);
+        setError(
+          err?.message || 'Não foi possível buscar os modelos. Digite o modelo manualmente.',
+        );
+      }
+    } finally {
+      discoveryInFlight.current.delete(signature);
+      if (seq === discoverySeq.current) setDiscovering(false);
+    }
   };
 
   const handleSubmit = (event: React.FormEvent) => {
@@ -99,12 +185,28 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
       setError('Informe nome de exibição e modelo.');
       return;
     }
-    if (form.kind === 'openai_compatible' && !form.baseUrl) {
-      setError('Selecione uma URL base autorizada.');
+    if (!initial && form.apiKey.trim().length < 4) {
+      setError('Cole a chave de API antes de adicionar o provedor.');
+      return;
+    }
+    if (form.kind === 'openai_compatible' && !form.baseUrl.trim()) {
+      setError('Informe a URL base da API.');
       return;
     }
     setError(null);
-    onSave({ ...form, displayName: form.displayName.trim(), model: form.model.trim() });
+    onSave({
+      displayName: form.displayName.trim(),
+      kind: form.kind,
+      model: form.model.trim(),
+      baseUrl: form.kind === 'openai_compatible' ? form.baseUrl.trim() : null,
+      ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
+      tier: form.tier,
+      priority: form.priority,
+      enabled: form.enabled,
+      isRouter: form.isRouter,
+      timeoutMs: form.timeoutMs,
+      maxOutputTokens: form.maxOutputTokens,
+    });
   };
 
   return (
@@ -116,7 +218,7 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
     >
       <form
         onSubmit={handleSubmit}
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl space-y-4"
+        className="max-h-[90vh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -124,7 +226,7 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
               {initial ? 'Editar provedor de IA' : 'Novo provedor de IA'}
             </h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              A chave nunca é enviada pelo navegador: informe apenas o nome da variável de ambiente.
+              Cole a chave uma vez: ela fica criptografada no banco e não aparece mais na lista.
             </p>
           </div>
           <button
@@ -132,40 +234,46 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
             onClick={onClose}
             disabled={busy}
             aria-label="Fechar formulário"
-            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+            className="cursor-pointer p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
           >
-            <X className="w-4 h-4" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block space-y-1.5">
-            <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Nome de exibição
-            </span>
-            <input
-              value={form.displayName}
-              onChange={(e) => update('displayName', e.target.value)}
-              placeholder="Ex.: Groq — Llama 3.3 gratuito"
-              className={INPUT_CLASS}
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Identificador (slug)
-            </span>
-            <input
-              value={form.slug}
-              onChange={(e) => update('slug', e.target.value.toLowerCase())}
-              disabled={Boolean(initial)}
-              placeholder="groq-llama-gratuito"
-              className={`${INPUT_CLASS} disabled:opacity-60`}
-            />
-          </label>
+        <section className="space-y-4 rounded-lg border border-slate-200 dark:border-slate-800 p-4">
+          <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            1. Identificação
+          </h4>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block space-y-1.5">
+              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Nome de exibição
+              </span>
+              <input
+                value={form.displayName}
+                onChange={(e) => update('displayName', e.target.value)}
+                placeholder="Ex.: Groq — Llama 3.3 gratuito"
+                className={INPUT_CLASS}
+              />
+            </label>
+            <div className="space-y-1.5">
+              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Identificador gerado automaticamente
+              </span>
+              <div className={`${INPUT_CLASS} font-mono-num text-slate-500 dark:text-slate-400`}>
+                {slug || '—'}
+              </div>
+            </div>
+          </div>
+        </section>
 
+        <section className="space-y-4 rounded-lg border border-slate-200 dark:border-slate-800 p-4">
+          <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            2. Conexão com a API
+          </h4>
           <label className="block space-y-1.5">
             <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Tipo
+              Tipo de provedor
             </span>
             <select
               value={form.kind}
@@ -176,6 +284,73 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
               <option value="openai_compatible">Compatível com OpenAI / agregador</option>
             </select>
           </label>
+
+          {form.kind === 'openai_compatible' && (
+            <label className="block space-y-1.5">
+              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                URL base da API
+              </span>
+              <input
+                type="text"
+                value={form.baseUrl}
+                onChange={(e) => {
+                  update('baseUrl', e.target.value);
+                  setDiscoveredModels([]);
+                }}
+                onBlur={() => void loadModels(form.apiKey)}
+                placeholder="https://openrouter.ai/api/v1"
+                className={`${INPUT_CLASS} font-mono-num`}
+              />
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                Digite a URL completa. Apenas origens HTTPS permitidas e Ollama local são aceitas.
+              </span>
+            </label>
+          )}
+
+          <label className="block space-y-1.5">
+            <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Chave de API {initial && '(deixe em branco para manter a atual)'}
+            </span>
+            <div className="flex gap-2">
+              <input
+                type="password"
+                autoComplete="off"
+                value={form.apiKey}
+                onChange={(e) => update('apiKey', e.target.value)}
+                onPaste={(e) => {
+                  const pasted = e.clipboardData.getData('text');
+                  if (pasted) void loadModels(pasted);
+                }}
+                onBlur={() => void loadModels(form.apiKey)}
+                placeholder={initial ? initial.keyHint || 'Chave já salva' : 'Cole sua chave aqui'}
+                className={`${INPUT_CLASS} font-mono-num`}
+              />
+              <button
+                type="button"
+                onClick={() => void loadModels(form.apiKey)}
+                disabled={discovering || busy || form.apiKey.trim().length < 4}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+              >
+                {discovering ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Search className="h-4 w-4" />
+                )}
+                Buscar modelos
+              </button>
+            </div>
+            {initial?.configured && (
+              <span className="block text-[11px] text-emerald-700 dark:text-emerald-400">
+                Chave salva: {initial.keyHint || 'configurada'}
+              </span>
+            )}
+          </label>
+        </section>
+
+        <section className="space-y-4 rounded-lg border border-slate-200 dark:border-slate-800 p-4">
+          <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            3. Modelo e ajustes
+          </h4>
           <label className="block space-y-1.5">
             <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
               Modelo
@@ -184,132 +359,98 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
               value={form.model}
               onChange={(e) => update('model', e.target.value)}
               list="ai-provider-model-options"
+              placeholder="Selecione um modelo descoberto ou digite manualmente"
               className={INPUT_CLASS}
             />
             <datalist id="ai-provider-model-options">
-              {modelSuggestions.map((model) => (
+              {allModelOptions.map((model) => (
                 <option key={model} value={model} />
               ))}
             </datalist>
+            {discoveredModels.length > 0 && (
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                {discoveredModels.length} modelos disponíveis em {discoverySource || 'esta API'}.
+              </span>
+            )}
           </label>
 
-          {form.kind === 'openai_compatible' && (
-            <label className="block space-y-1.5 sm:col-span-2">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block space-y-1.5">
               <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                URL base autorizada
+                Categoria
               </span>
               <select
-                value={form.baseUrl || ''}
-                onChange={(e) => {
-                  const preset = baseUrlOptions.find((option) => option.value === e.target.value);
-                  setForm((prev) => ({
-                    ...prev,
-                    baseUrl: e.target.value,
-                    isRouter: preset?.router || false,
-                  }));
-                }}
+                value={form.tier}
+                onChange={(e) => update('tier', e.target.value as AiProviderTier)}
                 className={INPUT_CLASS}
               >
-                <option value="">Selecione...</option>
-                {baseUrlOptions.map((preset) => (
-                  <option key={preset.value} value={preset.value}>
-                    {preset.label}
-                  </option>
-                ))}
+                <option value="free">Gratuito (preferido)</option>
+                <option value="paid">Pago</option>
               </select>
             </label>
-          )}
+            <label className="block space-y-1.5">
+              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Prioridade dentro da categoria
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={9999}
+                value={form.priority}
+                onChange={(e) => update('priority', Number(e.target.value))}
+                className={INPUT_CLASS}
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Timeout (ms)
+              </span>
+              <input
+                type="number"
+                min={2000}
+                max={120000}
+                step={1000}
+                value={form.timeoutMs}
+                onChange={(e) => update('timeoutMs', Number(e.target.value))}
+                className={INPUT_CLASS}
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Máximo de tokens de saída
+              </span>
+              <input
+                type="number"
+                min={16}
+                max={65536}
+                value={form.maxOutputTokens}
+                onChange={(e) => update('maxOutputTokens', Number(e.target.value))}
+                className={INPUT_CLASS}
+              />
+            </label>
+          </div>
 
-          <label className="block space-y-1.5 sm:col-span-2">
-            <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Variável de ambiente da chave
-            </span>
-            <input
-              value={form.secretRef}
-              onChange={(e) => update('secretRef', e.target.value.toUpperCase())}
-              placeholder="AI_PROVIDER_OPENROUTER_API_KEY"
-              className={`${INPUT_CLASS} font-mono-num`}
-            />
-            <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-              Use GEMINI_API_KEY ou AI_PROVIDER_&lt;NOME&gt;_API_KEY. Defina no servidor e reinicie.
-            </span>
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Categoria
-            </span>
-            <select
-              value={form.tier}
-              onChange={(e) => update('tier', e.target.value as AiProviderTier)}
-              className={INPUT_CLASS}
-            >
-              <option value="free">Gratuito (preferido)</option>
-              <option value="paid">Pago</option>
-            </select>
-          </label>
-          <label className="block space-y-1.5">
-            <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Prioridade dentro da categoria
-            </span>
-            <input
-              type="number"
-              min={0}
-              max={9999}
-              value={form.priority}
-              onChange={(e) => update('priority', Number(e.target.value))}
-              className={INPUT_CLASS}
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Timeout (ms)
-            </span>
-            <input
-              type="number"
-              min={2000}
-              max={120000}
-              step={1000}
-              value={form.timeoutMs}
-              onChange={(e) => update('timeoutMs', Number(e.target.value))}
-              className={INPUT_CLASS}
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Máximo de tokens de saída
-            </span>
-            <input
-              type="number"
-              min={16}
-              max={65536}
-              value={form.maxOutputTokens}
-              onChange={(e) => update('maxOutputTokens', Number(e.target.value))}
-              className={INPUT_CLASS}
-            />
-          </label>
-        </div>
-
-        <div className="flex flex-wrap gap-4">
-          <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.enabled}
-              onChange={(e) => update('enabled', e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-            />
-            Habilitado no roteador
-          </label>
-          <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.isRouter}
-              onChange={(e) => update('isRouter', e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-            />
-            É agregador (roteia vários modelos)
-          </label>
-        </div>
+          <div className="flex flex-wrap gap-4">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={form.enabled}
+                onChange={(e) => update('enabled', e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+              />
+              Habilitado no roteador
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={form.isRouter}
+                onChange={(e) => update('isRouter', e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+              />
+              É agregador (roteia vários modelos)
+            </label>
+          </div>
+        </section>
 
         {error && (
           <p className="rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-sm text-red-700 dark:text-red-300">
@@ -322,16 +463,16 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
             type="button"
             onClick={onClose}
             disabled={busy}
-            className="rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            className="cursor-pointer rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             Cancelar
           </button>
           <button
             type="submit"
-            disabled={busy}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+            disabled={busy || discovering}
+            className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
             {busy ? 'Salvando...' : initial ? 'Salvar alterações' : 'Adicionar provedor'}
           </button>
         </div>

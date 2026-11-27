@@ -117,12 +117,14 @@ export type AiProviderTestStatus = 'untested' | 'ok' | 'error';
 
 export interface AiProviderItem {
   id: string;
+  /** Gerado automaticamente a partir do nome; nunca editável pelo usuário. */
   slug: string;
   displayName: string;
   kind: AiProviderKind;
   model: string;
   baseUrl: string | null;
-  secretRef: string;
+  /** Pista não reversível para o admin reconhecer a chave salva (ex.: "•••• abcd"). */
+  keyHint: string | null;
   tier: AiProviderTier;
   priority: number;
   enabled: boolean;
@@ -138,18 +140,25 @@ export interface AiProviderItem {
 }
 
 export interface AiProviderMutation {
-  slug: string;
   displayName: string;
   kind: AiProviderKind;
   model: string;
+  /** Texto livre validado no servidor (HTTPS público ou Ollama local). */
   baseUrl?: string | null;
-  secretRef: string;
+  /** Chave em claro apenas no trânsito; gravada criptografada no banco. */
+  apiKey?: string | null;
   tier: AiProviderTier;
   priority: number;
   enabled: boolean;
   isRouter: boolean;
   timeoutMs: number;
   maxOutputTokens: number;
+}
+
+export interface AiProviderModelsResult {
+  models: string[];
+  /** endpoint consultado, sem segredos, para feedback na UI. */
+  source: string;
 }
 
 export interface AiProviderTestResult {
