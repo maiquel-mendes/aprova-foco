@@ -5,20 +5,22 @@
 
 import {
   BookOpen,
+  Crown,
   FileText,
   LayoutDashboard,
+  LogOut,
   MessageSquare,
   Timer,
   UserCircle2,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
-import { AccountModal } from './components/AccountModal';
 import { CommunityView } from './components/CommunityView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MockExamsView } from './components/MockExamsView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PdfAndScraperView } from './components/PdfAndScraperView';
+import { ProfileView } from './components/ProfileView';
 import { QuestionBankView } from './components/QuestionBankView';
 import { SignInScreen } from './components/SignInScreen';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -32,7 +34,7 @@ import type {
   UserRole,
 } from './types';
 
-type ActiveSection = 'questions' | 'pdfs' | 'dashboard' | 'exams' | 'community';
+type ActiveSection = 'questions' | 'pdfs' | 'dashboard' | 'exams' | 'community' | 'profile';
 
 function AppShell() {
   const authProvider = getAuthProvider();
@@ -52,7 +54,9 @@ function AppShell() {
     totalBankQuestions: 0,
   });
 
-  const [accountOpen, setAccountOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [profileFocus, setProfileFocus] = useState<'subscription' | null>(null);
+  const [accountError, setAccountError] = useState<string | null>(null);
   const [linkedForumQuestion, setLinkedForumQuestion] = useState<QuestionItem | null>(null);
   const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
   const [isSyncingOffline, setIsSyncingOffline] = useState(false);
@@ -60,6 +64,10 @@ function AppShell() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.documentElement.style.colorScheme = theme;
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', theme === 'dark' ? '#0B1120' : '#2563EB');
   }, [theme]);
 
   useEffect(() => {
@@ -81,6 +89,7 @@ function AppShell() {
     if (!sessionUser) return;
     try {
       const data = await repos.users.syncWorkspace(sessionUser);
+      setAccountError(null);
       setUserProfile(data.user);
       setProfiles(data.profiles);
       setAchievements(data.achievements);
@@ -90,6 +99,7 @@ function AppShell() {
       }
     } catch (err) {
       console.error('Failed to sync workspace:', err);
+      setAccountError(err instanceof Error ? err.message : 'Não foi possível carregar sua conta.');
     }
   }, [sessionUser, repos]);
 
@@ -158,6 +168,38 @@ function AppShell() {
     }
   };
 
+  const goToSection = (next: ActiveSection) => {
+    setSection(next);
+    if (next !== 'community') setLinkedForumQuestion(null);
+  };
+
+  const openProfile = (focus: 'subscription' | null = null) => {
+    setProfileFocus(focus);
+    setSection('profile');
+    setUserMenuOpen(false);
+  };
+
+  const handleSignOut = async () => {
+    setUserMenuOpen(false);
+    await authProvider.signOut();
+  };
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setUserMenuOpen(false);
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!(event.target as HTMLElement).closest('[data-account-menu]')) setUserMenuOpen(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [userMenuOpen]);
+
   const userRole: UserRole = userProfile?.role || 'user';
   const canAccessEditorial = userRole === 'admin' || userRole === 'editor';
 
@@ -183,32 +225,62 @@ function AppShell() {
 
   if (!userProfile) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#0B1120] text-slate-600 dark:text-slate-300 text-sm">
-        Sincronizando perfil e banco de questões...
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#0B1120] px-4">
+        <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-center space-y-3">
+          <h1 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+            {accountError ? 'Não foi possível carregar sua conta' : 'Sincronizando perfil...'}
+          </h1>
+          {accountError ? (
+            <>
+              <p role="alert" className="text-sm text-slate-600 dark:text-slate-400">
+                {accountError}
+              </p>
+              <button
+                type="button"
+                onClick={() => void loadAccountState()}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+              >
+                Tentar novamente
+              </button>
+            </>
+          ) : (
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Aguarde enquanto buscamos seus dados e o banco de questões.
+            </p>
+          )}
+        </div>
       </div>
     );
   }
 
   const activeProfile = profiles.find((p) => p.isActive) || profiles[0] || null;
+  const userInitials = (userProfile.displayName || userProfile.email || 'AF')
+    .split(/[\s@]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join('');
 
   const navItems: {
     id: ActiveSection;
     label: string;
+    shortLabel: string;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'questions', label: 'Questões', icon: BookOpen },
+    { id: 'questions', label: 'Questões', shortLabel: 'Questões', icon: BookOpen },
     ...(canAccessEditorial
       ? [
           {
             id: 'pdfs' as ActiveSection,
             label: userRole === 'admin' ? 'Admin & Coletas' : 'Editorial PDFs',
+            shortLabel: 'Admin',
             icon: FileText,
           },
         ]
       : []),
-    { id: 'dashboard', label: 'Painel IA', icon: LayoutDashboard },
-    { id: 'exams', label: 'Simulados', icon: Timer },
-    { id: 'community', label: 'Comunidade', icon: MessageSquare },
+    { id: 'dashboard', label: 'Painel IA', shortLabel: 'Painel', icon: LayoutDashboard },
+    { id: 'exams', label: 'Simulados', shortLabel: 'Simulados', icon: Timer },
+    { id: 'community', label: 'Comunidade', shortLabel: 'Fórum', icon: MessageSquare },
   ];
 
   return (
@@ -218,7 +290,7 @@ function AppShell() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
           <button
             type="button"
-            onClick={() => setSection('questions')}
+            onClick={() => goToSection('questions')}
             className="text-lg font-bold tracking-tight font-display text-slate-900 dark:text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             AprovaFoco
@@ -229,7 +301,8 @@ function AppShell() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setSection(item.id)}
+                onClick={() => goToSection(item.id)}
+                aria-current={section === item.id ? 'page' : undefined}
                 className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   section === item.id
                     ? 'border-blue-600 text-slate-900 dark:text-white font-semibold'
@@ -241,16 +314,80 @@ function AppShell() {
             ))}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => setAccountOpen(true)}
-            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 dark:bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <UserCircle2 className="w-4 h-4" />
-            <span>
-              Nível {userProfile.level} · {userProfile.xp} XP
-            </span>
-          </button>
+          <div className="relative shrink-0" data-account-menu>
+            <button
+              type="button"
+              onClick={() => setUserMenuOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={userMenuOpen}
+              aria-label="Abrir menu da conta"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-[11px] font-bold text-white">
+                {userInitials || 'AF'}
+              </span>
+              <span className="hidden text-xs font-semibold text-slate-700 dark:text-slate-200 sm:block">
+                {userProfile.displayName || 'Minha conta'}
+              </span>
+            </button>
+
+            {userMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Menu da conta"
+                className="absolute right-0 top-full z-40 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/5"
+              >
+                <div className="border-b border-slate-100 dark:border-slate-800 px-4 py-3">
+                  <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    {userProfile.displayName || 'Estudante'}
+                  </p>
+                  <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                    {userProfile.email} · Nível {userProfile.level} · {userProfile.xp} XP
+                  </p>
+                </div>
+                <div className="p-1.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => openProfile('subscription')}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Crown className="w-4 h-4 text-amber-500" /> Assinatura
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => openProfile()}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <UserCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400" /> Perfil
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      goToSection('dashboard');
+                      setUserMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <LayoutDashboard className="w-4 h-4 text-slate-500 dark:text-slate-400" />{' '}
+                    Painel
+                  </button>
+                </div>
+                <div className="border-t border-slate-100 dark:border-slate-800 p-1.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleSignOut()}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4" /> Sair
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -313,6 +450,18 @@ function AppShell() {
             onClearLinkedQuestion={() => setLinkedForumQuestion(null)}
           />
         )}
+
+        {section === 'profile' && (
+          <ProfileView
+            user={userProfile}
+            profiles={profiles}
+            theme={theme}
+            focus={profileFocus}
+            onToggleTheme={handleToggleTheme}
+            onUserUpdated={setUserProfile}
+            onProfilesChanged={loadAccountState}
+          />
+        )}
       </main>
 
       {/* Tablet & Mobile Bottom Thumb Navigation (<= 15% height) */}
@@ -329,7 +478,8 @@ function AppShell() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setSection(item.id)}
+              onClick={() => goToSection(item.id)}
+              aria-current={active ? 'page' : undefined}
               className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                 active
                   ? 'text-blue-600 dark:text-blue-400 font-semibold'
@@ -337,7 +487,7 @@ function AppShell() {
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span className="truncate max-w-full">{item.label}</span>
+              <span className="truncate max-w-full">{item.shortLabel}</span>
             </button>
           );
         })}
@@ -347,17 +497,6 @@ function AppShell() {
         pendingCount={pendingOfflineCount}
         onSyncNow={syncOfflineAttemptsNow}
         isSyncing={isSyncingOffline}
-      />
-
-      <AccountModal
-        open={accountOpen}
-        user={userProfile}
-        profiles={profiles}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-        onUserUpdated={setUserProfile}
-        onProfilesChanged={loadAccountState}
-        onClose={() => setAccountOpen(false)}
       />
     </div>
   );
