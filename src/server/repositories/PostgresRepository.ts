@@ -20,6 +20,7 @@ import type {
   MockExamRecord,
   PdfImportHistory,
   QuestionItem,
+  QuestionPage,
   RankingEntry,
   UserProfile,
   UserRole,
@@ -166,7 +167,7 @@ export class PostgresQuestionRepository extends PostgresRepository<
   QuestionMutationPayload,
   QuestionMutationPayload,
   QuestionFilters,
-  { questions: QuestionItem[]; total: number }
+  QuestionPage
 > {
   readonly entityName = 'questions';
 
@@ -174,10 +175,7 @@ export class PostgresQuestionRepository extends PostgresRepository<
     return pgFindQuestionById(id, context?.uid);
   }
 
-  findAll(
-    filters: QuestionFilters = {},
-    context?: RepositoryContext,
-  ): Promise<{ questions: QuestionItem[]; total: number }> {
+  findAll(filters: QuestionFilters = {}, context?: RepositoryContext): Promise<QuestionPage> {
     return pgQueryQuestions(this.requireUid(context), filters);
   }
 
@@ -185,12 +183,16 @@ export class PostgresQuestionRepository extends PostgresRepository<
     return pgCreateManualQuestion(this.requireUid(context), data);
   }
 
-  update(id: string, data: QuestionMutationPayload): Promise<QuestionItem> {
-    return pgUpdateQuestion(id, data);
+  update(
+    id: string,
+    data: QuestionMutationPayload,
+    context?: RepositoryContext,
+  ): Promise<QuestionItem> {
+    return pgUpdateQuestion(id, data, context?.uid);
   }
 
-  delete(id: string): Promise<void> {
-    return pgDeleteQuestion(id);
+  delete(id: string, context?: RepositoryContext): Promise<void> {
+    return pgDeleteQuestion(id, context?.uid);
   }
 
   query(uid: string, filters: QuestionFilters) {

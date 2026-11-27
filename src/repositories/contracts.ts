@@ -13,6 +13,7 @@ import type {
   PdfImportHistory,
   QuestionItem,
   QuestionOption,
+  QuestionPage,
   RankingEntry,
   ScrapeJobHistory,
   StudyGoalProfile,
@@ -107,9 +108,20 @@ export interface QuestionFilters {
   subject?: string;
   difficulty?: string;
   sourceType?: string;
+  /** Estado da resposta do aluno: unanswered | wrong | correct | bookmarked. */
   status?: string;
+  /** Estado editorial da questão: draft | in_review | approved | archived... */
+  reviewStatus?: string;
+  origin?: string;
+  sourceKind?: string;
   search?: string;
   limitCount?: number;
+  /** Cursor opaco da página anterior; ausente = primeira página. */
+  cursor?: string;
+  /** `false` evita o COUNT(*) em cada página (padrão: true, compatibilidade). */
+  includeTotal?: boolean;
+  /** Papel de quem consulta: editor/admin também vê rascunhos. */
+  viewerRole?: UserRole;
 }
 
 export interface QuestionMutationPayload {
@@ -133,12 +145,9 @@ export interface IQuestionRepository
     QuestionMutationPayload,
     QuestionMutationPayload,
     QuestionFilters,
-    { questions: QuestionItem[]; total: number }
+    QuestionPage
   > {
-  query(
-    uid: string,
-    filters: QuestionFilters,
-  ): Promise<{ questions: QuestionItem[]; total: number }>;
+  query(uid: string, filters: QuestionFilters): Promise<QuestionPage>;
   fetchOfflinePack(): Promise<QuestionItem[]>;
   submitAttempt(
     uid: string,
@@ -154,6 +163,8 @@ export interface IQuestionRepository
     correctOption: string;
     commentary: string;
     xpEarned: number;
+    /** `false` quando a resposta ainda não tem autoridade (IA não aprovada). */
+    scored?: boolean;
     user: UserProfile | null;
   }>;
 }
@@ -164,6 +175,11 @@ export interface PdfImportCommitPayload {
   board: string;
   career: string;
   year: number;
+  /** `official_exam` (padrão) ou `doctrine` (fonte de estudo). */
+  origin?: 'official_exam' | 'doctrine';
+  sourceKind?: 'concurso' | 'estudo';
+  /** Indica se veio gabarito externo no lote (mesmo que não aplicado a um item). */
+  hasAnswerKey?: boolean;
   items: {
     subject: string;
     topic: string;
@@ -174,6 +190,8 @@ export interface PdfImportCommitPayload {
     options: QuestionOption[];
     correctOption: string;
     commentary: string;
+    /** Preenchido quando o gabarito divergiu da resposta inferida pela IA. */
+    aiSuggestion?: string;
   }[];
 }
 

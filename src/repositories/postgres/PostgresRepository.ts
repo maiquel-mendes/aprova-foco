@@ -11,6 +11,7 @@ import type {
   MockExamRecord,
   PdfImportHistory,
   QuestionItem,
+  QuestionPage,
   RankingEntry,
   ScrapeJobHistory,
   StudyGoalProfile,
@@ -158,7 +159,7 @@ export class PostgresQuestionRepository
     QuestionMutationPayload,
     QuestionMutationPayload,
     QuestionFilters,
-    { questions: QuestionItem[]; total: number }
+    QuestionPage
   >
   implements IQuestionRepository
 {
@@ -171,10 +172,7 @@ export class PostgresQuestionRepository
     return res.question;
   }
 
-  findAll(
-    filters: QuestionFilters = {},
-    context?: RepositoryContext,
-  ): Promise<{ questions: QuestionItem[]; total: number }> {
+  findAll(filters: QuestionFilters = {}, context?: RepositoryContext): Promise<QuestionPage> {
     return this.query(context?.uid || '', filters);
   }
 
@@ -203,10 +201,7 @@ export class PostgresQuestionRepository
     });
   }
 
-  query(
-    _uid: string,
-    filters: QuestionFilters,
-  ): Promise<{ questions: QuestionItem[]; total: number }> {
+  query(_uid: string, filters: QuestionFilters): Promise<QuestionPage> {
     const params = new URLSearchParams();
     if (filters.board) params.set('board', filters.board);
     if (filters.career) params.set('career', filters.career);
@@ -214,11 +209,14 @@ export class PostgresQuestionRepository
     if (filters.difficulty) params.set('difficulty', filters.difficulty);
     if (filters.sourceType) params.set('sourceType', filters.sourceType);
     if (filters.status) params.set('status', filters.status);
+    if (filters.reviewStatus) params.set('reviewStatus', filters.reviewStatus);
+    if (filters.origin) params.set('origin', filters.origin);
+    if (filters.sourceKind) params.set('sourceKind', filters.sourceKind);
     if (filters.search) params.set('search', filters.search);
     if (filters.limitCount) params.set('limit', String(filters.limitCount));
-    return this.request<{ questions: QuestionItem[]; total: number }>(
-      `/api/v1/questions?${params.toString()}`,
-    );
+    if (filters.cursor) params.set('cursor', filters.cursor);
+    if (filters.includeTotal === false) params.set('includeTotal', '0');
+    return this.request<QuestionPage>(`/api/v1/questions?${params.toString()}`);
   }
 
   async fetchOfflinePack(): Promise<QuestionItem[]> {
@@ -241,6 +239,7 @@ export class PostgresQuestionRepository
       correctOption: string;
       commentary: string;
       xpEarned: number;
+      scored?: boolean;
       user: UserProfile | null;
     }>(`/api/v1/questions/${encodeURIComponent(payload.question.id)}/attempt`, {
       method: 'POST',

@@ -8,6 +8,7 @@ const migrationPaths = [
   '0000_init.sql',
   '0001_ai_providers.sql',
   '0002_provider_key_ciphertext.sql',
+  '0003_question_scale.sql',
 ].map((file) => fileURLToPath(new URL(`../../drizzle/${file}`, import.meta.url)));
 
 /**
