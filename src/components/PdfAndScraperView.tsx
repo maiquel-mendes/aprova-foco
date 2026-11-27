@@ -786,7 +786,12 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         </aside>
 
         <div className="min-w-0 flex-1 space-y-6">
-          {mode === 'review' && <QuestionReviewPanel onReviewed={() => onQuestionsAdded()} />}
+          {mode === 'review' && (
+            <QuestionReviewPanel
+              currentUserId={currentUserId}
+              onReviewed={() => onQuestionsAdded()}
+            />
+          )}
 
           {statusMsg && (
             <div className="flex items-center gap-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-200">

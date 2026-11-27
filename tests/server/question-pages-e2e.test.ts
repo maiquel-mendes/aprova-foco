@@ -200,5 +200,10 @@ describe('E2E — páginas de questões (rota → repositório → banco)', () =
     expect(allowed.status).toBe(200);
     const payload = await allowed.json();
     expect(payload.items.map((item: { code: string }) => item.code)).toContain('Q-REVIEW');
+    const reviewItem = payload.items.find((item: { code: string }) => item.code === 'Q-REVIEW');
+    expect(reviewItem.optionsJson).toEqual([
+      { key: 'A', text: 'Correta' },
+      { key: 'B', text: 'Incorreta' },
+    ]);
   });
 });

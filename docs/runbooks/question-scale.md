@@ -9,7 +9,8 @@
 | Questão nova não aparece no simulado | Está `in_review` | Aprovar resposta/questão na fila de curadoria |
 | Resposta da IA não pontua | `answer_approved_by` nulo | Aprovar resposta com revisor independente |
 | Reenvio de PDF inseriu 0 questões | Idempotência | Conferir `question_batches` pelo `idempotency_key`; é o comportamento esperado |
-| "Independente" ao aprovar | Autor do item ou do lote | Usar outro curador |
+| "Independente" ao aprovar | Autor do item ou do lote | Usar outro curador: promover outra conta a Editor em Usuários e aprovar com ela; quem importou o PDF não pode revisar o próprio lote |
+| Fila mostra só o enunciado, sem alternativas | `optionsJson` não era devolvido pela API | Usar a versão corrigida: a fila exibe as alternativas, marca a resposta e a sugestão da IA |
 | "Cursor inválido." | Cursor corrompido/expirado | Reiniciar a listagem sem `cursor` |
 | `GET /questions` ou `/review-queue` com `column "origin" does not exist` | Banco local parado na migração `0002` | Rodar `npx drizzle-kit migrate`; `npm test` já inclui guarda de deriva |
 
