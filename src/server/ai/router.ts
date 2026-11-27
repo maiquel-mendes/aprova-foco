@@ -344,7 +344,7 @@ export async function testAiProvider(id: string): Promise<AiProviderTestResult> 
 
 const MODEL_NAME_PATTERN = /^[A-Za-z0-9._:/-]{2,120}$/;
 const DISCOVERY_TIMEOUT_MS = 8_000;
-const DISCOVERY_MAX_CHARS = 256_000;
+const DISCOVERY_MAX_CHARS = 2_000_000;
 
 function parseDiscoveredModels(payload: unknown): string[] {
   const body = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
@@ -410,7 +410,12 @@ export async function discoverProviderModels(raw: unknown): Promise<AiProviderMo
       redirect: 'error',
     });
     if (!response.ok) throw new Error(`A API respondeu HTTP ${response.status}.`);
-    const body = (await response.text()).slice(0, DISCOVERY_MAX_CHARS);
+    const body = await response.text();
+    // Nunca corte o JSON antes de parsear: catálogos grandes (ex.: agregadores)
+    // geravam "Unterminated string" em vez de uma falha compreensível.
+    if (body.length > DISCOVERY_MAX_CHARS) {
+      throw new Error('A API retornou uma lista de modelos muito grande.');
+    }
     const models = parseDiscoveredModels(JSON.parse(body) as unknown);
     if (models.length === 0) throw new Error('A API não retornou modelos disponíveis.');
     return { models, source: redactSecrets(source, [apiKey]) };

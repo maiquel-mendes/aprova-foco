@@ -508,6 +508,26 @@ describe('descoberta de modelos', () => {
     expect(JSON.stringify(result)).not.toContain('gemini-secret-abcdefgh');
   });
 
+  it('parseia catálogos grandes sem truncar o JSON', async () => {
+    const catalogo = {
+      data: Array.from({ length: 2000 }, (_, index) => ({ id: `modelo-${index}` })),
+      padding: 'x'.repeat(300_000),
+    };
+    state.fetchMock.mockResolvedValue(
+      new Response(JSON.stringify(catalogo), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    const result = await discoverProviderModels({
+      kind: 'gemini',
+      apiKey: 'gemini-secret-abcdefgh',
+    });
+    expect(result.models).toHaveLength(80);
+    expect(result.models[0]).toBe('modelo-0');
+  });
+
   it('busca modelos compatíveis com OpenAI e rejeita origem SSRF', async () => {
     state.fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ data: [{ id: 'llama-3.3-70b-versatile' }] }), {
