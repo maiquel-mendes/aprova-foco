@@ -113,6 +113,7 @@ P2: ...
 - Toda mensagem passa por `redactSecrets()` e sanitização de controles; contexto remove `authorization`, `cookie`, `apiKey`, `password`, `token`, `secret` etc. Nunca logar `AI_PROVIDER_ENCRYPTION_SECRET`, chave de provedor, ciphertext ou bearer token.
 - Ingestão pública de browser/teste é limitada por IP (120 eventos/min), rejeita origem `backend` forjada e só aceita `test` via loopback. O visualizador escapa HTML.
 - Captura no browser é eliminada do build (`import.meta.env.DEV`); captura no servidor é aditiva e não altera a saída do terminal.
+- `warn`/`error` são anexados a `.dev-logs/errors.ndjson` (gitignored) com a mesma redação; nunca anexe esse arquivo a commit/issue/PR. A rotação mantém no máximo 3 arquivos de 2 MB.
 
 ## 8. Regra de revisão
 

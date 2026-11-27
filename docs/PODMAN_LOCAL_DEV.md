@@ -105,6 +105,7 @@ Acesse `http://localhost:3000`.
 - No painel `Administração > Providers`, cole a chave no formulário: ela é cifrada no servidor (AES-256-GCM) e nunca volta na API. A API devolve apenas `configured` e `keyHint`. A descoberta de modelos usa a chave do request e, se falhar, digite o modelo manualmente.
 - Cadastrar ou atualizar provedores/chaves não exige reiniciar o servidor (o cache de 15 s é invalidado nas escritas); reinicie ao trocar `AI_PROVIDER_ENCRYPTION_SECRET` (e recole as chaves) ou ao alterar `AI_PROVIDER_LOCAL_BASE_URLS`.
 - **Omniroute/serviço local rejeitado com `URL base não autorizada`:** cadastre a URL exata em `AI_PROVIDER_LOCAL_BASE_URLS` (ex.: `http://127.0.0.1:8080/v1`), reinicie o servidor e tente novamente. O painel mostra as URLs locais liberadas abaixo do campo; se o app roda em container, o `localhost` é o próprio container — use rede host ou um endereço de loopback dentro dele.
+- **`Failed query: select count(*)::int from "ai_providers"` ao criar provedor:** a tabela `ai_providers` não existe no banco apontado por `DATABASE_URL`. Aplique as migrações versionadas com `npx drizzle-kit migrate` usando o mesmo `.env` do `npm run dev` (a migração `0001` cria a tabela e a `0002`, as colunas de chave cifrada). Se o banco foi criado só com `drizzle-kit push`, o histórico em `drizzle.__drizzle_migrations` pode estar incompleto — confirme com `select id from drizzle.__drizzle_migrations`.
 
 ### Acompanhar logs em tempo real (ADR-0007)
 
@@ -120,7 +121,17 @@ Para ver os testes no mesmo painel, mantenha o servidor de dev rodando em outro 
 DEV_LOG_INGEST_URL=http://127.0.0.1:3000/api/v1/dev/logs npm run test:watch
 ```
 
-Mensagens e contextos passam por redação de segredos; chaves de provedores, ciphertext e tokens nunca aparecem. O buffer é volátil (limpa ao reiniciar) e o botão **Limpar** esvazia o buffer global — a ação vale para todos os viewers. Para desligar o recurso, defina `DEV_LOGS=false` no `.env` (servidor) e, se quiser silenciar o browser, `VITE_DEV_LOGS=false`. No perfil `full` do compose o app roda com `NODE_ENV=production`, então as rotas de log não existem.
+Mensagens e contextos passam por redação de segredos; chaves de provedores, ciphertext e tokens nunca aparecem. O buffer do painel é volátil e o botão **Limpar** esvazia apenas a visão global — a ação vale para todos os viewers, mas não apaga o arquivo.
+
+Os eventos `warn`/`error` também são gravados em `.dev-logs/errors.ndjson` (NDJSON, uma linha por evento), dentro do projeto e **gitignored**. Agents de IA e humanos podem ler o histórico mesmo após reiniciar o servidor:
+
+```bash
+tail -n 50 .dev-logs/errors.ndjson
+# ou, com jq:
+tail -n 20 .dev-logs/errors.ndjson | jq -r '[.ts, .source, .level, .message] | @tsv'
+```
+
+O arquivo rotaciona em até 3 cópias de 2 MB (`.1`, `.2`, `.3`). Use `DEV_LOG_FILE` no `.env` para outro caminho. Para desligar o recurso, defina `DEV_LOGS=false` no `.env` (servidor) e, se quiser silenciar o browser, `VITE_DEV_LOGS=false`. No perfil `full` do compose o app roda com `NODE_ENV=production`, então as rotas de log e a gravação em disco não existem.
 
 ### Rodar tudo containerizado (App + PostgreSQL)
 

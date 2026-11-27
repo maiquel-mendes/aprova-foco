@@ -1,7 +1,11 @@
+import { rmSync } from 'node:fs';
 import { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const APP_URL = 'http://localhost:3000';
+const TEST_LOG_FILE = join(tmpdir(), `aprovafoco-dev-log-routes-${process.pid}.ndjson`);
 
 const state = vi.hoisted(() => ({
   sessionUserId: null as string | null,
@@ -66,6 +70,8 @@ async function startApp() {
 
 describe('rotas de logs de dev', () => {
   beforeEach(async () => {
+    rmSync(TEST_LOG_FILE, { force: true });
+    process.env.DEV_LOG_FILE = TEST_LOG_FILE;
     clearDevLogs();
     setSession(null);
     delete process.env.DEV_LOGS;
@@ -77,6 +83,8 @@ describe('rotas de logs de dev', () => {
     await new Promise<void>((resolve) => bundle.server.close(() => resolve()));
     await new Promise<void>((resolve) => bundle.wss.close(() => resolve()));
     delete process.env.DEV_LOGS;
+    delete process.env.DEV_LOG_FILE;
+    rmSync(TEST_LOG_FILE, { force: true });
     clearDevLogs();
   });
 

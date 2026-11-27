@@ -1,9 +1,17 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 /**
  * Opcional: com DEV_LOG_INGEST_URL apontando para o servidor de dev, console
  * error/warn dos testes também aparece no painel /dev/logs em tempo real.
- * Sem a variável, o setup é um no-op e os testes permanecem determinísticos.
+ * Sem a variável, o setup permanece determinístico e sem rede.
  */
 const ingestUrl = (process.env.DEV_LOG_INGEST_URL || '').trim();
+
+// Evita que a suíte polua `.dev-logs/errors.ndjson` do projeto com ruído de teste.
+if (!process.env.DEV_LOG_FILE) {
+  process.env.DEV_LOG_FILE = join(tmpdir(), `aprovafoco-test-dev-log-${process.pid}.ndjson`);
+}
 
 if (ingestUrl) {
   const describe = (value: unknown): string => {
