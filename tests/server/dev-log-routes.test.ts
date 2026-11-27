@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -131,6 +131,18 @@ describe('rotas de logs de dev', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/event-stream');
     controller.abort();
+  });
+
+  it('bloqueia o NDJSON mesmo quando o Vite o serve como arquivo estático', async () => {
+    writeFileSync(TEST_LOG_FILE, '{"message":"conteúdo sensível"}\n');
+    // Simula o middleware do Vite: qualquer caminho não bloqueado é servido.
+    bundle.app.use((_req, res) => res.status(200).type('text/plain').send('arquivo do Vite'));
+
+    expect((await fetch(`${baseUrl}/arquivo-normal`)).status).toBe(200);
+    const blocked = await fetch(`${baseUrl}/.dev-logs/errors.ndjson`);
+    expect(blocked.status).toBe(404);
+    expect(await blocked.text()).not.toContain('arquivo do Vite');
+    expect((await fetch(`${baseUrl}/%2Edev-logs/errors.ndjson.1`)).status).toBe(404);
   });
 
   it('não registra rotas quando DEV_LOGS=false', async () => {

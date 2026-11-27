@@ -9,6 +9,7 @@ const {
   devLogResponseMiddleware,
   installConsoleCapture,
   isDevLogEnabled,
+  isDevLogRequestPath,
   isLoopbackAddress,
   listDevLogs,
   parseDevLogInput,
@@ -197,5 +198,16 @@ describe('buffer de logs de desenvolvimento', () => {
     pushDevLog({ source: 'backend', level: 'error', message: 'não persistido' });
     expect(existsSync(testLogFile)).toBe(false);
     delete process.env.DEV_LOGS;
+  });
+
+  it('reconhece o arquivo de log, saída padrão e rotações como caminhos bloqueados', () => {
+    expect(isDevLogRequestPath('/.dev-logs/errors.ndjson')).toBe(true);
+    expect(isDevLogRequestPath('%2Edev-logs/errors.ndjson.2')).toBe(true);
+    expect(isDevLogRequestPath('/outro/arquivo.txt')).toBe(false);
+
+    process.env.DEV_LOG_FILE = 'logs/erros.ndjson';
+    expect(isDevLogRequestPath('/logs/erros.ndjson')).toBe(true);
+    expect(isDevLogRequestPath('/logs/erros.ndjson.1')).toBe(true);
+    expect(isDevLogRequestPath('/logs/outra-coisa.ndjson')).toBe(false);
   });
 });

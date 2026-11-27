@@ -1,5 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import type { Response as ExpressResponse, RequestHandler } from 'express';
 import { redactSecrets } from './ai/provider-config.ts';
 
@@ -111,6 +111,31 @@ export function parseDevLogInput(raw: DevLogInput): {
 export function resolveDevLogFile(): string {
   const configured = (process.env.DEV_LOG_FILE || '').trim();
   return resolve(process.cwd(), configured || DEFAULT_LOG_FILE);
+}
+
+/**
+ * Identifica URLs que tentam alcançar o NDJSON pelo servidor de dev do Vite.
+ * O guarda roda antes de `vite.middlewares` para manter o RBAC do painel.
+ */
+export function isDevLogRequestPath(requestPath: string): boolean {
+  let decoded = requestPath;
+  try {
+    decoded = decodeURIComponent(requestPath);
+  } catch {
+    // Path malformado continua sendo comparado como veio do Express.
+  }
+  const normalized = decoded.split('?')[0].replace(/^\/+/, '').replace(/\/+$/, '');
+  const configured = relative(process.cwd(), resolveDevLogFile()).split(sep).join('/');
+  const targets = ['.dev-logs'];
+  if (configured && !configured.startsWith('..') && !configured.startsWith('/')) {
+    // O arquivo configurado e suas rotações (.1, .2, .3).
+    targets.push(configured, `${configured}.`);
+  }
+  return targets.some((target) =>
+    target.endsWith('.')
+      ? normalized.startsWith(target)
+      : normalized === target || normalized.startsWith(`${target}/`),
+  );
 }
 
 function rotateDevLogFile(file: string): void {
