@@ -45,7 +45,7 @@ describe('buffer de logs de desenvolvimento', () => {
       apiKey: 'sk-123456',
       'x-api-key': 'outra-chave',
       accessToken: 'access-123456',
-      nested: { password: 'senha', status: 500 },
+      nested: { password: 'senha', status: 500, secretaria: 'SP' },
     });
     expect(context).not.toContain('Bearer secreto');
     expect(context).not.toContain('sk-123456');
@@ -53,6 +53,7 @@ describe('buffer de logs de desenvolvimento', () => {
     expect(context).not.toContain('access-123456');
     expect(context).not.toContain('senha');
     expect(context).toContain('"status":500');
+    expect(context).toContain('"secretaria":"SP"');
   });
 
   it('descarta chaves que podem poluir o prototype do contexto', () => {

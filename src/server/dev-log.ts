@@ -27,7 +27,7 @@ export interface DevLogInput {
 const SOURCES = new Set<DevLogSource>(['backend', 'browser', 'test']);
 const LEVELS = new Set<DevLogLevel>(['debug', 'info', 'warn', 'error']);
 const SENSITIVE_KEYS =
-  /authorization|cookie|set-cookie|api[-_]?key|access[-_]?token|refresh[-_]?token|token|password|secret|private[-_]?key|keyhint|apikeyciphertext/i;
+  /(?:^|[-_])(?:authorization|cookie|set[-_]?cookie|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|client[-_]?secret|token|password|secret|private[-_]?key|keyhint|apikeyciphertext)(?:$|[-_])/i;
 const UNSAFE_CONTEXT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const BUFFER_LIMIT = 400;
 const INGEST_LIMIT = 120;
