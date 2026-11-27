@@ -27,11 +27,12 @@ afterEach(() => {
 
 describe('buffer de logs de desenvolvimento', () => {
   it('redata segredos, Bearer, query e caracteres de controle', () => {
-    const message = `falha segredo-de-criptografia-de-teste Bearer abcdefghijklmnop ?key=outro-segredo\u0000`;
+    const message = `falha segredo-de-criptografia-de-teste Bearer abcdefghijklmnop ?key=outro-segredo&access_token=token-secreto\u0000`;
     const clean = sanitizeDevLogText(message);
     expect(clean).not.toContain('segredo-de-criptografia-de-teste');
     expect(clean).not.toContain('abcdefghijklmnop');
     expect(clean).not.toContain('outro-segredo');
+    expect(clean).not.toContain('token-secreto');
     expect(clean).toContain('[REDACTED]');
     expect(clean).not.toContain('\u0000');
   });
@@ -42,12 +43,24 @@ describe('buffer de logs de desenvolvimento', () => {
       authorization: 'Bearer secreto',
       cookie: 'session=abc',
       apiKey: 'sk-123456',
+      'x-api-key': 'outra-chave',
+      accessToken: 'access-123456',
       nested: { password: 'senha', status: 500 },
     });
     expect(context).not.toContain('Bearer secreto');
     expect(context).not.toContain('sk-123456');
+    expect(context).not.toContain('outra-chave');
+    expect(context).not.toContain('access-123456');
     expect(context).not.toContain('senha');
     expect(context).toContain('"status":500');
+  });
+
+  it('descarta chaves que podem poluir o prototype do contexto', () => {
+    const payload = JSON.parse('{"__proto__":{"poluido":true},"seguro":"ok"}');
+    const context = sanitizeDevLogContext(payload);
+    expect(context).toContain('"seguro":"ok"');
+    expect(context).not.toContain('poluido');
+    expect(({} as Record<string, unknown>).poluido).toBeUndefined();
   });
 
   it('normaliza origem/nível e rejeita mensagem vazia', () => {
@@ -102,6 +115,12 @@ describe('buffer de logs de desenvolvimento', () => {
     const ignoredRes = { statusCode: 500, json: vi.fn((body: unknown) => body) };
     devLogResponseMiddleware(ignored as never, ignoredRes as never, vi.fn());
     ignoredRes.json({ error: 'loop' });
+    expect(listDevLogs()).toHaveLength(0);
+
+    const withSlash = { method: 'POST', path: '/api/v1/dev/logs/' };
+    const slashRes = { statusCode: 429, json: vi.fn((body: unknown) => body) };
+    devLogResponseMiddleware(withSlash as never, slashRes as never, vi.fn());
+    slashRes.json({ error: 'loop com barra' });
     expect(listDevLogs()).toHaveLength(0);
   });
 

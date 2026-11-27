@@ -51,5 +51,5 @@ startServer().catch((error: unknown) => {
     context: { stack: error instanceof Error ? error.stack : undefined },
   });
   console.error('Falha ao iniciar o servidor:', error);
-  process.exitCode = 1;
+  process.exit(1);
 });

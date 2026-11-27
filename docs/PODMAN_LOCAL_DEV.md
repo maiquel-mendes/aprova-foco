@@ -120,7 +120,7 @@ Para ver os testes no mesmo painel, mantenha o servidor de dev rodando em outro 
 DEV_LOG_INGEST_URL=http://127.0.0.1:3000/api/v1/dev/logs npm run test:watch
 ```
 
-Mensagens e contextos passam por redação de segredos; chaves de provedores, ciphertext e tokens nunca aparecem. O buffer é volátil (limpa ao reiniciar) e o botão **Limpar** esvazia apenas a visão atual. Para desligar o recurso, defina `DEV_LOGS=false` no `.env`. No perfil `full` do compose o app roda com `NODE_ENV=production`, então as rotas de log não existem.
+Mensagens e contextos passam por redação de segredos; chaves de provedores, ciphertext e tokens nunca aparecem. O buffer é volátil (limpa ao reiniciar) e o botão **Limpar** esvazia o buffer global — a ação vale para todos os viewers. Para desligar o recurso, defina `DEV_LOGS=false` no `.env` (servidor) e, se quiser silenciar o browser, `VITE_DEV_LOGS=false`. No perfil `full` do compose o app roda com `NODE_ENV=production`, então as rotas de log não existem.
 
 ### Rodar tudo containerizado (App + PostgreSQL)
 

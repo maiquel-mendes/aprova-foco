@@ -27,7 +27,8 @@ export interface DevLogInput {
 const SOURCES = new Set<DevLogSource>(['backend', 'browser', 'test']);
 const LEVELS = new Set<DevLogLevel>(['debug', 'info', 'warn', 'error']);
 const SENSITIVE_KEYS =
-  /^(?:authorization|cookie|set-cookie|apikey|api_key|token|password|secret|keyhint|apikeyciphertext)$/i;
+  /authorization|cookie|set-cookie|api[-_]?key|access[-_]?token|refresh[-_]?token|token|password|secret|private[-_]?key|keyhint|apikeyciphertext/i;
+const UNSAFE_CONTEXT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const BUFFER_LIMIT = 400;
 const INGEST_LIMIT = 120;
 const INGEST_WINDOW_MS = 60_000;
@@ -42,8 +43,12 @@ export function isDevLogEnabled(): boolean {
   return process.env.NODE_ENV !== 'production' && process.env.DEV_LOGS !== 'false';
 }
 
-/** Remove controles, limita tamanho e reaplica a redação de segredos do projeto. */
-export function sanitizeDevLogText(value: unknown, max = 600): string {
+/**
+ * Remove controles e reaplica a redação de segredos do projeto.
+ * `redactSecrets()` já limita o resultado a 300 caracteres; `max` é apenas um
+ * teto adicional para contextos menores.
+ */
+export function sanitizeDevLogText(value: unknown, max = 300): string {
   const raw = Array.from(String(value ?? ''))
     .map((char) => {
       const code = char.charCodeAt(0);
@@ -51,7 +56,10 @@ export function sanitizeDevLogText(value: unknown, max = 600): string {
     })
     .join('')
     .slice(0, max);
-  return redactSecrets(raw);
+  return redactSecrets(raw).replace(
+    /([?&](?:access_token|refresh_token|client_secret|secret)=)[^&\s]+/gi,
+    '$1[REDACTED]',
+  );
 }
 
 /** Serializa contexto sem campos de credencial e sem estruturas profundas. */
@@ -65,14 +73,14 @@ export function sanitizeDevLogContext(value: unknown): string | undefined {
     if (typeof input === 'object' && input !== null) {
       const result: Record<string, unknown> = {};
       for (const [key, item] of Object.entries(input).slice(0, 16)) {
-        if (SENSITIVE_KEYS.test(key)) continue;
+        if (SENSITIVE_KEYS.test(key) || UNSAFE_CONTEXT_KEYS.has(key)) continue;
         result[key.slice(0, 40)] = clean(item, depth + 1);
       }
       return result;
     }
     return sanitizeDevLogText(String(input), 200);
   }
-  return sanitizeDevLogText(JSON.stringify(clean(value, 0)), 1200);
+  return sanitizeDevLogText(JSON.stringify(clean(value, 0)), 300);
 }
 
 /** Valida e normaliza um evento bruto; nunca confia no `source` do cliente. */
@@ -82,7 +90,7 @@ export function parseDevLogInput(raw: DevLogInput): {
   message: string;
   context?: string;
 } | null {
-  const message = sanitizeDevLogText(raw.message, 600).trim();
+  const message = sanitizeDevLogText(raw.message, 300).trim();
   if (!message) return null;
   const source = SOURCES.has(raw.source as DevLogSource) ? (raw.source as DevLogSource) : 'backend';
   const level = LEVELS.has(raw.level as DevLogLevel) ? (raw.level as DevLogLevel) : 'info';
@@ -189,7 +197,7 @@ export const devLogResponseMiddleware: RequestHandler = (req, res, next) => {
   const originalJson = res.json.bind(res) as (body: unknown) => ExpressResponse;
   res.json = ((body: unknown) => {
     const status = res.statusCode;
-    const path = req.path.slice(0, 160);
+    const path = req.path.replace(/\/+$/, '').slice(0, 160) || '/';
     if (
       status >= 400 &&
       !IGNORED_RESPONSE_PATHS.has(path) &&
