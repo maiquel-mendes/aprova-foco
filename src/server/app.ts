@@ -18,6 +18,7 @@ import {
   generateQuestionTutorReply,
 } from './gemini.ts';
 import { PdfValidationError, validatePdfBuffer } from './pdf-validation.ts';
+import { sanitizePromptData } from './prompt-safety.ts';
 import { createV1Router } from './routes/v1.ts';
 import { OFFICIAL_PORTAL_PRESETS, scrapeOfficialPortalQuestions } from './scraper.ts';
 
@@ -95,7 +96,10 @@ export function createAppServer(): AppServerBundle {
   });
 
   const uploadPdf: RequestHandler = (req, res, next) => {
-    upload.single('file')(req, res, (error: unknown) => {
+    upload.fields([
+      { name: 'file', maxCount: 1 },
+      { name: 'answerKeyFile', maxCount: 1 },
+    ])(req, res, (error: unknown) => {
       if (error instanceof multer.MulterError) {
         const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
         return res.status(status).json({
@@ -129,32 +133,50 @@ export function createAppServer(): AppServerBundle {
     uploadPdf,
     async (req: AuthRequest, res) => {
       try {
-        if (!req.file) {
+        const uploaded = req.files as Record<string, Express.Multer.File[]> | undefined;
+        const file = uploaded?.file?.[0];
+        if (!file) {
           return res.status(400).json({ error: 'Selecione um arquivo PDF.' });
         }
 
-        validatePdfBuffer(req.file.buffer);
+        validatePdfBuffer(file.buffer);
+        const answerKeyFile = uploaded?.answerKeyFile?.[0];
+        if (answerKeyFile) validatePdfBuffer(answerKeyFile.buffer);
 
-        const title =
-          String(req.body?.title || '').trim() || req.file.originalname.replace(/\.pdf$/i, '');
-        const board = String(req.body?.board || 'FGV');
-        const career = String(req.body?.career || 'Tribunais');
-        const year = Number(req.body?.year) || new Date().getFullYear();
+        const title = sanitizePromptData(
+          String(req.body?.title || '').trim() || file.originalname.replace(/\.pdf$/i, ''),
+          300,
+        );
+        const board = sanitizePromptData(String(req.body?.board || 'FGV'), 100);
+        const career = sanitizePromptData(String(req.body?.career || 'Tribunais'), 100);
+        const subject = sanitizePromptData(String(req.body?.subject || ''), 120);
+        const topic = sanitizePromptData(String(req.body?.topic || ''), 120);
+        const yearValue = Number(req.body?.year);
+        const year =
+          Number.isFinite(yearValue) && yearValue >= 1990 && yearValue <= 2035
+            ? Math.trunc(yearValue)
+            : new Date().getFullYear();
 
-        const extracted = await extractQuestionsFromPdf(req.file.buffer, {
+        const result = await extractQuestionsFromPdf(file.buffer, {
           title,
           board,
           career,
           year,
+          subject,
+          topic,
+          answerKeyText: sanitizePromptData(String(req.body?.answerKeyText || ''), 8000),
+          answerKeyBuffer: answerKeyFile?.buffer,
         });
 
         res.json({
-          fileName: req.file.originalname,
+          fileName: file.originalname,
+          answerKeyFileName: answerKeyFile?.originalname || null,
           title,
           board,
           career,
           year,
-          extracted,
+          ...result,
+          extracted: result.questions,
         });
       } catch (error: unknown) {
         if (error instanceof PdfValidationError) {
@@ -162,10 +184,7 @@ export function createAppServer(): AppServerBundle {
         }
         console.error('PDF extraction failed:', error);
         res.status(500).json({
-          error:
-            error instanceof Error && error.message
-              ? error.message
-              : 'Falha ao processar PDF com IA. Verifique o arquivo e tente novamente.',
+          error: 'Falha ao processar o PDF com IA. Verifique o arquivo e tente novamente.',
         });
       }
     },
