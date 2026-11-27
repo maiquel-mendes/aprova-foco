@@ -47,6 +47,7 @@ const {
 } = await import('../../src/server/ai/router.ts');
 const {
   getCachedAiProviders,
+  getConfiguredLocalBaseUrls,
   invalidateProviderCache,
   isAllowedBaseUrl,
   normalizeProviderInput,
@@ -126,6 +127,42 @@ describe('configuração de provedores', () => {
     expect(isAllowedBaseUrl('https://localhost:443/v1')).toBe(false);
     expect(isAllowedBaseUrl('https://api.exemplo.com/v1?key=abc')).toBe(false);
     expect(isAllowedBaseUrl('https://openrouter.ai/api/v1/../../evil')).toBe(false);
+  });
+
+  it('aceita somente URLs locais cadastradas explicitamente no ambiente', () => {
+    const localUrl = 'http://127.0.0.1:8080/v1';
+    const previous = process.env.AI_PROVIDER_LOCAL_BASE_URLS;
+    try {
+      expect(isAllowedBaseUrl(localUrl)).toBe(false);
+      expect(getConfiguredLocalBaseUrls()).toEqual([]);
+
+      process.env.AI_PROVIDER_LOCAL_BASE_URLS = [
+        localUrl,
+        'http://localhost:11434/v1/',
+        'http://[::1]:9000/v1',
+        'http://0.0.0.0:8080/v1',
+        'http://169.254.169.254/latest/meta-data',
+        'http://127.0.0.1:8080/v1?key=abc',
+        'http://127.0.0.1:8080/*',
+        'https://localhost.evil.com/v1',
+      ].join(',');
+
+      expect(getConfiguredLocalBaseUrls()).toEqual([
+        localUrl,
+        'http://localhost:11434/v1',
+        'http://[::1]:9000/v1',
+      ]);
+      expect(isAllowedBaseUrl(localUrl)).toBe(true);
+      expect(isAllowedBaseUrl('http://localhost:11434/v1')).toBe(true);
+      expect(isAllowedBaseUrl('http://127.0.0.1:8081/v1')).toBe(false);
+      expect(isAllowedBaseUrl('http://127.0.0.1:8080/chat')).toBe(false);
+      expect(isAllowedBaseUrl('http://0.0.0.0:8080/v1')).toBe(false);
+      expect(isAllowedBaseUrl('http://169.254.169.254/latest/meta-data')).toBe(false);
+      expect(isAllowedBaseUrl('http://127.0.0.1:8080/v1?key=abc')).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env.AI_PROVIDER_LOCAL_BASE_URLS;
+      else process.env.AI_PROVIDER_LOCAL_BASE_URLS = previous;
+    }
   });
 
   it('rejeita SSRF, modelo inválido e caracteres de controle', () => {

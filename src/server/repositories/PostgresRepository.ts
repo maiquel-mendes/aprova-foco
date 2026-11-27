@@ -317,11 +317,16 @@ export class PostgresPdfImportRepository extends PostgresRepository<
 
 class PostgresAiProviderRepository implements IAiProvidersRepository {
   async presets(): Promise<AiProviderPresets> {
-    const { PROVIDER_BASE_URLS, PROVIDER_MODEL_SUGGESTIONS } = await import(
-      '../ai/provider-config.ts'
-    );
+    const { getConfiguredLocalBaseUrls, PROVIDER_BASE_URLS, PROVIDER_MODEL_SUGGESTIONS } =
+      await import('../ai/provider-config.ts');
+    const local = getConfiguredLocalBaseUrls().map((value) => ({
+      label: `Local autorizado: ${value}`,
+      value,
+      kind: 'openai_compatible' as const,
+      router: false,
+    }));
     return {
-      baseUrls: PROVIDER_BASE_URLS,
+      baseUrls: [...PROVIDER_BASE_URLS, ...local],
       models: PROVIDER_MODEL_SUGGESTIONS,
     };
   }

@@ -114,6 +114,9 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
 
   const slug = useMemo(() => slugify(form.displayName), [form.displayName]);
   const modelSuggestions = presets?.models[form.kind] || [];
+  const localBaseUrls = (presets?.baseUrls || [])
+    .filter((preset) => preset.kind === 'openai_compatible' && preset.value.startsWith('http://'))
+    .map((preset) => preset.value);
   const allModelOptions = useMemo(
     () => [...new Set([...discoveredModels, ...modelSuggestions])],
     [discoveredModels, modelSuggestions],
@@ -302,8 +305,14 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
                 className={`${INPUT_CLASS} font-mono-num`}
               />
               <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                Digite a URL completa. Apenas origens HTTPS permitidas e Ollama local são aceitas.
+                Digite a URL completa. Aceitas: origens HTTPS públicas, Ollama local e URLs de
+                loopback liberadas no servidor.
               </span>
+              {localBaseUrls.length > 0 && (
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                  Locais liberados: {localBaseUrls.join(' · ')}
+                </span>
+              )}
             </label>
           )}
 

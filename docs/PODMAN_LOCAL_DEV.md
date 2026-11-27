@@ -57,6 +57,12 @@ GOOGLE_CLIENT_SECRET=""
 # Opcional: fallback legado do provedor sintético `gemini-env`; não é necessário
 # para provedores cadastrados no painel (suas chaves ficam cifradas no Postgres)
 GEMINI_API_KEY=""
+
+# Opcional: URLs exatas de loopback aceitas no painel de provedores (ADR-0006).
+# Necessário para Omniroute ou outro serviço local em porta diferente do preset
+# Ollama. Somente localhost/127.0.0.1/::1, sem curinga; reinicie o servidor
+# depois de alterar esta variável (o cadastro de provedores, não, não exige restart).
+AI_PROVIDER_LOCAL_BASE_URLS="http://127.0.0.1:8080/v1"
 ```
 
 `AUTH_SECRET` é obrigatório (mínimo 32 caracteres): o servidor falha no start se estiver ausente. `AI_PROVIDER_ENCRYPTION_SECRET` também é obrigatório para cadastrar provedores/chaves: a chave mestra é derivada com SHA-256 desse secret e não há fallback inseguro. Sem as duas variáveis do Google, o botão de login com Google não aparece.
@@ -97,7 +103,8 @@ Acesse `http://localhost:3000`.
 - Requisições que alteram estado exigem `Origin` confiável (ou `Sec-Fetch-Site: same-origin`); o WebSocket usa a mesma allowlist no handshake.
 - A sessão fica em cookie HttpOnly; não é necessário copiar tokens para o front nem para o WebSocket do chat.
 - No painel `Administração > Providers`, cole a chave no formulário: ela é cifrada no servidor (AES-256-GCM) e nunca volta na API. A API devolve apenas `configured` e `keyHint`. A descoberta de modelos usa a chave do request e, se falhar, digite o modelo manualmente.
-- Cadastrar ou atualizar provedores/chaves não exige reiniciar o servidor (o cache de 15 s é invalidado nas escritas); reinicie apenas ao trocar `AI_PROVIDER_ENCRYPTION_SECRET` e recolha as chaves.
+- Cadastrar ou atualizar provedores/chaves não exige reiniciar o servidor (o cache de 15 s é invalidado nas escritas); reinicie ao trocar `AI_PROVIDER_ENCRYPTION_SECRET` (e recole as chaves) ou ao alterar `AI_PROVIDER_LOCAL_BASE_URLS`.
+- **Omniroute/serviço local rejeitado com `URL base não autorizada`:** cadastre a URL exata em `AI_PROVIDER_LOCAL_BASE_URLS` (ex.: `http://127.0.0.1:8080/v1`), reinicie o servidor e tente novamente. O painel mostra as URLs locais liberadas abaixo do campo; se o app roda em container, o `localhost` é o próprio container — use rede host ou um endereço de loopback dentro dele.
 
 ### Rodar tudo containerizado (App + PostgreSQL)
 
@@ -107,7 +114,7 @@ Se preferir rodar tanto o servidor Node quanto o Postgres dentro do Podman:
 podman compose --profile full up --build -d
 ```
 
-Nesse perfil, `AUTH_SECRET` do `.env` **não** é reaproveitado automaticamente: defina `COMPOSE_AUTH_SECRET` com o mesmo valor. O mesmo vale para o secret do painel de provedores: defina `COMPOSE_AI_PROVIDER_ENCRYPTION_SECRET` com o valor de `AI_PROVIDER_ENCRYPTION_SECRET` (sem valor fixo no compose; obrigatório para salvar chaves). `COMPOSE_APP_URL`, `COMPOSE_CORS_ORIGIN`, `COMPOSE_BOOTSTRAP_ADMIN_EMAIL`, `COMPOSE_GOOGLE_CLIENT_ID`, `COMPOSE_GOOGLE_CLIENT_SECRET` e `COMPOSE_GEMINI_API_KEY` (fallback legado `gemini-env`) são opcionais e equivalem às variáveis de mesmo nome sem o prefixo. A `DATABASE_URL` do app é montada pelo compose com o host `db` e as variáveis `COMPOSE_DB_*`.
+Nesse perfil, `AUTH_SECRET` do `.env` **não** é reaproveitado automaticamente: defina `COMPOSE_AUTH_SECRET` com o mesmo valor. O mesmo vale para o secret do painel de provedores: defina `COMPOSE_AI_PROVIDER_ENCRYPTION_SECRET` com o valor de `AI_PROVIDER_ENCRYPTION_SECRET` (sem valor fixo no compose; obrigatório para salvar chaves) e, se usar provedor local, `COMPOSE_AI_PROVIDER_LOCAL_BASE_URLS` com as URLs de loopback autorizadas. `COMPOSE_APP_URL`, `COMPOSE_CORS_ORIGIN`, `COMPOSE_BOOTSTRAP_ADMIN_EMAIL`, `COMPOSE_GOOGLE_CLIENT_ID`, `COMPOSE_GOOGLE_CLIENT_SECRET` e `COMPOSE_GEMINI_API_KEY` (fallback legado `gemini-env`) são opcionais e equivalem às variáveis de mesmo nome sem o prefixo. A `DATABASE_URL` do app é montada pelo compose com o host `db` e as variáveis `COMPOSE_DB_*`.
 
 ---
 

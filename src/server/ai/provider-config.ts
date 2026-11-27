@@ -184,7 +184,7 @@ export function normalizeProviderInput(
     .replace(/\/+$/, '');
   if (kind === 'openai_compatible' && !isAllowedProviderBaseUrl(baseUrl)) {
     throw new Error(
-      'URL base não autorizada. Informe uma origem HTTPS pública permitida ou Ollama local.',
+      'URL base não autorizada. Use uma origem HTTPS pública, Ollama local ou uma URL de loopback cadastrada em AI_PROVIDER_LOCAL_BASE_URLS.',
     );
   }
   if (kind === 'gemini' && baseUrl) {
@@ -224,6 +224,36 @@ export function normalizeProviderInput(
  * permitida. Bloqueia IP privado, credenciais na URL, ports arbitrários e SSRF.
  */
 const SAFE_API_PATHS = new Set(['/v1', '/api/v1', '/api', '/openai/v1']);
+const LOCAL_BASE_URLS_ENV = 'AI_PROVIDER_LOCAL_BASE_URLS';
+
+/**
+ * Locais (Omniroute, Ollama, etc.) exigem opt-in explícito no ambiente: apenas
+ * URLs exatas de loopback entram na allowlist. Nunca aceita curinga ou hostname
+ * externo resolvido para IP privado.
+ */
+export function getConfiguredLocalBaseUrls(): string[] {
+  const raw = process.env[LOCAL_BASE_URLS_ENV] || '';
+  const accepted: string[] = [];
+  for (const entry of raw.split(',')) {
+    const value = entry.trim().replace(/\/+$/, '');
+    if (!value || accepted.length >= 20) continue;
+    try {
+      const url = new URL(value);
+      if (url.username || url.password || url.search || url.hash) continue;
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+      const host = url.hostname
+        .toLowerCase()
+        .replace(/^\[|\]$/g, '')
+        .replace(/\.$/, '');
+      if (!['localhost', '127.0.0.1', '::1'].includes(host)) continue;
+      if (!SAFE_API_PATHS.has(url.pathname.replace(/\/+$/, ''))) continue;
+      accepted.push(value);
+    } catch {
+      // Entrada inválida é ignorada; nunca derruba o servidor por config ruim.
+    }
+  }
+  return accepted;
+}
 
 export function isAllowedProviderBaseUrl(raw: unknown): boolean {
   const value = String(raw ?? '')
@@ -233,7 +263,7 @@ export function isAllowedProviderBaseUrl(raw: unknown): boolean {
   try {
     const url = new URL(value);
     if (url.username || url.password || url.search || url.hash) return false;
-    if (ALLOWED_BASE_URLS.has(value)) return true;
+    if (ALLOWED_BASE_URLS.has(value) || getConfiguredLocalBaseUrls().includes(value)) return true;
     if (url.protocol !== 'https:' || (url.port && url.port !== '443')) return false;
     const host = url.hostname.toLowerCase().replace(/\.$/, '');
     if (host.length < 4 || host.length > 253 || !/^[a-z0-9.-]+$/.test(host)) return false;
