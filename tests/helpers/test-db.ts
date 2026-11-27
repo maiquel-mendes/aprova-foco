@@ -4,16 +4,19 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../../src/server/db/schema.ts';
 
-const migrationPath = fileURLToPath(new URL('../../drizzle/0000_init.sql', import.meta.url));
+const migrationPaths = ['0000_init.sql', '0001_ai_providers.sql'].map((file) =>
+  fileURLToPath(new URL(`../../drizzle/${file}`, import.meta.url)),
+);
 
 /**
  * Banco Postgres em memória para testes: motor real, sem servidor, rede ou secrets.
- * Cada chamada devolve uma instância isolada.
+ * Cada chamada devolve uma instância isolada, com todas as migrações aplicadas.
  */
 export async function createTestDb() {
   const pg = await PGlite.create();
-  const migration = fs.readFileSync(migrationPath, 'utf8');
-  await pg.exec(migration);
+  for (const path of migrationPaths) {
+    await pg.exec(fs.readFileSync(path, 'utf8'));
+  }
   const db = drizzle(pg, { schema });
 
   return {

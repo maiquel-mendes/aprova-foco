@@ -111,6 +111,67 @@ export interface ScrapeJobHistory {
   ranAt: string;
 }
 
+export type AiProviderKind = 'gemini' | 'openai_compatible';
+export type AiProviderTier = 'free' | 'paid';
+export type AiProviderTestStatus = 'untested' | 'ok' | 'error';
+
+export interface AiProviderItem {
+  id: string;
+  slug: string;
+  displayName: string;
+  kind: AiProviderKind;
+  model: string;
+  baseUrl: string | null;
+  secretRef: string;
+  tier: AiProviderTier;
+  priority: number;
+  enabled: boolean;
+  isRouter: boolean;
+  timeoutMs: number;
+  maxOutputTokens: number;
+  configured: boolean;
+  lastTestStatus: AiProviderTestStatus;
+  lastTestedAt: string | null;
+  lastTestError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiProviderMutation {
+  slug: string;
+  displayName: string;
+  kind: AiProviderKind;
+  model: string;
+  baseUrl?: string | null;
+  secretRef: string;
+  tier: AiProviderTier;
+  priority: number;
+  enabled: boolean;
+  isRouter: boolean;
+  timeoutMs: number;
+  maxOutputTokens: number;
+}
+
+export interface AiProviderTestResult {
+  ok: boolean;
+  provider: string;
+  model: string;
+  latencyMs: number;
+  error?: string;
+}
+
+export interface AiProviderBaseUrlPreset {
+  label: string;
+  value: string;
+  kind: AiProviderKind;
+  router: boolean;
+}
+
+export interface AiProviderPresets {
+  baseUrls: AiProviderBaseUrlPreset[];
+  models: Record<AiProviderKind, string[]>;
+}
+
 export interface MockExamRecord {
   id: string;
   title: string;

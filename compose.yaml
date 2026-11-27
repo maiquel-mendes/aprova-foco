@@ -47,6 +47,7 @@ services:
       GEMINI_API_KEY: ${COMPOSE_GEMINI_API_KEY:-}
       APP_URL: ${COMPOSE_APP_URL:-http://localhost:3000}
       CORS_ORIGIN: ${COMPOSE_CORS_ORIGIN:-http://localhost:3000}
+      TRUST_PROXY_HOPS: ${COMPOSE_TRUST_PROXY_HOPS:-0}
     ports:
       - "3000:3000"
 

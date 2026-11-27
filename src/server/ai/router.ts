@@ -1,0 +1,317 @@
+import { GoogleGenAI, Type } from '@google/genai';
+import type { AiProviderItem, AiProviderTestResult } from '../../types.ts';
+import { getPostgresServerRepositories } from '../repositories/PostgresRepository.ts';
+import { pgRecordAiProviderTest } from '../repositories/postgres.ts';
+import {
+  getCachedAiProviders,
+  isAllowedBaseUrl,
+  MAX_FALLBACK_ATTEMPTS,
+  redactSecrets,
+  resolveProviderSecret,
+  toJsonSchema,
+} from './provider-config.ts';
+
+export type AiContentPart = { text: string } | { inlineData: { mimeType: string; data: string } };
+
+export interface AiGenerationRequest {
+  prompt: string;
+  systemInstruction?: string;
+  parts?: AiContentPart[];
+  jsonSchema?: unknown;
+  maxOutputTokens?: number;
+}
+
+export interface AiGenerationResult {
+  text: string;
+  provider: string;
+  model: string;
+  latencyMs: number;
+  attempts: number;
+}
+
+const DEFAULT_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_TIMEOUT_MS = 30000;
+
+function errorMessage(error: unknown, fallback = 'Falha desconhecida na IA.'): string {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return redactSecrets(message) || fallback;
+}
+
+function envProvider(): AiProviderItem {
+  const now = new Date().toISOString();
+  return {
+    id: 'env-default',
+    slug: 'gemini-env',
+    displayName: 'Gemini (variável de ambiente)',
+    kind: 'gemini',
+    model: DEFAULT_MODEL,
+    baseUrl: null,
+    secretRef: 'GEMINI_API_KEY',
+    tier: 'free',
+    priority: 0,
+    enabled: true,
+    isRouter: false,
+    timeoutMs: DEFAULT_TIMEOUT_MS,
+    maxOutputTokens: 16384,
+    configured: Boolean(process.env.GEMINI_API_KEY),
+    lastTestStatus: 'untested',
+    lastTestedAt: null,
+    lastTestError: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+async function loadAiProviders(): Promise<AiProviderItem[]> {
+  if (!process.env.DATABASE_URL) return [envProvider()];
+  try {
+    const providers = await getPostgresServerRepositories().aiProviders.list();
+    // Um provedor cadastrado sem chave não pode inutilizar uma GEMINI_API_KEY válida.
+    if (providers.every((provider) => !provider.enabled || !provider.configured)) {
+      return [...providers, envProvider()];
+    }
+    return providers;
+  } catch (error) {
+    console.error(
+      'ai/providers: falha ao carregar configuração; usando provedor de ambiente:',
+      errorMessage(error),
+    );
+    return [envProvider()];
+  }
+}
+
+export async function resolveAiProviders(): Promise<AiProviderItem[]> {
+  return getCachedAiProviders(loadAiProviders);
+}
+
+/** Gratuitos primeiro, depois prioridade administrativa e desempate estável por slug. */
+export function orderAiProviders(providers: AiProviderItem[]): AiProviderItem[] {
+  return providers
+    .filter((provider) => provider.enabled && provider.configured)
+    .slice()
+    .sort((left, right) => {
+      if (left.tier !== right.tier) return left.tier === 'free' ? -1 : 1;
+      if (left.priority !== right.priority) return left.priority - right.priority;
+      return left.slug.localeCompare(right.slug);
+    });
+}
+
+async function callGemini(
+  provider: AiProviderItem,
+  apiKey: string,
+  request: AiGenerationRequest,
+  signal: AbortSignal,
+): Promise<string> {
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+  const config: Record<string, unknown> = { abortSignal: signal };
+  if (request.systemInstruction) config.systemInstruction = request.systemInstruction;
+  if (request.jsonSchema) {
+    config.responseMimeType = 'application/json';
+    config.responseSchema = request.jsonSchema;
+  }
+  if (request.maxOutputTokens) config.maxOutputTokens = request.maxOutputTokens;
+
+  const response = await ai.models.generateContent({
+    model: provider.model || DEFAULT_MODEL,
+    contents: request.parts?.length ? { parts: request.parts } : request.prompt,
+    config,
+  });
+  return response.text || '';
+}
+
+async function callOpenAiCompatible(
+  provider: AiProviderItem,
+  apiKey: string,
+  request: AiGenerationRequest,
+  signal: AbortSignal,
+): Promise<string> {
+  let userText = request.prompt;
+  if (request.parts?.length) {
+    const text = request.parts
+      .filter((part): part is { text: string } => 'text' in part)
+      .map((part) => part.text)
+      .join('\n');
+    const hasInlineData = request.parts.some((part) => 'inlineData' in part);
+    if (hasInlineData) {
+      throw new Error(
+        'Provedor compatível não aceita PDF sem camada de texto; use um provedor Gemini.',
+      );
+    }
+    userText = text;
+  }
+  if (!userText.trim()) throw new Error('Prompt vazio para o provedor compatível.');
+
+  // Chat Completions com response_format=json_object exige objeto na raiz;
+  // schemas com raiz array são embrulhados e desembrulhados na resposta.
+  const normalizedSchema = request.jsonSchema ? toJsonSchema(request.jsonSchema) : null;
+  const isArrayRoot =
+    Boolean(normalizedSchema) &&
+    typeof normalizedSchema === 'object' &&
+    (normalizedSchema as Record<string, unknown>).type === 'array';
+  const effectiveSchema = isArrayRoot
+    ? { type: 'object', properties: { items: normalizedSchema }, required: ['items'] }
+    : normalizedSchema;
+
+  const systemPrompt = [
+    request.systemInstruction,
+    effectiveSchema
+      ? `Responda somente com JSON válido, conforme este schema: ${JSON.stringify(effectiveSchema)}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const body: Record<string, unknown> = {
+    model: provider.model || DEFAULT_MODEL,
+    messages: [
+      ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+      { role: 'user', content: userText },
+    ],
+    temperature: 0,
+  };
+  if (request.jsonSchema) body.response_format = { type: 'json_object' };
+  if (request.maxOutputTokens) body.max_tokens = request.maxOutputTokens;
+
+  const response = await fetch(`${provider.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+    signal,
+    // Nunca segue redirects: uma origem allowlistada não pode redirecionar o
+    // POST (e seu payload) para um serviço interno.
+    redirect: 'error',
+  });
+  if (!response.ok) throw new Error(`Provedor respondeu HTTP ${response.status}.`);
+
+  const payload = (await response.json()) as {
+    choices?: { message?: { content?: unknown } }[];
+  };
+  const content = payload.choices?.[0]?.message?.content;
+  const text =
+    typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? content.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('')
+        : '';
+  if (!text.trim()) throw new Error('Provedor retornou resposta vazia.');
+  if (isArrayRoot) {
+    try {
+      const parsed = JSON.parse(text) as { items?: unknown };
+      if (!Array.isArray(parsed) && Array.isArray(parsed.items)) {
+        return JSON.stringify(parsed.items);
+      }
+    } catch {
+      // Mantém o texto original para o parser existente reportar o erro.
+    }
+  }
+  return text;
+}
+
+async function callProvider(
+  provider: AiProviderItem,
+  request: AiGenerationRequest,
+): Promise<string> {
+  const apiKey = resolveProviderSecret(provider.secretRef);
+  if (!apiKey) throw new Error(`Chave não configurada: ${provider.secretRef}.`);
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), provider.timeoutMs || DEFAULT_TIMEOUT_MS);
+  try {
+    if (provider.kind === 'gemini') {
+      return await callGemini(provider, apiKey, request, controller.signal);
+    }
+    // Revalida na chamada: uma linha alterada diretamente no banco não pode virar SSRF.
+    if (
+      provider.kind === 'openai_compatible' &&
+      provider.baseUrl &&
+      isAllowedBaseUrl(provider.baseUrl)
+    ) {
+      return await callOpenAiCompatible(provider, apiKey, request, controller.signal);
+    }
+    throw new Error('Configuração de provedor inválida.');
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** Tenta cada provedor elegível uma vez; falha transitória avança para o próximo. */
+export async function generateWithFallback(
+  request: AiGenerationRequest,
+): Promise<AiGenerationResult> {
+  const needsInlinePdf = Boolean(request.parts?.some((part) => 'inlineData' in part));
+  const eligible = orderAiProviders(await resolveAiProviders()).filter(
+    (provider) => !needsInlinePdf || provider.kind === 'gemini',
+  );
+  const providers = eligible.slice(0, MAX_FALLBACK_ATTEMPTS);
+  if (providers.length === 0) {
+    throw new Error(
+      needsInlinePdf
+        ? 'Nenhum provedor habilitado aceita PDF sem camada de texto; configure um provedor Gemini.'
+        : 'Nenhum provedor de IA habilitado com chave configurada.',
+    );
+  }
+
+  let lastError = 'Nenhum provedor respondeu.';
+  for (let index = 0; index < providers.length; index += 1) {
+    const provider = providers[index];
+    const startedAt = Date.now();
+    try {
+      const text = await callProvider(provider, request);
+      return {
+        text,
+        provider: provider.slug,
+        model: provider.model,
+        latencyMs: Date.now() - startedAt,
+        attempts: index + 1,
+      };
+    } catch (error) {
+      lastError = errorMessage(error);
+      console.error(
+        `ai/router: provedor ${provider.slug} (${provider.model}) falhou: ${lastError}`,
+      );
+    }
+  }
+  throw new Error(`Todos os provedores de IA falharam. Último erro: ${lastError}`);
+}
+
+/** Teste administrativo: uma única chamada mínima, sem fallback e sem expor a chave. */
+export async function testAiProvider(id: string): Promise<AiProviderTestResult> {
+  const provider = await getPostgresServerRepositories().aiProviders.findById(id);
+  if (!provider) throw new Error('Provedor não encontrado.');
+
+  const startedAt = Date.now();
+  try {
+    const result = await callProvider(provider, {
+      prompt: 'Responda apenas com JSON válido.',
+      systemInstruction: 'Teste de conexão. Responda estritamente no schema solicitado.',
+      jsonSchema: {
+        type: Type.OBJECT,
+        properties: { ok: { type: Type.BOOLEAN } },
+        required: ['ok'],
+      },
+      maxOutputTokens: 16,
+    });
+    const parsed = JSON.parse(result) as { ok?: unknown };
+    if (parsed.ok !== true) throw new Error('Resposta inesperada no teste de conexão.');
+    const latencyMs = Date.now() - startedAt;
+    await pgRecordAiProviderTest(id, 'ok', latencyMs, null);
+    return { ok: true, provider: provider.slug, model: provider.model, latencyMs };
+  } catch (error) {
+    const message = errorMessage(error);
+    const latencyMs = Date.now() - startedAt;
+    await pgRecordAiProviderTest(id, 'error', latencyMs, message);
+    return {
+      ok: false,
+      provider: provider.slug,
+      model: provider.model,
+      latencyMs,
+      error: message,
+    };
+  }
+}

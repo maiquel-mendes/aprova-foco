@@ -320,3 +320,32 @@ export const authBootstrapClaimsTable = pgTable('auth_bootstrap_claims', {
     .references(() => usersTable.id, { onDelete: 'cascade' }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+/** Provedores de IA configuráveis; nunca contém chave de API em claro. */
+export const aiProvidersTable = pgTable(
+  'ai_providers',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    slug: text('slug').notNull(),
+    displayName: text('display_name').notNull(),
+    kind: text('kind').notNull().default('gemini'),
+    model: text('model').notNull(),
+    baseUrl: text('base_url'),
+    secretRef: text('secret_ref').notNull(),
+    tier: text('tier').notNull().default('free'),
+    priority: integer('priority').notNull().default(0),
+    enabled: boolean('enabled').notNull().default(true),
+    isRouter: boolean('is_router').notNull().default(false),
+    timeoutMs: integer('timeout_ms').notNull().default(20000),
+    maxOutputTokens: integer('max_output_tokens').notNull().default(16384),
+    lastTestStatus: text('last_test_status').notNull().default('untested'),
+    lastTestedAt: timestamp('last_tested_at', { withTimezone: true }),
+    lastTestError: text('last_test_error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('ai_providers_slug_idx').on(table.slug),
+    index('ai_providers_order_idx').on(table.tier, table.priority),
+  ],
+);

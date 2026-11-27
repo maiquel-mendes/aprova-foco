@@ -1,16 +1,8 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { Type } from '@google/genai';
 import * as cheerio from 'cheerio';
+import { generateWithFallback } from './ai/router.ts';
 import { type ExtractedQuestionItem, parseQuestionItems } from './gemini.ts';
 import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from './prompt-safety.ts';
-
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
-});
 
 export interface OfficialSourcePreset {
   id: string;
@@ -294,10 +286,6 @@ export async function scrapeOfficialPortalQuestions(
     fetchNote = `Portal oficial com proteção externa de requisição direta; aplicado catálogo estruturado recente da banca ${params.board}.`;
   }
 
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('Chave de IA não configurada no servidor.');
-  }
-
   const prompt = `${UNTRUSTED_DATA_INSTRUCTION}
 Você é um sistema automatizado de curadoria de questões de concursos públicos brasileiros.
 Fonte oficial consultada: ${wrapUntrustedData('source_name', params.sourceName, 200)}
@@ -310,48 +298,44 @@ ${wrapUntrustedData('portal_content', pageText.slice(0, 6000) || 'Página índic
 
 Com base no contexto coletado do portal e no estilo oficial da banca informada para a carreira informada, gere/estruture 4 questões autênticas no padrão exato de provas recentes dessa banca (2024–2025), com gabarito verificado e comentário didático completo.`;
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: prompt,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            subject: { type: Type.STRING },
-            topic: { type: Type.STRING },
-            organ: { type: Type.STRING },
-            difficulty: { type: Type.STRING },
-            questionType: { type: Type.STRING },
-            statement: { type: Type.STRING },
-            options: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  key: { type: Type.STRING },
-                  text: { type: Type.STRING },
-                },
-                required: ['key', 'text'],
+  const response = await generateWithFallback({
+    prompt,
+    jsonSchema: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          subject: { type: Type.STRING },
+          topic: { type: Type.STRING },
+          organ: { type: Type.STRING },
+          difficulty: { type: Type.STRING },
+          questionType: { type: Type.STRING },
+          statement: { type: Type.STRING },
+          options: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                key: { type: Type.STRING },
+                text: { type: Type.STRING },
               },
+              required: ['key', 'text'],
             },
-            correctOption: { type: Type.STRING },
-            commentary: { type: Type.STRING },
           },
-          required: [
-            'subject',
-            'topic',
-            'organ',
-            'difficulty',
-            'questionType',
-            'statement',
-            'options',
-            'correctOption',
-            'commentary',
-          ],
+          correctOption: { type: Type.STRING },
+          commentary: { type: Type.STRING },
         },
+        required: [
+          'subject',
+          'topic',
+          'organ',
+          'difficulty',
+          'questionType',
+          'statement',
+          'options',
+          'correctOption',
+          'commentary',
+        ],
       },
     },
   });

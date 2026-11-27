@@ -17,6 +17,8 @@ export interface AuthPrincipal {
 
 export interface AuthRequest extends Request {
   user?: AuthPrincipal;
+  /** Preenchido pelo rate limiter para não repetir a consulta da sessão. */
+  sessionResolved?: boolean;
 }
 
 /**
@@ -54,8 +56,13 @@ export async function resolveSessionPrincipal(
 }
 
 export const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  if (req.sessionResolved) {
+    if (!req.user) return res.status(401).json({ error: 'Sessão inválida ou ausente.' });
+    return next();
+  }
   try {
     const principal = await resolveSessionPrincipal(req.headers);
+    req.sessionResolved = true;
     if (!principal) {
       return res.status(401).json({ error: 'Sessão inválida ou ausente.' });
     }

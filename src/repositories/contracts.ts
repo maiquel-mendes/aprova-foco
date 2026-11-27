@@ -1,6 +1,10 @@
 import type {
   AchievementBadge,
   AdminUserItem,
+  AiProviderItem,
+  AiProviderMutation,
+  AiProviderPresets,
+  AiProviderTestResult,
   ChatMessageItem,
   ForumPostItem,
   MockExamRecord,
@@ -298,11 +302,23 @@ export interface ICommunityRepository {
   saveChatMessage(user: UserProfile, room: string, message: string): Promise<ChatMessageItem>;
 }
 
+export interface IAiProvidersRepository {
+  presets(): Promise<AiProviderPresets>;
+  list(): Promise<AiProviderItem[]>;
+  findById(id: string): Promise<AiProviderItem | null>;
+  create(payload: AiProviderMutation): Promise<AiProviderItem>;
+  update(id: string, payload: Partial<AiProviderMutation>): Promise<AiProviderItem>;
+  delete(id: string): Promise<void>;
+  reorder(orderedIds: string[]): Promise<AiProviderItem[]>;
+  test(id: string): Promise<AiProviderTestResult>;
+}
+
 export interface IAppRepositories {
   readonly users: IUserRepository;
   readonly questions: IQuestionRepository;
   readonly pdfImports: IPdfImportRepository;
   readonly scraper: IScraperRepository;
+  readonly aiProviders: IAiProvidersRepository;
   readonly mockExams: IMockExamRepository;
   readonly dashboard: IDashboardRepository;
   readonly community: ICommunityRepository;

@@ -90,6 +90,79 @@ export function createV1Router(): Router {
     }
   });
 
+  // --- Admin AI Providers ---
+  router.get('/admin/providers/presets', requireAuth, requireRole('admin'), async (_req, res) => {
+    try {
+      res.json(await repos.aiProviders.presets());
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Erro ao carregar predefinições.' });
+    }
+  });
+
+  router.get('/admin/providers', requireAuth, requireRole('admin'), async (_req, res) => {
+    try {
+      const providers = await repos.aiProviders.list();
+      res.json({ providers });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Erro ao listar provedores de IA.' });
+    }
+  });
+
+  router.get('/admin/providers/:id', requireAuth, requireRole('admin'), async (req, res) => {
+    try {
+      const provider = await repos.aiProviders.findById(String(req.params.id));
+      if (!provider) return res.status(404).json({ error: 'Provedor não encontrado.' });
+      res.json({ provider });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Erro ao carregar provedor.' });
+    }
+  });
+
+  router.post('/admin/providers', requireAuth, requireRole('admin'), async (req, res) => {
+    try {
+      const provider = await repos.aiProviders.create(req.body || {});
+      res.status(201).json({ provider });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao criar provedor.' });
+    }
+  });
+
+  router.patch('/admin/providers/:id', requireAuth, requireRole('admin'), async (req, res) => {
+    try {
+      const provider = await repos.aiProviders.update(String(req.params.id), req.body || {});
+      res.json({ provider });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao atualizar provedor.' });
+    }
+  });
+
+  router.delete('/admin/providers/:id', requireAuth, requireRole('admin'), async (req, res) => {
+    try {
+      await repos.aiProviders.delete(String(req.params.id));
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao excluir provedor.' });
+    }
+  });
+
+  router.post('/admin/providers/reorder', requireAuth, requireRole('admin'), async (req, res) => {
+    try {
+      const providers = await repos.aiProviders.reorder(req.body?.ids || []);
+      res.json({ providers });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao reordenar provedores.' });
+    }
+  });
+
+  router.post('/admin/providers/:id/test', requireAuth, requireRole('admin'), async (req, res) => {
+    try {
+      const result = await repos.aiProviders.test(String(req.params.id));
+      res.json(result);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao testar provedor.' });
+    }
+  });
+
   // --- Question Bank ---
   router.get('/questions', requireAuth, async (req: AuthRequest, res) => {
     try {

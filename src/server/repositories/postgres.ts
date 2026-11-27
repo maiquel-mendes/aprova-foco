@@ -1,7 +1,10 @@
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import type {
   AchievementBadge,
   AdminUserItem,
+  AiProviderItem,
+  AiProviderMutation,
+  AiProviderTestStatus,
   ChatMessageItem,
   ForumPostItem,
   MockExamRecord,
@@ -16,9 +19,16 @@ import type {
   UserProfile,
   UserRole,
 } from '../../types.ts';
+import {
+  invalidateProviderCache,
+  MAX_PROVIDERS,
+  normalizeProviderInput,
+  resolveProviderSecret,
+} from '../ai/provider-config.ts';
 import { getPgDb } from '../db/client.ts';
 import {
   achievementsTable,
+  aiProvidersTable,
   chatMessagesTable,
   forumPostsTable,
   mockExamsTable,
@@ -1616,4 +1626,175 @@ export async function pgFindPdfImportById(pdfId: string): Promise<PdfImportHisto
     status: row.status,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+type AiProviderRow = typeof aiProvidersTable.$inferSelect;
+
+function mapAiProvider(row: AiProviderRow): AiProviderItem {
+  return {
+    id: row.id,
+    slug: row.slug,
+    displayName: row.displayName,
+    kind: row.kind as AiProviderItem['kind'],
+    model: row.model,
+    baseUrl: row.baseUrl,
+    secretRef: row.secretRef,
+    tier: row.tier as AiProviderItem['tier'],
+    priority: row.priority,
+    enabled: row.enabled,
+    isRouter: row.isRouter,
+    timeoutMs: row.timeoutMs,
+    maxOutputTokens: row.maxOutputTokens,
+    configured: Boolean(resolveProviderSecret(row.secretRef)),
+    lastTestStatus: row.lastTestStatus as AiProviderItem['lastTestStatus'],
+    lastTestedAt: row.lastTestedAt ? row.lastTestedAt.toISOString() : null,
+    lastTestError: row.lastTestError,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function pgListAiProviders(): Promise<AiProviderItem[]> {
+  const rows = await getPgDb()
+    .select()
+    .from(aiProvidersTable)
+    .orderBy(
+      asc(aiProvidersTable.tier),
+      asc(aiProvidersTable.priority),
+      asc(aiProvidersTable.slug),
+    );
+  return rows.map(mapAiProvider);
+}
+
+export async function pgFindAiProvider(id: string): Promise<AiProviderItem | null> {
+  if (!UUID_PATTERN.test(id)) return null;
+  const [row] = await getPgDb()
+    .select()
+    .from(aiProvidersTable)
+    .where(eq(aiProvidersTable.id, id))
+    .limit(1);
+  return row ? mapAiProvider(row) : null;
+}
+
+export async function pgCreateAiProvider(input: AiProviderMutation): Promise<AiProviderItem> {
+  const payload = normalizeProviderInput(input);
+  const [{ count }] = await getPgDb()
+    .select({ count: sql<number>`count(*)::int` })
+    .from(aiProvidersTable);
+  if (count >= MAX_PROVIDERS) {
+    throw new Error(`Limite de ${MAX_PROVIDERS} provedores atingido.`);
+  }
+  const [row] = await getPgDb()
+    .insert(aiProvidersTable)
+    .values({
+      slug: payload.slug,
+      displayName: payload.displayName,
+      kind: payload.kind,
+      model: payload.model,
+      baseUrl: payload.baseUrl,
+      secretRef: payload.secretRef,
+      tier: payload.tier,
+      priority: payload.priority,
+      enabled: payload.enabled,
+      isRouter: payload.isRouter,
+      timeoutMs: payload.timeoutMs,
+      maxOutputTokens: payload.maxOutputTokens,
+    })
+    .returning();
+  invalidateProviderCache();
+  return mapAiProvider(row);
+}
+
+export async function pgUpdateAiProvider(
+  id: string,
+  patch: Partial<AiProviderMutation>,
+): Promise<AiProviderItem> {
+  const existing = await pgFindAiProvider(id);
+  if (!existing) throw new Error('Provedor não encontrado.');
+  const payload = normalizeProviderInput({
+    ...existing,
+    ...patch,
+    slug: existing.slug,
+  });
+  const [row] = await getPgDb()
+    .update(aiProvidersTable)
+    .set({
+      displayName: payload.displayName,
+      kind: payload.kind,
+      model: payload.model,
+      baseUrl: payload.baseUrl,
+      secretRef: payload.secretRef,
+      tier: payload.tier,
+      priority: payload.priority,
+      enabled: payload.enabled,
+      isRouter: payload.isRouter,
+      timeoutMs: payload.timeoutMs,
+      maxOutputTokens: payload.maxOutputTokens,
+      updatedAt: new Date(),
+    })
+    .where(eq(aiProvidersTable.id, id))
+    .returning();
+  invalidateProviderCache();
+  return mapAiProvider(row);
+}
+
+export async function pgDeleteAiProvider(id: string): Promise<void> {
+  if (!UUID_PATTERN.test(id)) throw new Error('Provedor não encontrado.');
+  await getPgDb().delete(aiProvidersTable).where(eq(aiProvidersTable.id, id));
+  invalidateProviderCache();
+}
+
+export async function pgReorderAiProviders(ids: string[]): Promise<AiProviderItem[]> {
+  if (!Array.isArray(ids) || ids.length > MAX_PROVIDERS) {
+    throw new Error(`Lista inválida: no máximo ${MAX_PROVIDERS} provedores.`);
+  }
+  if (ids.some((id) => typeof id !== 'string' || !UUID_PATTERN.test(id))) {
+    throw new Error('Lista de provedores inválida.');
+  }
+  const unique = [...new Set(ids)];
+  if (unique.length !== ids.length) throw new Error('Provedor duplicado na ordem informada.');
+
+  const existing = await pgListAiProviders();
+  if (
+    unique.length !== existing.length ||
+    existing.some((provider) => !unique.includes(provider.id))
+  ) {
+    throw new Error('A ordem deve conter exatamente os provedores cadastrados.');
+  }
+  if (unique.length === 0) return [];
+
+  // Uma única UPDATE com CASE: evita transação longa e contenção de lock.
+  const cases = sql.join(
+    unique.map((id, index) => sql`when ${id} then ${index}`),
+    sql` `,
+  );
+  await getPgDb()
+    .update(aiProvidersTable)
+    .set({
+      priority: sql<number>`case ${aiProvidersTable.id} ${cases} else ${aiProvidersTable.priority} end`,
+      updatedAt: new Date(),
+    })
+    .where(inArray(aiProvidersTable.id, unique));
+  invalidateProviderCache();
+  return pgListAiProviders();
+}
+
+export async function pgRecordAiProviderTest(
+  id: string,
+  status: AiProviderTestStatus,
+  _latencyMs: number,
+  error?: string | null,
+): Promise<void> {
+  if (!UUID_PATTERN.test(id)) return;
+  await getPgDb()
+    .update(aiProvidersTable)
+    .set({
+      lastTestStatus: status,
+      lastTestedAt: new Date(),
+      lastTestError: error ? clampStr(error, 'Falha no teste de conexão.', 4, 500) : null,
+      updatedAt: new Date(),
+    })
+    .where(eq(aiProvidersTable.id, id));
 }

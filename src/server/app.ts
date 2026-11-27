@@ -19,6 +19,7 @@ import {
 } from './gemini.ts';
 import { PdfValidationError, validatePdfBuffer } from './pdf-validation.ts';
 import { sanitizePromptData } from './prompt-safety.ts';
+import { API_RATE_LIMIT_RULES, createRateLimiter, createSessionRateLimiter } from './rate-limit.ts';
 import { createV1Router } from './routes/v1.ts';
 import { OFFICIAL_PORTAL_PRESETS, scrapeOfficialPortalQuestions } from './scraper.ts';
 
@@ -44,6 +45,13 @@ export interface AppServerBundle {
 export function createAppServer(): AppServerBundle {
   const app = express();
 
+  // Somente confia em X-Forwarded-For quando o operador declara a quantidade
+  // de proxies à frente do app (ex.: 1 no Cloud Run). Padrão: não confiar.
+  const trustProxyHops = Number.parseInt(process.env.TRUST_PROXY_HOPS || '0', 10);
+  if (Number.isInteger(trustProxyHops) && trustProxyHops > 0) {
+    app.set('trust proxy', trustProxyHops);
+  }
+
   const allowedCorsOrigin = (process.env.CORS_ORIGIN || '').trim();
   if (allowedCorsOrigin && allowedCorsOrigin !== '*') {
     app.use((req, res, next) => {
@@ -61,6 +69,10 @@ export function createAppServer(): AppServerBundle {
       next();
     });
   }
+
+  // Antes do body parser e do Better Auth: evita desserializar até 4 MB de uma
+  // requisição que será rejeitada por 429, e limita também/login/registro.
+  app.use(createRateLimiter(API_RATE_LIMIT_RULES));
 
   // O handler do Better Auth precisa da stream original: mountar antes do body parser.
   app.use('/api/auth', toNodeHandler(auth));
@@ -82,6 +94,10 @@ export function createAppServer(): AppServerBundle {
     }
     next();
   });
+
+  // Depois do CSRF: separa as cotas por sessão validada, sem confiar no valor
+  // bruto do cookie (que qualquer cliente pode rotacionar para burlar o limite).
+  app.use(createSessionRateLimiter(API_RATE_LIMIT_RULES));
 
   const upload = multer({
     storage: multer.memoryStorage(),

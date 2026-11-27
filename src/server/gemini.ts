@@ -1,4 +1,5 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { Type } from '@google/genai';
+import { generateWithFallback } from './ai/router.ts';
 import {
   type AnswerKeyTarget,
   applyAnswerKeyToQuestions,
@@ -17,15 +18,6 @@ import {
   wrapUntrustedData,
   wrapUntrustedLines,
 } from './prompt-safety.ts';
-
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
-});
 
 export interface ExtractedQuestionItem {
   subject: string;
@@ -359,82 +351,79 @@ Preencha detectedMetadata com title, subject, topic, board, career, organ, year 
     });
   }
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: { parts },
-    config: {
-      systemInstruction,
-      responseMimeType: 'application/json',
-      maxOutputTokens: maxItems > 50 ? 32768 : 16384,
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          questions: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                subject: { type: Type.STRING },
-                topic: { type: Type.STRING },
-                organ: { type: Type.STRING },
-                difficulty: { type: Type.STRING },
-                questionType: { type: Type.STRING },
-                sourceNumber: { type: Type.STRING },
-                statement: { type: Type.STRING },
-                options: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      key: { type: Type.STRING },
-                      text: { type: Type.STRING },
-                    },
-                    required: ['key', 'text'],
-                  },
-                },
-                correctOption: { type: Type.STRING },
-                commentary: { type: Type.STRING },
-              },
-              required: [
-                'subject',
-                'topic',
-                'organ',
-                'difficulty',
-                'questionType',
-                'sourceNumber',
-                'statement',
-                'options',
-                'correctOption',
-                'commentary',
-              ],
-            },
-          },
-          detectedMetadata: {
+  const response = await generateWithFallback({
+    prompt: '',
+    systemInstruction,
+    parts,
+    maxOutputTokens: maxItems > 50 ? 32768 : 16384,
+    jsonSchema: {
+      type: Type.OBJECT,
+      properties: {
+        questions: {
+          type: Type.ARRAY,
+          items: {
             type: Type.OBJECT,
             properties: {
-              title: { type: Type.STRING },
               subject: { type: Type.STRING },
               topic: { type: Type.STRING },
-              board: { type: Type.STRING },
-              career: { type: Type.STRING },
               organ: { type: Type.STRING },
-              year: { type: Type.STRING },
-              answerKeyDetected: { type: Type.BOOLEAN },
+              difficulty: { type: Type.STRING },
+              questionType: { type: Type.STRING },
+              sourceNumber: { type: Type.STRING },
+              statement: { type: Type.STRING },
+              options: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    key: { type: Type.STRING },
+                    text: { type: Type.STRING },
+                  },
+                  required: ['key', 'text'],
+                },
+              },
+              correctOption: { type: Type.STRING },
+              commentary: { type: Type.STRING },
             },
             required: [
-              'title',
               'subject',
               'topic',
-              'board',
-              'career',
               'organ',
-              'year',
-              'answerKeyDetected',
+              'difficulty',
+              'questionType',
+              'sourceNumber',
+              'statement',
+              'options',
+              'correctOption',
+              'commentary',
             ],
           },
         },
-        required: ['questions', 'detectedMetadata'],
+        detectedMetadata: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            subject: { type: Type.STRING },
+            topic: { type: Type.STRING },
+            board: { type: Type.STRING },
+            career: { type: Type.STRING },
+            organ: { type: Type.STRING },
+            year: { type: Type.STRING },
+            answerKeyDetected: { type: Type.BOOLEAN },
+          },
+          required: [
+            'title',
+            'subject',
+            'topic',
+            'board',
+            'career',
+            'organ',
+            'year',
+            'answerKeyDetected',
+          ],
+        },
       },
+      required: ['questions', 'detectedMetadata'],
     },
   });
 
@@ -446,10 +435,6 @@ export async function extractQuestionsFromPdf(
   pdfBuffer: Buffer,
   metadata: PdfExtractionMetadata,
 ): Promise<PdfExtractionResult> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('Chave de IA não configurada no servidor.');
-  }
-
   let keySource = sanitizePromptData(metadata.answerKeyText || '', 8000);
   if (!keySource && metadata.answerKeyBuffer) {
     const keyPages = await extractPdfText(metadata.answerKeyBuffer).catch(
@@ -538,10 +523,6 @@ export async function generateAdaptiveDiagnosis(payload: {
     board: string;
   }[];
 }): Promise<AdaptiveDiagnosisResult> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('Chave de IA não configurada no servidor.');
-  }
-
   const prompt = `${UNTRUSTED_DATA_INSTRUCTION}
 Atue como um mentor estratégico de concursos públicos com inteligência adaptativa.
 Analise os dados de desempenho abaixo e produza um diagnóstico prático focado no edital alvo:
@@ -557,46 +538,42 @@ Retorne um JSON estruturado em português contendo:
 3. weakTopics: até 4 tópicos/disciplinas prioritárias com accuracy (0-100), priority ("Alta", "Média" ou "Monitorar") e recommendation (ação prática de revisão).
 4. recommendedBlocks: 3 blocos de estudo sugeridos para a semana (subject, focusType entre "Questões", "Revisão IA", "Simulado", "Teoria PDF", durationMinutes entre 45 e 120, e reason).`;
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: prompt,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          summary: { type: Type.STRING },
-          readinessScore: { type: Type.INTEGER },
-          weakTopics: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                subject: { type: Type.STRING },
-                topic: { type: Type.STRING },
-                accuracy: { type: Type.INTEGER },
-                priority: { type: Type.STRING },
-                recommendation: { type: Type.STRING },
-              },
-              required: ['subject', 'topic', 'accuracy', 'priority', 'recommendation'],
+  const response = await generateWithFallback({
+    prompt,
+    jsonSchema: {
+      type: Type.OBJECT,
+      properties: {
+        summary: { type: Type.STRING },
+        readinessScore: { type: Type.INTEGER },
+        weakTopics: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              subject: { type: Type.STRING },
+              topic: { type: Type.STRING },
+              accuracy: { type: Type.INTEGER },
+              priority: { type: Type.STRING },
+              recommendation: { type: Type.STRING },
             },
-          },
-          recommendedBlocks: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                subject: { type: Type.STRING },
-                focusType: { type: Type.STRING },
-                durationMinutes: { type: Type.INTEGER },
-                reason: { type: Type.STRING },
-              },
-              required: ['subject', 'focusType', 'durationMinutes', 'reason'],
-            },
+            required: ['subject', 'topic', 'accuracy', 'priority', 'recommendation'],
           },
         },
-        required: ['summary', 'readinessScore', 'weakTopics', 'recommendedBlocks'],
+        recommendedBlocks: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              subject: { type: Type.STRING },
+              focusType: { type: Type.STRING },
+              durationMinutes: { type: Type.INTEGER },
+              reason: { type: Type.STRING },
+            },
+            required: ['subject', 'focusType', 'durationMinutes', 'reason'],
+          },
+        },
       },
+      required: ['summary', 'readinessScore', 'weakTopics', 'recommendedBlocks'],
     },
   });
 
@@ -611,10 +588,6 @@ export async function generateQuestionTutorReply(payload: {
   commentary: string;
   userQuestion: string;
 }): Promise<string> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('Chave de IA não configurada no servidor.');
-  }
-
   const contents = `${UNTRUSTED_DATA_INSTRUCTION}
 Responda de forma clara, didática e direta em português (máximo 180 palavras), citando o fundamento legal, doutrinário ou gramatical aplicável.
 Banca: ${wrapUntrustedData('board', payload.board, 100)} | Disciplina: ${wrapUntrustedData('subject', payload.subject, 100)}
@@ -624,10 +597,7 @@ Comentário base: ${wrapUntrustedData('commentary', payload.commentary, 2000)}
 
 Dúvida do estudante: ${wrapUntrustedData('user_question', payload.userQuestion, 2000)}`;
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents,
-  });
+  const response = await generateWithFallback({ prompt: contents });
 
   return response.text?.trim() || 'Não foi possível gerar a explicação complementar neste momento.';
 }
