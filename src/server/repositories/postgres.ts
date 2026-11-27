@@ -77,7 +77,7 @@ import {
   sourceLabelFor,
 } from '../questions/curation.ts';
 import {
-  assertCanReview,
+  loadQuestionForReview,
   pgArchiveQuestion,
   pgEnsureQuestionBatch,
   pgFinishQuestionBatch,
@@ -866,7 +866,7 @@ export async function pgUpdateQuestion(
 ): Promise<QuestionItem> {
   const db = getPgDb();
   return db.transaction(async (tx) => {
-    const current = editorId ? await assertCanReview(tx, questionId, editorId) : null;
+    const current = editorId ? await loadQuestionForReview(tx, questionId) : null;
 
     const statement = clampStr(payload.statement, 'Enunciado da questão.', 10, 5000);
     const optionsJson = payload.optionsJson.slice(0, 5);

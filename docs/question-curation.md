@@ -42,14 +42,9 @@ PDF/portal → extração (IA) → lote idempotente → questões in_review
   - `DUPLICATE_CANDIDATE` — candidato a duplicata.
 - O gabarito **sempre** prevalece; a divergência é aviso para o curador, não substituição automática.
 
-## Independência da revisão
+## Autoria e revisão
 
-`assertIndependentReviewer()` exige que o revisor seja diferente:
-
-1. de `questions.created_by_user_id`; **e**
-2. de `question_batches.created_by`.
-
-A violação retorna erro com a palavra "independente" (HTTP 400 nas rotas). A regra vale para aprovar resposta, aprovar/rejeitar questão e arquivar.
+Administradores e editores podem aprovar, rejeitar, editar, arquivar e decidir duplicatas de qualquer questão, **inclusive as que criaram ou importaram**. A identidade do revisor vem da sessão e é registrada em `question_reviews` e `question_revisions`; não há verificação de independência em relação ao autor do item ou do lote (ADR-0011).
 
 ## Fila e ações
 
@@ -64,7 +59,7 @@ Na área **Admin & Coletas → Curadoria**:
 | Duplicatas | `GET /api/v1/questions/duplicates`, `POST /:id/decide` | `merge` ou `keep_both` |
 | Auditoria | `GET /api/v1/questions/:id/revisions` | Snapshots por versão |
 
-Todas exigem sessão e papel `admin` ou `editor`. A edição (`PUT`) também exige revisor independente; alterar enunciado, opções ou gabarito invalida a aprovação anterior e devolve o item para `in_review`.
+Todas exigem sessão e papel `admin` ou `editor`. A edição (`PUT`) usa lock otimista por `version`; alterar enunciado, opções ou gabarito invalida a aprovação anterior e devolve o item para `in_review`.
 
 ## Idempotência
 

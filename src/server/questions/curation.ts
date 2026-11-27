@@ -132,17 +132,3 @@ export function buildQuestionWarnings(input: {
   if (input.duplicate) warnings.push(WARNING_CODES.DUPLICATE_CANDIDATE);
   return warnings;
 }
-
-/** Curador não pode aprovar item que ele próprio criou/enviou. */
-export function assertIndependentReviewer(input: {
-  reviewerId: string;
-  createdBy?: string | null;
-  batchCreatedBy?: string | null;
-}): void {
-  if (input.createdBy && input.createdBy === input.reviewerId) {
-    throw new Error('Revisão independente exigida: o autor não pode revisar seu item.');
-  }
-  if (input.batchCreatedBy && input.batchCreatedBy === input.reviewerId) {
-    throw new Error('Revisão independente exigida: o autor do lote não pode revisá-lo.');
-  }
-}

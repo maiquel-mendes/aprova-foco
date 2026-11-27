@@ -7,10 +7,10 @@
 | Feed lento em páginas profundas | Cursor ausente ou `includeTotal=1` | Usar `nextCursor` e `includeTotal=0` |
 | Busca não encontra termo acentuado | Termo ou índice divergente | Conferir `search_vector` e `normalizeSearchText()`; `REINDEX INDEX questions_search_idx` |
 | Questão nova não aparece no simulado | Está `in_review` | Aprovar resposta/questão na fila de curadoria |
-| Resposta da IA não pontua | `answer_approved_by` nulo | Aprovar resposta com revisor independente |
+| Resposta da IA não pontua | `answer_approved_by` nulo | Aprovar resposta na fila de curadoria |
 | Reenvio de PDF inseriu 0 questões | Idempotência | Conferir `question_batches` pelo `idempotency_key`; é o comportamento esperado |
-| "Independente" ao aprovar | Autor do item ou do lote | Usar outro curador: promover outra conta a Editor em Usuários e aprovar com ela; quem importou o PDF não pode revisar o próprio lote |
-| Fila mostra só o enunciado, sem alternativas | `optionsJson` não era devolvido pela API | Usar a versão corrigida: a fila exibe as alternativas, marca a resposta e a sugestão da IA |
+| "Revisão independente exigida" ao aprovar | Servidor desatualizado anterior à ADR-0011 | Atualizar o código e reiniciar o servidor (`tsx server.ts` não recarrega módulos no HMR); administradores e editores podem revisar os próprios itens |
+| Fila mostra só o enunciado, sem alternativas | Servidor desatualizado ou `options_json` vazio | Reiniciar o servidor após atualizar o código; conferir `jsonb_array_length(options_json)` — a fila exibe as alternativas e marca resposta/sugestão |
 | "Cursor inválido." | Cursor corrompido/expirado | Reiniciar a listagem sem `cursor` |
 | `GET /questions` ou `/review-queue` com `column "origin" does not exist` | Banco local parado na migração `0002` | Rodar `npx drizzle-kit migrate`; `npm test` já inclui guarda de deriva |
 
@@ -69,9 +69,11 @@ Rode `npm run bench:questions` em development e arbore os planos antes de consid
 
 A correção do `translate()` entrou na própria migração 0003, que ainda não tinha sido releaseada. Se você a aplicou em development antes dessa correção, recrie a coluna gerada copiando o `ALTER TABLE`/`CREATE INDEX` da migração atual (com `DROP INDEX IF EXISTS questions_search_idx` e `DROP COLUMN IF EXISTS search_vector` antes). Em produção, a 0003 chega com o mapa correto — não é necessária migração 0004 nem `REINDEX`.
 
-### Revisão independente obrigatória
+### Revisão independente de código (antes do merge)
 
 Antes de merge na `main`, o diff `main..HEAD` deve ser revisado por agente que não escreveu o código, cobrindo 100% das alterações, com parecer `APROVADO`. Após correções, uma nova revisão integral é obrigatória. Gates: `npm run check`, `npm run typecheck`, `npm test`, `npm run build`, `git diff --check`.
+
+Mudanças em módulos de servidor (`src/server/**`, `server.ts`) exigem **reiniciar o servidor de desenvolvimento**: o HMR do Vite atualiza apenas o cliente. Sem o reinício, a API continua executando o código antigo — por exemplo, sem `optionsJson` na fila ou com a regra de revisão independente antiga.
 
 ## Segurança
 
