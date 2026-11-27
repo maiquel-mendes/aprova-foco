@@ -1,6 +1,7 @@
 import type { BaseRepository, RepositoryContext } from '../../repositories/BaseRepository.ts';
 import type {
   AuthSessionUser,
+  IAiProvidersRepository,
   MockExamSubmitResult,
   PdfImportCommitPayload,
   QuestionFilters,
@@ -10,6 +11,10 @@ import type {
 } from '../../repositories/contracts.ts';
 import type {
   AdminUserItem,
+  AiProviderItem,
+  AiProviderMutation,
+  AiProviderPresets,
+  AiProviderTestResult,
   MockExamRecord,
   PdfImportHistory,
   QuestionItem,
@@ -21,21 +26,25 @@ import { getPgDb } from '../db/client.ts';
 import {
   pgActivateStudyProfile,
   pgCommitPdfQuestions,
+  pgCreateAiProvider,
   pgCreateForumPost,
   pgCreateManualQuestion,
   pgCreateSchedule,
   pgCreateStudyProfile,
+  pgDeleteAiProvider,
   pgDeletePdfImport,
   pgDeleteQuestion,
   pgDeleteSchedule,
   pgExportBackup,
   pgFetchOfflinePack,
+  pgFindAiProvider,
   pgFindMockExamById,
   pgFindPdfImportById,
   pgFindQuestionById,
   pgFindUserById,
   pgGetAnalytics,
   pgListAdminUsers,
+  pgListAiProviders,
   pgListChatMessages,
   pgListForumPosts,
   pgListMockExamsAndRankings,
@@ -43,12 +52,14 @@ import {
   pgListSchedules,
   pgListScrapeHistory,
   pgQueryQuestions,
+  pgReorderAiProviders,
   pgReplyForumPost,
   pgSaveChatMessage,
   pgSaveScrapedQuestions,
   pgSubmitAttempt,
   pgSubmitMockExam,
   pgSyncWorkspace,
+  pgUpdateAiProvider,
   pgUpdatePreferences,
   pgUpdateQuestion,
   pgUpdateSchedule,
@@ -302,11 +313,53 @@ export class PostgresPdfImportRepository extends PostgresRepository<
   }
 }
 
+class PostgresAiProviderRepository implements IAiProvidersRepository {
+  async presets(): Promise<AiProviderPresets> {
+    const { PROVIDER_BASE_URLS, PROVIDER_MODEL_SUGGESTIONS } = await import(
+      '../ai/provider-config.ts'
+    );
+    return {
+      baseUrls: PROVIDER_BASE_URLS,
+      models: PROVIDER_MODEL_SUGGESTIONS,
+    };
+  }
+
+  list(): Promise<AiProviderItem[]> {
+    return pgListAiProviders();
+  }
+
+  findById(id: string): Promise<AiProviderItem | null> {
+    return pgFindAiProvider(id);
+  }
+
+  create(payload: AiProviderMutation): Promise<AiProviderItem> {
+    return pgCreateAiProvider(payload);
+  }
+
+  update(id: string, payload: Partial<AiProviderMutation>): Promise<AiProviderItem> {
+    return pgUpdateAiProvider(id, payload);
+  }
+
+  delete(id: string): Promise<void> {
+    return pgDeleteAiProvider(id);
+  }
+
+  reorder(orderedIds: string[]): Promise<AiProviderItem[]> {
+    return pgReorderAiProviders(orderedIds);
+  }
+
+  async test(id: string): Promise<AiProviderTestResult> {
+    const { testAiProvider } = await import('../ai/router.ts');
+    return testAiProvider(id);
+  }
+}
+
 export class PostgresServerRepositoryAdapter {
   readonly users = new PostgresUserRepository();
   readonly questions = new PostgresQuestionRepository();
   readonly mockExams = new PostgresMockExamRepository();
   readonly pdfImports = new PostgresPdfImportRepository();
+  readonly aiProviders = new PostgresAiProviderRepository();
   readonly scraper = {
     listHistory: pgListScrapeHistory,
     saveScraped: pgSaveScrapedQuestions,

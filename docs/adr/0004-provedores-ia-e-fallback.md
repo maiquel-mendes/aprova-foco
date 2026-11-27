@@ -1,0 +1,39 @@
+# 0004 — Provedores de IA configuráveis, prioridade gratuita e fallback
+
+- Status: **Aceito**
+- Data: 2026-11-26
+- Relacionados: [0001](./0001-backend-unico-better-auth.md), [0003](./0003-lockfile-e-ci.md), `../agents/00-contexto-projeto.md`, `../agents/05-security.md`
+
+## Contexto
+
+Hoje o AprovaFoco chama `@google/genai` diretamente em dois módulos (`src/server/gemini.ts` e `src/server/scraper.ts`), ambos com cliente singleton, modelo fixo `gemini-4-hydrogen`, apenas `GEMINI_API_KEY`, sem timeout, retry ou caminho alternativo. Isso impede usar provedores gratuitos/cust-effective, agregadores (OpenRouter) ou modelos locais (Ollama), e faz qualquer indisponibilidade do Gemini quebrar extração de PDF, diagnóstico adaptativo, tutor e coleta em portais.
+
+O painel admin já separa Coleta e Administração em menu lateral, mas não expõe configuração de IA. A política de segurança do projeto (`05-security.md`, anti-padrão "nova superfície de credencial sem ADR") exige decisão formal antes de aceitar chaves pela UI.
+
+## Decisão
+
+1. **Nenhuma chave de API entra no banco ou no navegador.** O cadastro guarda apenas `secretRef`, o nome de uma variável de ambiente lida somente no servidor (`GEMINI_API_KEY` ou `AI_PROVIDER_<NOME>_API_KEY`). A API devolve `configured: boolean`, nunca o valor. Manter a opção de colar chave no formulário exigiria cofre criptografado e um ADR posterior — fora deste escopo.
+2. **Tabela `ai_providers`** com metadados: `slug`, `displayName`, `kind` (`gemini` | `openai_compatible`), `model`, `baseUrl`, `secretRef`, `tier` (`free` | `paid`), `priority`, `enabled`, `isRouter` (agregador), `timeoutMs`, `maxOutputTokens`, `lastTestStatus`, `lastTestedAt`, `lastTestError` e auditoria. O `slug` é imutável; `secretRef` aceita apenas `GEMINI_API_KEY` ou `AI_PROVIDER_*`.
+3. **Ordem de uso:** habilitados e com chave presente primeiro; `tier = free` antes de `paid`; depois `priority` crescente; desempate por `slug`. Assim os gratuitos têm preferência, mas o admin pode priorizar dentro de cada faixa. Agregadores são provedores `openai_compatible` com `isRouter = true` e não ganham prioridade automática.
+4. **Roteador único no servidor** (`src/server/ai/router.ts`) normaliza duas formas de chamada — Gemini SDK e Chat Completions compatível com OpenAI — preservando `prompt-safety.ts`, os parsers e os schemas já existentes. `gemini.ts` e `scraper.ts` passam a chamar o roteador, sem clientes próprios.
+5. **Fallback por tentativa:** a cada requisição, o roteador tenta os provedores elegíveis em ordem; erro de rede, timeout, 429 ou 5xx avança para o próximo. Não há retry interno no mesmo provedor. Erro de configuração (401/403/404) também avança, mas é registrado com o `slug` do provedor. Logs nunca incluem chaves, apenas `slug`, `model` e status.
+6. **Teste de conexão:** rota admin-only `POST /api/v1/admin/providers/:id/test` executa uma geração mínima (JSON de 1 campo, poucos tokens) com timeout curto e grava `lastTestStatus`, `lastTestedAt` e mensagem sanitizada. A resposta contém `ok`, `latencyMs`, `model` e `error` — nunca a chave.
+7. **Segurança de rede:** `baseUrl` de provedor compatível é limitado a um allowlist de hosts HTTPS conhecidos (OpenRouter, Groq, Cerebras, OpenAI) e a `http://127.0.0.1:11434/v1` para Ollama local. Qualquer outra origem é rejeitada na validação, evitando SSRF a partir de um formulário administrativo.
+8. **Compatibilidade:** quando não há `DATABASE_URL` ou a tabela está vazia, o roteador usa um provedor Gemini implícito baseado em `GEMINI_API_KEY`, com o modelo atual. Instalações existentes continuam funcionando sem migração/imediata configuração.
+
+## Alternativas consideradas
+
+| Alternativa | Por que não |
+|---|---|
+| Salvar chaves CRUDáveis no banco em texto claro | Vazamento em backup/log/API; exige ADR de cofre e criptografia. |
+| Deixar cada módulo Instanciar seu cliente (status quo) | Duplicação, sem fallback, sem timeout, modelo fixo. |
+| Usar apenas OpenRouter (terceiro agregador) | Dependência externa adicional e não atende Ollama local nem Gemini direto. |
+| Ordenar apenas por `priority` sem `tier` | Não cumpre a preferência explícita por provedores gratuitos. |
+| Permitir `baseUrl` arbitrário | Superfície de SSRF a partir de painel admin; allowlist é mais segura. |
+
+## Consequências
+
+- Todas as chamadas de IA passam a ter timeout e fallback; uma falha transitória de um provedor não derruba a feature.
+- Adicionar provedor exige configurar a variável no ambiente e reiniciar o servidor; a UI apenas referencia o nome da variável.
+- A migração `0001_ai_providers.sql` precisa ser aplicada (`npx drizzle-kit migrate`) antes de usar o painel em produção.
+- Testes seguem sem rede real e sem segredos: roteador é testado com mocks e banco PGlite; teste de conexão real só ocorre por ação administrativa explícita.

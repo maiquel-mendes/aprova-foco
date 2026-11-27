@@ -29,7 +29,7 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 
 **Integrações:** `@google/genai` 3.6, `pdf-parse` 2.4.5 (texto por página), `cheerio` 1.2, `lucide-react`, `motion`.
 
-**Qualidade:** Biome 2.6.9 (`check`/`format`, lint com regras ruidosas desligadas até limpeza incremental) + `tsc --noEmit`; Vitest 5.1.2 com 71 casos (scraper, extração de PDF, auth puro, claims do Better Auth em PGlite e HTTP/WS); CI em GitHub Actions (ADR-0002, ADR-0003).
+**Qualidade:** Biome 2.6.9 (`check`/`format`, lint com regras ruidosas desligadas até limpeza incremental) + `tsc --noEmit`; Vitest 5.1.2 com 86 casos (scraper, extração de PDF, auth puro, claims do Better Auth em PGlite, roteador de IA, rotas admin de providers e HTTP/WS); CI em GitHub Actions (ADR-0002, ADR-0003).
 
 | Comando | O que faz de fato |
 |---|---|
@@ -78,7 +78,7 @@ docs/agents/                # especificações dos agentes
 
 **Arquivos de verdade:** `src/repositories/contracts.ts`, `src/repositories/BaseRepository.ts`, `src/repositories/index.ts`, `src/types.ts`.
 
-`contracts.ts` define `IAuthProvider`, sete repositórios (`IUserRepository`, `IQuestionRepository`, `IPdfImportRepository`, `IScraperRepository`, `IMockExamRepository`, `IDashboardRepository`, `ICommunityRepository`) e `IAppRepositories`. `BaseRepository<TEntity, TCreateInput, TUpdateInput, TFilter, TListResult>` padroniza `findById/findAll/create/update/delete`.
+`contracts.ts` define `IAuthProvider`, oito repositórios (`IUserRepository`, `IQuestionRepository`, `IPdfImportRepository`, `IScraperRepository`, `IAiProvidersRepository`, `IMockExamRepository`, `IDashboardRepository`, `ICommunityRepository`) e `IAppRepositories`. `BaseRepository<TEntity, TCreateInput, TUpdateInput, TFilter, TListResult>` padroniza `findById/findAll/create/update/delete`.
 
 Modelos de domínio em `src/types.ts`: `QuestionItem`, `UserProfile`, `UserRole`, `StudyGoalProfile`, `AchievementBadge`, `PdfImportHistory`, `ScrapeJobHistory`, `MockExamRecord`, `RankingEntry`, `SubjectStat`, `AdaptiveDiagnosis`, `StudyScheduleItem`, `ForumPostItem`, `ChatMessageItem`.
 
@@ -117,7 +117,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 **`src/server/app.ts` (montado por `server.ts`):** `GET /api/health`, `app.use('/api/auth', toNodeHandler(auth))` **antes** do `express.json()`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB por arquivo — até um PDF de prova e um PDF de gabarito —, filtro MIME/extensão e validação de magic bytes/trailer com 400/413; aceita `answerKeyText`), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth` + `requireRole('user','editor','admin')`), WebSocket em `/ws`. CORS com `Allow-Credentials` só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`. Middleware de CSRF exige `Origin` confiável ou `Sec-Fetch-Site: same-origin` em métodos que mutam estado; o `upgrade` de `/ws` valida `Origin` na mesma allowlist antes da sessão.
 
-**`src/server/routes/v1.ts`:** capacidade de login (`/auth/providers`), perfil (`/me`, `/me/preferences`, `/me/profiles`, `/workspace/sync`), admin (`/admin/users`), questões (CRUD + `/offline-pack` + `/attempt`), PDFs, scraper, simulados, analytics/schedules/backup, comunidade (`/forum`, `/chat/:room`). Login/registro/saída são endpoints do Better Auth em `/api/auth/*`. A antiga rota `/workspace/sync` continua existindo como hidratação de conta.
+**`src/server/routes/v1.ts`:** capacidade de login (`/auth/providers`), perfil (`/me`, `/me/preferences`, `/me/profiles`, `/workspace/sync`), admin (`/admin/users`, CRUD de `/admin/providers`, `/admin/providers/presets`, `/admin/providers/reorder` e `/admin/providers/:id/test`), questões (CRUD + `/offline-pack` + `/attempt`), PDFs, scraper, simulados, analytics/schedules/backup, comunidade (`/forum`, `/chat/:room`). Login/registro/saída são endpoints do Better Auth em `/api/auth/*`. A antiga rota `/workspace/sync` continua existindo como hidratação de conta.
 
 **WebSocket:** apenas `room` na query string; sala padrão `geral`; o `upgrade` valida a sessão por cookie com `auth.api.getSession`, sem sessão ⇒ 401; nome e nível vêm do Postgres, não do cliente; eventos `room:switch` (sala validada), `chat:send` (800 chars), `chat:new`, `presence:update`. Cliente em `CommunityView.tsx`.
 
@@ -125,14 +125,17 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 ---
 
-## 7. Gemini e scraper
+## 7. Provedores de IA, Gemini e scraper
 
-- `src/server/gemini.ts`: modelo `gemini-4-hydrogen`; `extractQuestionsFromPdf`, `generateAdaptiveDiagnosis`, `generateQuestionTutorReply` (máx. 180 palavras). `GEMINI_API_KEY` via env.
+- `src/server/ai/provider-config.ts`: allowlist de `baseUrl` (OpenRouter, Groq, Cerebras, OpenAI, Ollama local), validação de `secretRef` (`GEMINI_API_KEY` ou `AI_PROVIDER_<NOME>_API_KEY`), normalização de payloads, redação de segredos em mensagens, cache de 15 s invalidado por escrita e tetos (`MAX_PROVIDERS=30`, `MAX_FALLBACK_ATTEMPTS=6`).
+- `src/server/ai/router.ts`: roteador único, ordenação gratuito → paid → prioridade → slug, timeout por provedor e fallback sequencial sem retry interno. Log e erro nunca contêm chave; `baseUrl` é revalidado na chamada.
+- `src/server/gemini.ts`: funções `extractQuestionsFromPdf`, `generateAdaptiveDiagnosis`, `generateQuestionTutorReply` (máx. 180 palavras) usam o roteador; modelo padrão `gemini-4-hydrogen` no provedor implícito de `GEMINI_API_KEY`.
+- Painel `Administração > Providers`: CRUD de provedores, ordenação manual, indicador "Chave configurada/ausente", status do último teste e teste de conexão mínimo e mascarado. A chave nunca trafega no navegador. Ver ADR-0004.
 - `src/server/pdf-extraction.ts`: lê o texto por página com `pdf-parse`, separa blocos nos itens numerados, agrupa trechos de até 24 mil caracteres (máx. 20 trechos), deduplica enunciados, parseia gabarito textual (`1-C`, `02) E`, etc.) e mescla metadados detectados com os valores informados no formulário.
 - Extração de PDF: com camada de texto, cada trecho vira uma chamada Gemini (até 40 itens por chamada, teto de 200 no total); sem camada de texto, o PDF completo vai como `inlineData` (teto de 200). O gabarito pode vir em segundo PDF ou texto, é delimitado como dado não confiável na prompt e aplicado por número original do item (com deslocamento entre trechos); quando não há gabarito externo, a IA infere e a prévia sinaliza. Resposta estruturada com `detectedMetadata` (título, disciplina, assunto, banca, carreira, órgão, ano) e validação de tamanho/limites.
 - Cliente (`PdfAndScraperView.tsx`): múltiplos PDFs em fila, uma prévia consolidada com progresso, campos detectados auto-preenchidos (edição manual prevalece), gabarito opcional e edição de **todos** os campos de cada questão via `QuestionFormModal` em modo rascunho; o banco só é alterado no commit final.
 - `src/server/scraper.ts`: allowlist de hosts oficiais (Cebraspe, FGV, FCC, PCI, Cesgranrio, Vunesp e `www.gov.br` — `ALLOWED_SCRAPE_HOSTS`), bloqueio de localhost/IPs privados/`.local`/`.internal`, timeout de 8 s com `AbortController`, extração com Cheerio, 4 questões geradas via Gemini.
-- Testes unitários hoje: `tests/server/scraper.test.ts`, `tests/server/pdf-extraction.test.ts`, `tests/server/prompt-safety.test.ts`, `tests/server/auth.test.ts` e demais suítes listadas na seção 9.
+- Testes unitários hoje: `tests/server/scraper.test.ts`, `tests/server/pdf-extraction.test.ts`, `tests/server/ai-providers.test.ts`, `tests/server/admin-providers-routes.test.ts`, `tests/server/prompt-safety.test.ts`, `tests/server/auth.test.ts` e demais suítes listadas na seção 9.
 
 ---
 
@@ -152,21 +155,21 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 | Item | Situação |
 |---|---|
-| Testes | Vitest 5.1.2; 71 casos: `scraper.test.ts` (20), `pdf-extraction.test.ts` (13, chunking/gabarito/deduplicação/resposta da IA com Gemini mockado e PDF gerado em memória), `prompt-safety.test.ts` (8), `pdf-validation.test.ts` (6), `scraper-ai-guard.test.ts` (1), `auth.test.ts` (12), `auth-integration.test.ts` (4, Better Auth real sobre PGlite) e `http-ws-security.test.ts` (7, CSRF/RBAC/WS via factory do servidor). Sem servidor Postgres, rede externa ou secrets |
+| Testes | Vitest 5.1.2; 86 casos: `scraper.test.ts` (20), `pdf-extraction.test.ts` (13), `ai-providers.test.ts` (12, ordenação/validação/fallback/redação/cache), `prompt-safety.test.ts` (8), `pdf-validation.test.ts` (6), `admin-providers-routes.test.ts` (3, RBAC/CSRF/limite de requisições), `scraper-ai-guard.test.ts` (1), `auth.test.ts` (12), `auth-integration.test.ts` (4, Better Auth real sobre PGlite) e `http-ws-security.test.ts` (7, CSRF/RBAC/WS via factory do servidor). Sem servidor Postgres, rede externa ou secrets |
 | Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`), mas `tsconfig.json` **sem `strict`** |
 | Biome | `biome.json` substitui ESLint/Prettier; `src/**` passa a ser lintado. Regras `noExplicitAny`, `noNonNullAssertion`, `useImportType`, `noLabelWithoutControl` etc. estão desligadas até limpeza incremental |
 | CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` |
 | Git hooks | Husky 9 instalado via `prepare`; `pre-commit` roda `lint-staged` + typecheck, `commit-msg` valida Conventional Commits e `pre-push` roda check/typecheck/test/build. Config em `.husky/`, `.lintstagedrc.json` e `commitlint.config.js` |
 | Cobertura | `.gitignore` já ignora `coverage/`, mas não há ferramenta |
-| Migrações | `drizzle/0000_init.sql` + `drizzle/meta/` versionados; `drizzle-kit migrate` aplica, `drizzle-kit push` fica restrito ao dev local |
+| Migrações | `drizzle/0000_init.sql` + `drizzle/0001_ai_providers.sql` + `drizzle/meta/` versionados; `drizzle-kit migrate` aplica, `drizzle-kit push` fica restrito ao dev local |
 | Documentação | `docs/PODMAN_LOCAL_DEV.md`, `docs/agents/` (specs), `docs/adr/` (decisões), `metadata.json`, `.env.example` |
-| `.env.example` | Lista `AUTH_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `DATABASE_URL` e as variáveis `COMPOSE_*`; os placeholders `COMPOSE_*` evitam a autorreferência do `podman-compose` 1.3.0 e não há fallback fraco de segredo |
+| `.env.example` | Lista `AUTH_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `DATABASE_URL`, `AI_PROVIDER_*_API_KEY` e as variáveis `COMPOSE_*`; os placeholders `COMPOSE_*` evitam a autorreferência do `podman-compose` 1.3.0 e não há fallback fraco de segredo |
 
 ---
 
 ## 10. Segurança — base existente e lacunas
 
-**Base implementada:** `requireAuth`/`requireRole` no middleware Express com sessão do Better Auth; RBAC nas rotas que aplicam `requireRole`; scrypt gerenciado pelo Better Auth e senha forte obrigatória; queries parametrizadas via Drizzle; validação de e-mail/senha e de host no scraper; CORS restritivo com credenciais quando configurado; `upgrade` do WebSocket autenticado.
+**Base implementada:** `requireAuth`/`requireRole` no middleware Express com sessão do Better Auth; RBAC nas rotas que aplicam `requireRole`; scrypt gerenciado pelo Better Auth e senha forte obrigatória; queries parametrizadas via Drizzle; validação de e-mail/senha e de host no scraper; CORS restritivo com credenciais quando configurado; CSRF explícito em toda mutação própria; rate limit por IP em janelas fixas (`src/server/rate-limit.ts`: 240 req/min global, 20 req/min em IA, 30 req/min em escrita de providers, 8 req/min em teste de conexão); `upgrade` do WebSocket autenticado; chaves de IA apenas em variáveis de ambiente, com redação em logs e respostas.
 
 **Lacunas a tratar pelas specs (detalhes em `05-security.md`):**
 1. ~~`/api/ai/*` sem `requireRole`~~ resolvido: declaram `requireRole('user','editor','admin')`.
@@ -176,7 +179,9 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 5. ~~PDF: filtro por MIME/extensão sem verificação de magic bytes; até 15 MB em memória~~ resolvido: `src/server/pdf-validation.ts` exige `%PDF-x.y` e `%%EOF`, retorna 400 para arquivo inválido e 413 para acima de 15 MB; o limite de memória segue aceito no MVP.
 6. ~~Scraper: `fetch` segue redirects e o allowlist valida apenas a URL original (SSRF); HTML/PDF interpolados em prompt Gemini (prompt injection)~~ resolvido: redirects manuais revalidados na allowlist (sem userinfo/portas incomuns), limites de saltos/tamanho, URL final e demais textos externos delimitados como não confiáveis em `src/server/prompt-safety.ts`, PDF binário marcado como não confiável em `systemInstruction` antes do `inlineData`, e respostas de IA com limite e validação.
 7. ~~`correctOption`/`commentary` enviados ao cliente em `GET /api/v1/questions`~~ decisão de produto registrada: gabarito e comentário ficam visíveis a usuários autenticados porque o estudo offline e o tutor IA dependem deles; rotas de leitura exigem `requireAuth` e a escrita editorial exige `requireRole('admin','editor')`.
-8. `strict` desligado; Biome já cobre `src/**`, mas algumas regras seguem desligadas até limpeza incremental.
+8. ~~Provedores de IA com `baseUrl` arbitrária e chaves no banco/UI (SSRF e vazamento)~~ resolvido (ADR-0004): allowlist de origens revalidada na chamada, `secretRef` restrito, snapshot sem valor de chave, limite de provedores e de tentativas, redator de segredos em mensagens.
+9. Rate limit em memória é por instância: em múltiplas réplicas cada processo tem sua própria janela. Para produção com balanceador, migrar para contador compartilhado (ex.: Redis) se a pressão exigir.
+10. `strict` desligado; Biome já cobre `src/**`, mas algumas regras seguem desligadas até limpeza incremental.
 
 ---
 

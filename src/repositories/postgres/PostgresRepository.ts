@@ -1,6 +1,10 @@
 import { apiFetch } from '../../lib/api';
 import type {
   AdminUserItem,
+  AiProviderItem,
+  AiProviderMutation,
+  AiProviderPresets,
+  AiProviderTestResult,
   ChatMessageItem,
   ForumPostItem,
   MockExamRecord,
@@ -17,6 +21,7 @@ import type {
 import type {
   AuthSessionUser,
   BaseRepository,
+  IAiProvidersRepository,
   IAppRepositories,
   ICommunityRepository,
   IDashboardRepository,
@@ -389,6 +394,51 @@ export class PostgresRepositoryAdapter implements IAppRepositories {
   readonly users: IUserRepository = new PostgresUserRepository();
   readonly questions: IQuestionRepository = new PostgresQuestionRepository();
   readonly pdfImports: IPdfImportRepository = new PostgresPdfImportRepository();
+  readonly aiProviders: IAiProvidersRepository = {
+    async presets() {
+      return apiFetch<AiProviderPresets>('/api/v1/admin/providers/presets');
+    },
+    async list() {
+      const res = await apiFetch<{ providers: AiProviderItem[] }>('/api/v1/admin/providers');
+      return res.providers;
+    },
+    async findById(id) {
+      const res = await apiFetch<{ provider: AiProviderItem | null }>(
+        `/api/v1/admin/providers/${encodeURIComponent(id)}`,
+      );
+      return res.provider;
+    },
+    async create(payload: AiProviderMutation) {
+      const res = await apiFetch<{ provider: AiProviderItem }>('/api/v1/admin/providers', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return res.provider;
+    },
+    async update(id, payload) {
+      const res = await apiFetch<{ provider: AiProviderItem }>(
+        `/api/v1/admin/providers/${encodeURIComponent(id)}`,
+        { method: 'PATCH', body: JSON.stringify(payload) },
+      );
+      return res.provider;
+    },
+    async delete(id) {
+      await apiFetch(`/api/v1/admin/providers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    },
+    async reorder(orderedIds) {
+      const res = await apiFetch<{ providers: AiProviderItem[] }>(
+        '/api/v1/admin/providers/reorder',
+        { method: 'POST', body: JSON.stringify({ ids: orderedIds }) },
+      );
+      return res.providers;
+    },
+    async test(id) {
+      return apiFetch<AiProviderTestResult>(
+        `/api/v1/admin/providers/${encodeURIComponent(id)}/test`,
+        { method: 'POST' },
+      );
+    },
+  };
   readonly scraper: IScraperRepository = {
     async listHistory() {
       const res = await apiFetch<{ jobs: ScrapeJobHistory[] }>('/api/v1/scraper/history');

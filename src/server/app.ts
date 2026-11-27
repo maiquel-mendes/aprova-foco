@@ -19,6 +19,7 @@ import {
 } from './gemini.ts';
 import { PdfValidationError, validatePdfBuffer } from './pdf-validation.ts';
 import { sanitizePromptData } from './prompt-safety.ts';
+import { API_RATE_LIMIT_RULES, createRateLimiter } from './rate-limit.ts';
 import { createV1Router } from './routes/v1.ts';
 import { OFFICIAL_PORTAL_PRESETS, scrapeOfficialPortalQuestions } from './scraper.ts';
 
@@ -82,6 +83,9 @@ export function createAppServer(): AppServerBundle {
     }
     next();
   });
+
+  // Limita abuso de endpoints caros (IA/teste) e o volume global por IP.
+  app.use(createRateLimiter(API_RATE_LIMIT_RULES));
 
   const upload = multer({
     storage: multer.memoryStorage(),
