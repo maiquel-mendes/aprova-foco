@@ -352,12 +352,65 @@ describe('roteador com fallback', () => {
 
   it('teste de conexão registra sucesso sem expor a chave', async () => {
     state.providers = [provider({ id: 'abc' })];
-    state.generateContent.mockResolvedValue({ text: '{"ok":true}' });
+    state.generateContent.mockResolvedValue({ text: 'OK' });
 
     const result = await testAiProvider('abc');
     expect(result.ok).toBe(true);
     expect(result.provider).toBe('gemini-a');
     expect(JSON.stringify(result)).not.toContain('gemini-secret-abcdefgh');
+  });
+
+  it('teste de conexão reporta resposta vazia com mensagem clara', async () => {
+    state.providers = [provider({ id: 'vazio' })];
+    state.generateContent.mockResolvedValue({ text: '' });
+
+    const result = await testAiProvider('vazio');
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/respondeu sem texto/);
+    expect(result.error).not.toContain('Unexpected end of JSON input');
+  });
+
+  it('teste de conexão usa sonda compatível, sem schema nem limite de tokens', async () => {
+    state.providers = [
+      provider({
+        id: 'openai',
+        kind: 'openai_compatible',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        apiKeyCiphertext: encryptProviderKey('groq-secret-xyz'),
+      }),
+    ];
+    state.fetchMock.mockResolvedValue(openAiResponse('OK'));
+
+    const result = await testAiProvider('openai');
+    expect(result.ok).toBe(true);
+    const [, options] = state.fetchMock.mock.calls[0];
+    const body = JSON.parse(options.body);
+    expect(body.response_format).toBeUndefined();
+    expect(body.max_tokens).toBeUndefined();
+    expect(body.messages.at(-1).content).toContain('OK');
+  });
+
+  it('inclui detalhe redacionado do erro HTTP do provedor', async () => {
+    state.providers = [
+      provider({
+        id: 'erro400',
+        kind: 'openai_compatible',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        apiKeyCiphertext: encryptProviderKey('groq-secret-xyz'),
+      }),
+    ];
+    state.fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: 'modelo inválido para groq-secret-xyz' } }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    const result = await testAiProvider('erro400');
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('HTTP 400');
+    expect(result.error).toContain('modelo inválido');
+    expect(result.error).not.toContain('groq-secret-xyz');
   });
 
   it('resolve provedores do ambiente quando não há banco', async () => {
