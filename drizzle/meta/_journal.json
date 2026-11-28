@@ -36,6 +36,13 @@
       "when": 1795825738336,
       "tag": "0004_practice_retake",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795894167053,
+      "tag": "0005_schema_sync_provider_apps_and_scrape_sources",
+      "breakpoints": true
     }
   ]
 }

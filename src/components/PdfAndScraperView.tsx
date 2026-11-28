@@ -756,11 +756,14 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     setAiSourcesLoading(true);
     setAiSourcesError(null);
     try {
-      const res = await fetch(`${import.meta.env.VITE_API_BASE || '/api/v1'}/ai/search-sources`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, board: newSourceBoard, career: newSourceCareer }),
-      });
+      const res = await fetch(
+        `${import.meta.env.VITE_API_BASE || '/api/v1'}/scraper/search-sources`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query, board: newSourceBoard, career: newSourceCareer }),
+        },
+      );
       if (!res.ok) throw new Error('Falha ao buscar fontes com IA.');
       const data = await res.json();
       setAiSourcesSuggested(data.sources ?? []);

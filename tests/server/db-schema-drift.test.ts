@@ -101,9 +101,22 @@ describeDb('contrato de schema do banco de desenvolvimento', () => {
         'question_reviews',
         'question_revisions',
         'user_question_state',
+        // Migration 0005_schema_sync_provider_apps_and_scrape_sources
+        'scrape_sources',
       ];
       expect(
         requiredTables.filter((table) => !presentTables.has(table)),
+        migrationHint,
+      ).toEqual([]);
+
+      // Colunas adicionadas pela migration 0005 (preset/applications em ai_providers)
+      const providerColumns = await pool.query<{ column_name: string }>(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'ai_providers'`,
+      );
+      const presentProviderColumns = new Set(providerColumns.rows.map((row) => row.column_name));
+      expect(
+        ['preset', 'applications'].filter((column) => !presentProviderColumns.has(column)),
         migrationHint,
       ).toEqual([]);
 
