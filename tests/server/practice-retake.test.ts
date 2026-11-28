@@ -109,6 +109,7 @@ describe('refazer questão como treino (ADR-0012)', () => {
     expect(attempts).toHaveLength(2);
     expect(attempts.map((attempt) => attempt.xpEarned)).toEqual([25, 0]);
     expect(attempts.map((attempt) => attempt.isPractice)).toEqual([false, true]);
+    expect(attempts.map((attempt) => attempt.isCurrent)).toEqual([false, true]);
   });
 
   it('reset não permite XP mesmo se a resposta anterior não pontuou', async () => {

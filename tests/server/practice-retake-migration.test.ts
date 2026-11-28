@@ -11,7 +11,7 @@ function migrationPath(file: string) {
 }
 
 describe('migração 0004 — refazer questão como treino', () => {
-  it('marca tentativas antigas pontuáveis como já creditadas', async () => {
+  it('marca tentativas legadas como creditadas e deixa uma única corrente', async () => {
     const pg = await PGlite.create();
     try {
       for (const file of [
@@ -53,22 +53,33 @@ describe('migração 0004 — refazer questão como treino', () => {
         })
         .returning();
       // SQL cru: as colunas de 0004 ainda não existem no banco legado.
-      await pg.query(
-        `insert into "question_attempts"
-          ("user_id", "question_id", "subject", "topic", "board", "selected_option", "is_correct", "time_spent_sec", "is_bookmarked", "created_at")
-          values ($1, $2, $3, $4, $5, $6, $7, 30, false, now())`,
-        [LEGACY_USER_ID, question.id, question.subject, question.topic, question.board, 'A', true],
-      );
+      for (const createdAt of ['2026-01-01T12:00:00Z', '2026-01-02T12:00:00Z']) {
+        await pg.query(
+          `insert into "question_attempts"
+            ("user_id", "question_id", "subject", "topic", "board", "selected_option", "is_correct", "time_spent_sec", "is_bookmarked", "created_at")
+            values ($1, $2, $3, $4, $5, $6, $7, 30, false, $8)`,
+          [
+            LEGACY_USER_ID,
+            question.id,
+            question.subject,
+            question.topic,
+            question.board,
+            'A',
+            true,
+            createdAt,
+          ],
+        );
+      }
 
       await pg.exec(fs.readFileSync(migrationPath('0004_practice_retake.sql'), 'utf8'));
 
       const result = await pg.query<{ xp_earned: number; is_current: boolean }>(
-        'select "xp_earned", "is_current" from "question_attempts" where "user_id" = $1',
+        'select "xp_earned", "is_current" from "question_attempts" where "user_id" = $1 order by "created_at"',
         [LEGACY_USER_ID],
       );
-      expect(result.rows).toHaveLength(1);
-      expect(result.rows[0].xp_earned).toBe(25);
-      expect(result.rows[0].is_current).toBe(true);
+      expect(result.rows).toHaveLength(2);
+      expect(result.rows.map((row) => row.xp_earned)).toEqual([25, 25]);
+      expect(result.rows.map((row) => row.is_current)).toEqual([false, true]);
     } finally {
       await pg.close();
     }

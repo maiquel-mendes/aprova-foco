@@ -376,6 +376,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         return next;
       });
       questionStartRef.current[questionId] = Date.now();
+      // O filtro correct/wrong deve removê-la e o unanswered deve trazê-la de volta.
+      await fetchQuestions();
       setFeedbackBanner('Resposta apagada. Refaça a questão como treino sem crédito de XP.');
       setResetTarget(null);
     } catch (err: any) {
@@ -788,8 +790,14 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setResetTarget(q)}
-                          disabled={!isOnline || resetting}
-                          title={!isOnline ? 'Disponível apenas online' : undefined}
+                          disabled={!isOnline || resetting || submittingId === q.id}
+                          title={
+                            !isOnline
+                              ? 'Disponível apenas online'
+                              : submittingId === q.id
+                                ? 'Aguarde a correção da resposta'
+                                : undefined
+                          }
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />

@@ -162,6 +162,21 @@ function mapQuestion(
 /** Contrato mínimo compartilhado por `db` e pela transação do Drizzle. */
 type QueryExecutor = Pick<ReturnType<typeof getPgDb>, 'select' | 'insert' | 'update' | 'execute'>;
 
+/**
+ * Serializa submit e reset da mesma questão. A ordem dos locks é fixa para
+ * evitar deadlock entre as duas operações.
+ */
+async function lockPracticePair(
+  executor: QueryExecutor,
+  userId: string,
+  questionId: string,
+): Promise<void> {
+  await executor.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${userId}), hashtext(${questionId}))`,
+  );
+  await executor.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+}
+
 async function awardAchievementIfMissing(
   userId: string,
   badgeKey: string,
@@ -1019,10 +1034,7 @@ export async function pgSubmitAttempt(
 
   await db.transaction(async (tx) => {
     // Serializa por questão e por usuário: duas abas não podem creditar XP duas vezes.
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtext(${userId}), hashtext(${payload.questionId}))`,
-    );
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+    await lockPracticePair(tx, userId, payload.questionId);
 
     const conditions = [eq(questionsTable.id, payload.questionId)];
     // Gabarito/comentário de itens em curadoria não podem vazar por UUID.
@@ -1075,6 +1087,18 @@ export async function pgSubmitAttempt(
     scored = canScoreQuestion(found) && !isPractice;
     xpEarned = scored ? (isCorrect ? 25 : 10) : 0;
 
+    // Apenas a tentativa mais recente é corrente, inclusive em reenvios sem reset.
+    await tx
+      .update(questionAttemptsTable)
+      .set({ isCurrent: false })
+      .where(
+        and(
+          eq(questionAttemptsTable.userId, userId),
+          eq(questionAttemptsTable.questionId, found.id),
+          eq(questionAttemptsTable.isCurrent, true),
+        ),
+      );
+
     await tx.insert(questionAttemptsTable).values({
       userId,
       questionId: found.id,
@@ -1088,6 +1112,7 @@ export async function pgSubmitAttempt(
       isBookmarked: effectiveBookmark,
       xpEarned,
       isPractice,
+      isCurrent: true,
     });
 
     await tx
@@ -1146,48 +1171,54 @@ export async function pgResetQuestionAnswer(
   viewerRole?: string,
 ): Promise<{ ok: true }> {
   const db = getPgDb();
-  const conditions = [eq(questionsTable.id, questionId)];
-  if (viewerRole !== 'admin' && viewerRole !== 'editor') {
-    conditions.push(eq(questionsTable.status, 'approved'));
-  }
-  const [question] = await db
-    .select({ id: questionsTable.id })
-    .from(questionsTable)
-    .where(and(...conditions))
-    .limit(1);
-  if (!question) throw new Error('Questão não encontrada.');
+  await db.transaction(async (tx) => {
+    // Mesmos locks do submit, na mesma ordem: reset e resposta não podem
+    // interleavar e deixar uma tentativa corrente após o reset (ADR-0012).
+    await lockPracticePair(tx, userId, questionId);
 
-  await db
-    .update(questionAttemptsTable)
-    .set({ isCurrent: false })
-    .where(
-      and(
-        eq(questionAttemptsTable.userId, userId),
-        eq(questionAttemptsTable.questionId, question.id),
-        eq(questionAttemptsTable.isCurrent, true),
-      ),
-    );
+    const conditions = [eq(questionsTable.id, questionId)];
+    if (viewerRole !== 'admin' && viewerRole !== 'editor') {
+      conditions.push(eq(questionsTable.status, 'approved'));
+    }
+    const [question] = await tx
+      .select({ id: questionsTable.id })
+      .from(questionsTable)
+      .where(and(...conditions))
+      .limit(1);
+    if (!question) throw new Error('Questão não encontrada.');
 
-  await db
-    .insert(userQuestionStateTable)
-    .values({
-      userId,
-      questionId: question.id,
-      isCorrect: false,
-      isBookmarked: false,
-      attemptCount: 0,
-      lastSelectedOption: null,
-      isReset: true,
-    })
-    .onConflictDoUpdate({
-      target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
-      set: {
+    await tx
+      .update(questionAttemptsTable)
+      .set({ isCurrent: false })
+      .where(
+        and(
+          eq(questionAttemptsTable.userId, userId),
+          eq(questionAttemptsTable.questionId, question.id),
+          eq(questionAttemptsTable.isCurrent, true),
+        ),
+      );
+
+    await tx
+      .insert(userQuestionStateTable)
+      .values({
+        userId,
+        questionId: question.id,
         isCorrect: false,
+        isBookmarked: false,
+        attemptCount: 0,
         lastSelectedOption: null,
         isReset: true,
-        updatedAt: new Date(),
-      },
-    });
+      })
+      .onConflictDoUpdate({
+        target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
+        set: {
+          isCorrect: false,
+          lastSelectedOption: null,
+          isReset: true,
+          updatedAt: new Date(),
+        },
+      });
+  });
 
   return { ok: true };
 }
