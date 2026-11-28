@@ -237,6 +237,7 @@ describe('scrapeOfficialPortalQuestions', () => {
             sourceUrl: 'https://www.cebraspe.org.br/concursos',
             board: 'Cebraspe',
             career: 'Tribunais',
+            quantity: undefined,
           },
           fakeFetch([
             new Response(null, {

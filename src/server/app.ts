@@ -23,7 +23,11 @@ import { PdfValidationError, validatePdfBuffer } from './pdf-validation.ts';
 import { sanitizePromptData } from './prompt-safety.ts';
 import { API_RATE_LIMIT_RULES, createRateLimiter, createSessionRateLimiter } from './rate-limit.ts';
 import { createV1Router } from './routes/v1.ts';
-import { OFFICIAL_PORTAL_PRESETS, scrapeOfficialPortalQuestions } from './scraper.ts';
+import {
+  OFFICIAL_PORTAL_PRESETS,
+  scrapeMultipleSources,
+  scrapeOfficialPortalQuestions,
+} from './scraper.ts';
 
 export interface ChatClientMeta {
   ws: WebSocket;
@@ -240,26 +244,68 @@ export function createAppServer(): AppServerBundle {
     requireRole('admin'),
     async (req: AuthRequest, res): Promise<void> => {
       try {
-        const { sourceName, sourceUrl, board, career } = req.body ?? {};
+        const body = req.body ?? {};
+
+        // Suporte a múltiplas fontes em paralelo (formato novo) ou fonte única (formato antigo).
+        const sources = body.sources
+          ? Array.isArray(body.sources)
+            ? body.sources
+            : [body.sources]
+          : null;
+
+        if (sources && sources.length > 0) {
+          const srcs = sources as Array<{
+            sourceName?: unknown;
+            sourceUrl?: unknown;
+            board?: unknown;
+            career?: unknown;
+            quantity?: unknown;
+          }>;
+          const paramsList = srcs.map((s) => ({
+            sourceName: String(s.sourceName || 'Portal Oficial'),
+            sourceUrl: String(s.sourceUrl || ''),
+            board: String(s.board || ''),
+            career: String(s.career || ''),
+            quantity: s.quantity as number | undefined,
+          }));
+
+          if (paramsList.some((p) => !p.sourceUrl || !p.board || !p.career)) {
+            res.status(400).json({ error: 'Cada fonte precisa de URL, banca e carreira.' });
+            return;
+          }
+
+          const result = await scrapeMultipleSources(paramsList);
+          res.json({
+            mode: 'multiple',
+            totalQuestions: result.totalQuestions,
+            results: result.results,
+          });
+          return;
+        }
+
+        // Formato antigo: fonte única
+        const { sourceName, sourceUrl, board, career } = body;
         if (!sourceUrl || !board || !career) {
           res.status(400).json({ error: 'Informe URL oficial, banca e carreira.' });
           return;
         }
 
-        const result = await scrapeOfficialPortalQuestions({
+        const scrapeResult = await scrapeOfficialPortalQuestions({
           sourceName: String(sourceName || 'Portal Oficial'),
           sourceUrl: String(sourceUrl),
           board: String(board),
           career: String(career),
+          quantity: undefined,
         });
 
         res.json({
+          mode: 'single',
           sourceName: String(sourceName || 'Portal Oficial'),
           sourceUrl: String(sourceUrl),
           board: String(board),
           career: String(career),
-          summary: result.summary,
-          questions: result.questions,
+          summary: scrapeResult.summary,
+          questions: scrapeResult.questions,
         });
       } catch (error: any) {
         console.error('Scrape job failed:', error);

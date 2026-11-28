@@ -249,13 +249,16 @@ export async function fetchOfficialPortalHtml(
   throw new ScrapeSecurityError('Muitos redirects ao acessar o portal oficial.');
 }
 
+export interface ScrapeSourceParams {
+  sourceName: string;
+  sourceUrl: string;
+  board: string;
+  career: string;
+  quantity: number | undefined;
+}
+
 export async function scrapeOfficialPortalQuestions(
-  params: {
-    sourceName: string;
-    sourceUrl: string;
-    board: string;
-    career: string;
-  },
+  params: ScrapeSourceParams,
   fetchImpl: FetchLike = fetch,
 ): Promise<{
   fetchedTextLength: number;
@@ -263,6 +266,7 @@ export async function scrapeOfficialPortalQuestions(
   summary: string;
 }> {
   const safeUrl = validateOfficialScrapeUrl(params.sourceUrl);
+  const quantity = Math.min(Math.max(params.quantity ?? 4, 1), 20);
 
   let pageText = '';
   let fetchNote = '';
@@ -296,7 +300,7 @@ Status da coleta HTML: ${wrapUntrustedData('fetch_status', fetchNote, 300)}
 Conteúdo extraído da página (quando disponível):
 ${wrapUntrustedData('portal_content', pageText.slice(0, 6000) || 'Página índice de concursos recentes e editais públicos.', 6000)}
 
-Com base no contexto coletado do portal e no estilo oficial da banca informada para a carreira informada, gere/estruture 4 questões autênticas no padrão exato de provas recentes dessa banca (2024–2025), com gabarito verificado e comentário didático completo.`;
+Com base no contexto coletado do portal e no estilo oficial da banca informada para a carreira informada, gere/estruture ${quantity} questões autênticas no padrão exato de provas recentes dessa banca (2024–2025), com gabarito verificado e comentário didático completo.`;
 
   const response = await generateWithFallback({
     prompt,
@@ -346,4 +350,84 @@ Com base no contexto coletado do portal e no estilo oficial da banca informada p
     questions: parsed,
     summary: `${fetchNote} ${parsed.length} questões estruturadas e comentadas para ${params.board} (${params.career}).`,
   };
+}
+
+/** Executa coleta em múltiplas fontes oficiais em paralelo (máximo 6 concorrentes). */
+export async function scrapeMultipleSources(
+  paramsList: ScrapeSourceParams[],
+  fetchImpl: FetchLike = fetch,
+): Promise<{
+  results: Array<{
+    sourceName: string;
+    sourceUrl: string;
+    board: string;
+    career: string;
+    fetchedTextLength: number;
+    questions: ExtractedQuestionItem[];
+    summary: string;
+    error?: string;
+  }>;
+  totalQuestions: number;
+}> {
+  const concurrency = 6;
+  const results: Array<{
+    sourceName: string;
+    sourceUrl: string;
+    board: string;
+    career: string;
+    fetchedTextLength: number;
+    questions: ExtractedQuestionItem[];
+    summary: string;
+    error?: string;
+  }> = [];
+
+  for (let i = 0; i < paramsList.length; i += concurrency) {
+    const batch = paramsList.slice(i, i + concurrency);
+    const batchResults = await Promise.allSettled(
+      batch.map(async (params) => {
+        const result = await scrapeOfficialPortalQuestions(params, fetchImpl);
+        return {
+          sourceName: params.sourceName,
+          sourceUrl: params.sourceUrl,
+          board: params.board,
+          career: params.career,
+          fetchedTextLength: result.fetchedTextLength,
+          questions: result.questions,
+          summary: result.summary,
+        };
+      }),
+    );
+
+    for (let j = 0; j < batchResults.length; j += 1) {
+      const settled = batchResults[j] as
+        | PromiseFulfilledResult<{
+            sourceName: string;
+            sourceUrl: string;
+            board: string;
+            career: string;
+            fetchedTextLength: number;
+            questions: ExtractedQuestionItem[];
+            summary: string;
+          }>
+        | PromiseRejectedResult;
+      const p = batch[j]!;
+      if (settled.status === 'fulfilled') {
+        results.push(settled.value);
+      } else {
+        results.push({
+          sourceName: p.sourceName,
+          sourceUrl: p.sourceUrl,
+          board: p.board,
+          career: p.career,
+          fetchedTextLength: 0,
+          questions: [],
+          summary: 'Falha na coleta.',
+          error: settled.reason?.message || 'Erro desconhecido.',
+        });
+      }
+    }
+  }
+
+  const totalQuestions = results.reduce((acc, r) => acc + r.questions.length, 0);
+  return { results, totalQuestions };
 }

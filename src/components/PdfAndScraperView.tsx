@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Trash2,
   Users,
+  Zap,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../lib/api';
@@ -258,6 +259,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   const [customSourceUrl, setCustomSourceUrl] = useState('https://www.cebraspe.org.br/concursos');
   const [customBoard, setCustomBoard] = useState('Cebraspe');
   const [customCareer, setCustomCareer] = useState('Tribunais');
+  const [scrapeQuantity, setScrapeQuantity] = useState<number>(4);
   const [runningScrapeId, setRunningScrapeId] = useState<string | null>(null);
   const [scrapedPreview, setScrapedPreview] = useState<QuestionItem[]>([]);
 
@@ -524,10 +526,20 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
   const handleRunScraper = async (payload: {
     id: string;
-    sourceName: string;
-    sourceUrl: string;
-    board: string;
-    career: string;
+    sourceName?: string;
+    sourceUrl?: string;
+    board?: string;
+    career?: string;
+    quantity?: number;
+    mode?: 'single' | 'multiple';
+    sources?: Array<{
+      id: string;
+      sourceName: string;
+      sourceUrl: string;
+      board: string;
+      career: string;
+      quantity?: number;
+    }>;
   }) => {
     if (actionLocks.current.has('scraper:run')) return;
     actionLocks.current.add('scraper:run');
@@ -535,13 +547,68 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
+      const body: {
+        mode?: 'single' | 'multiple';
+        sources?: Array<{
+          sourceName: string;
+          sourceUrl: string;
+          board: string;
+          career: string;
+          quantity?: number;
+        }>;
+        sourceName?: string;
+        sourceUrl?: string;
+        board?: string;
+        career?: string;
+        quantity?: number;
+      } = {};
+
+      if (payload.mode === 'multiple' && payload.sources && payload.sources.length > 1) {
+        body.mode = 'multiple';
+        body.sources = payload.sources.map((s) => ({
+          sourceName: s.sourceName,
+          sourceUrl: s.sourceUrl,
+          board: s.board,
+          career: s.career,
+          quantity: s.quantity ?? scrapeQuantity,
+        }));
+      } else {
+        body.sourceName = payload.sourceName ?? '';
+        body.sourceUrl = payload.sourceUrl ?? '';
+        body.board = payload.board ?? '';
+        body.career = payload.career ?? '';
+        body.quantity = payload.quantity ?? scrapeQuantity;
+      }
+
       const scraped = await apiFetch<{
-        sourceName: string;
-        sourceUrl: string;
-        board: string;
-        career: string;
-        summary: string;
-        questions: {
+        mode: string;
+        sourceName?: string;
+        sourceUrl?: string;
+        board?: string;
+        career?: string;
+        summary?: string;
+        totalQuestions?: number;
+        results?: Array<{
+          sourceName: string;
+          sourceUrl: string;
+          board: string;
+          career: string;
+          fetchedTextLength: number;
+          questions: {
+            subject: string;
+            topic: string;
+            organ: string;
+            difficulty: string;
+            questionType: 'multiple_choice' | 'true_false';
+            statement: string;
+            options: { key: string; text: string }[];
+            correctOption: string;
+            commentary: string;
+          }[];
+          summary: string;
+          error?: string;
+        }>;
+        questions?: {
           subject: string;
           topic: string;
           organ: string;
@@ -554,24 +621,49 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         }[];
       }>('/api/scraper/run', {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify(body),
       });
 
-      const saved = await repos.scraper.saveScraped(user.uid, {
-        sourceName: scraped.sourceName,
-        sourceUrl: scraped.sourceUrl,
-        board: scraped.board,
-        career: scraped.career,
-        summary: scraped.summary,
-        questions: scraped.questions,
-      });
+      if (scraped.mode === 'multiple' && scraped.results) {
+        let total = 0;
+        for (const result of scraped.results) {
+          total += result.questions.length;
+          await repos.scraper.saveScraped(user.uid, {
+            sourceName: result.sourceName,
+            sourceUrl: result.sourceUrl,
+            board: result.board,
+            career: result.career,
+            summary: result.summary,
+            questions: result.questions,
+          });
+        }
+        setScrapedPreview([]);
+        setStatusMsg(
+          `Coleta múltipla finalizada: ${scraped.totalQuestions ?? total} questões incorporadas de ${scraped.results.length} fontes.`,
+        );
+        onQuestionsAdded();
+        await loadMetadata();
+      } else {
+        const srcName = payload.sourceName ?? '';
+        const srcUrl = payload.sourceUrl ?? '';
+        const srcBoard = payload.board ?? '';
+        const srcCareer = payload.career ?? '';
+        const saved = await repos.scraper.saveScraped(user.uid, {
+          sourceName: scraped.sourceName ?? srcName,
+          sourceUrl: scraped.sourceUrl ?? srcUrl,
+          board: scraped.board ?? srcBoard,
+          career: scraped.career ?? srcCareer,
+          summary: scraped.summary ?? '',
+          questions: scraped.questions ?? [],
+        });
 
-      setScrapedPreview(saved.questions);
-      setStatusMsg(
-        `Coleta finalizada: ${saved.insertedCount} questões incorporadas ao banco a partir de ${payload.sourceName}.`,
-      );
-      onQuestionsAdded();
-      await loadMetadata();
+        setScrapedPreview(saved.questions);
+        setStatusMsg(
+          `Coleta finalizada: ${saved.insertedCount} questões incorporadas ao banco a partir de ${srcName || 'fonte oficial'}.`,
+        );
+        onQuestionsAdded();
+        await loadMetadata();
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Erro ao executar coleta oficial.');
     } finally {
@@ -1269,6 +1361,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                           sourceUrl: src.url,
                           board: src.board,
                           career: src.career,
+                          quantity: scrapeQuantity,
                         })
                       }
                       className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 dark:bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-blue-700 disabled:opacity-50 transition-colors cursor-pointer"
@@ -1279,6 +1372,33 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                         <Globe className="w-3.5 h-3.5" />
                       )}
                       {runningScrapeId === src.id ? 'Coletando...' : 'Executar Coleta Agora'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={runningScrapeId !== null || sources.length <= 1}
+                      onClick={() =>
+                        handleRunScraper({
+                          id: 'multi',
+                          mode: 'multiple',
+                          sources: sources.map((s) => ({
+                            id: s.id,
+                            sourceName: s.name,
+                            sourceUrl: s.url,
+                            board: s.board,
+                            career: s.career,
+                            quantity: scrapeQuantity,
+                          })),
+                        })
+                      }
+                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      {runningScrapeId === 'multi' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Zap className="w-3.5 h-3.5" />
+                      )}
+                      {runningScrapeId === 'multi' ? 'Paralelo...' : 'Rodar Todas em Paralelo'}
                     </button>
                   </div>
                 ))}
@@ -1314,6 +1434,17 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                     <option value="Vunesp">Vunesp</option>
                     <option value="Cesgranrio">Cesgranrio</option>
                   </select>
+                  <input
+                    type="number"
+                    value={scrapeQuantity}
+                    onChange={(e) =>
+                      setScrapeQuantity(Math.min(Math.max(Number(e.target.value) || 1, 1), 20))
+                    }
+                    min="1"
+                    max="20"
+                    placeholder="qtd."
+                    className="md:col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm"
+                  />
                   <button
                     type="button"
                     disabled={runningScrapeId !== null}
@@ -1324,6 +1455,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                         sourceUrl: customSourceUrl,
                         board: customBoard,
                         career: customCareer,
+                        quantity: scrapeQuantity,
                       })
                     }
                     className="md:col-span-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
