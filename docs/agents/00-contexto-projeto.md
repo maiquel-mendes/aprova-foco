@@ -160,7 +160,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 | Item | Situação |
 |---|---|
 | Testes | Vitest 5.1.2 com `vitest.config.ts` + `tests/setup.ts` (ingest opcional de `console.error/warn` via `DEV_LOG_INGEST_URL`) e script `test:watch`; suítes cobrem scraper, extração de PDF, auth puro, claims do Better Auth em PGlite, roteador de IA, cifragem de chaves, descoberta de modelos, repositório e rotas admin de providers, rate limit, HTTP/WS e buffer de logs de dev. PGlite aplica `0000`/`0001`/`0002` com `AI_PROVIDER_ENCRYPTION_SECRET` determinístico de teste; sem servidor Postgres, rede externa ou segredos reais |
-| Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`), mas `tsconfig.json` **sem `strict`** |
+| Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`) com `strict` ativo em `tsconfig.json` (`strictNullChecks`, `noUncheckedIndexedAccess`, `noImplicitReturns`, `noFallthroughCasesInSwitch`, `noUnusedLocals`, `noUnusedParameters`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `forceConsistentCasingInFileNames`) |
 | Biome | `biome.json` substitui ESLint/Prettier; `src/**` passa a ser lintado. Regras `noExplicitAny`, `noNonNullAssertion`, `useImportType`, `noLabelWithoutControl` etc. estão desligadas até limpeza incremental |
 | CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` |
 | Git hooks | Husky 9 instalado via `prepare`; `pre-commit` roda `lint-staged` + typecheck, `commit-msg` valida Conventional Commits e `pre-push` roda check/typecheck/test/build. Config em `.husky/`, `.lintstagedrc.json` e `commitlint.config.js` |
@@ -185,7 +185,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 7. ~~`correctOption`/`commentary` enviados ao cliente em `GET /api/v1/questions`~~ decisão de produto registrada: gabarito e comentário ficam visíveis a usuários autenticados porque o estudo offline e o tutor IA dependem deles; rotas de leitura exigem `requireAuth` e a escrita editorial exige `requireRole('admin','editor')`.
 8. ~~Provedores de IA com `baseUrl` arbitrária e credenciais apenas em env (SSRF e vazamento)~~ resolvido (ADR-0004, ADR-0005 e ADR-0006): `baseUrl` digitado revalidado no servidor e na chamada; loopback fora do preset Ollama exige opt-in explícito em `AI_PROVIDER_LOCAL_BASE_URLS` (URLs exatas, sem curinga); chave colada no painel e salva como ciphertext AES-256-GCM, `AI_PROVIDER_ENCRYPTION_SECRET` obrigatório, snapshot sem chave/ciphertext (somente `configured` e `keyHint`), descoberta admin-only com cota própria, limites de provedores e de tentativas, redator de segredos em mensagens.
 9. Rate limit em memória é por instância: em múltiplas réplicas cada processo tem sua própria janela. Para produção com balanceador, migrar para contador compartilhado (ex.: Redis) se a pressão exigir.
-10. `strict` desligado; Biome já cobre `src/**`, mas algumas regras seguem desligadas até limpeza incremental.
+10. `strict` ligado em `tsconfig.json`; Biome já cobre `src/**`, mas algumas regras seguem desligadas até limpeza incremental.
 
 ---
 
