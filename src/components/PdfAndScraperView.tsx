@@ -622,10 +622,13 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     }
   };
 
-  const openProviderModal = (provider: AiProviderItem | null) => {
+  const openProviderModal = async (provider: AiProviderItem | null) => {
     setEditingProvider(provider);
-    setProviderModalOpen(true);
     setErrorMsg(null);
+    if (!providerPresets) {
+      await loadProviders();
+    }
+    setProviderModalOpen(true);
   };
 
   const handleDiscoverProviderModels = (input: {
