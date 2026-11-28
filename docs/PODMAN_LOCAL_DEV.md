@@ -163,3 +163,38 @@ Para apontar o frontend para uma API própria hospedada em outro servidor:
    VITE_API_BASE_URL="https://api.seudominio.com"
    ```
 3. Se servir o backend Node incluído em domínio separado, configure também `CORS_ORIGIN="https://app.seudominio.com"`.
+
+---
+
+## 7. Rodar no GitHub Codespace
+
+O repositório traz `.devcontainer/devcontainer.json` e `.devcontainer/docker-compose.yml`. O overlay reaproveita o serviço `db` do `compose.yaml` da raiz (Postgres 16) e cria um workspace com **Node 22**. A raiz do repositório é montada em `/workspaces`, que é o `workspaceFolder` — é ali que os scripts de ciclo de vida e o terminal são executados. O serviço `app` do perfil `full` não é iniciado: o código roda em modo desenvolvimento dentro do Codespace.
+
+1. No GitHub, abra o repositório e escolha **Code → Codespaces → Create codespace on main**.
+2. O Codespace monta a raiz do repositório em `/workspaces`, instala as dependências (`npm ci`), sobe o Postgres e aplica as migrações versionadas (`npx drizzle-kit migrate`). A porta **3000** é encaminhada automaticamente. A migração usa a `DATABASE_URL` configurada no serviço `app-dev` do Compose, então não depende do `.env` para rodar.
+3. Crie o `.env` na raiz do workspace (`/workspaces`) com os segredos e a URL pública encaminhada pelo Codespace:
+
+   ```env
+   DATABASE_URL="postgres://aprovafoco:aprovafoco_dev_local@db:5432/aprovafoco"
+   AUTH_SECRET="gere_com_openssl_rand_hex_32"
+   AI_PROVIDER_ENCRYPTION_SECRET="gere_outro_valor_com_openssl_rand_hex_32"
+   APP_URL="https://NOME-DO-CODESPACE-3000.app.github.dev"
+   CORS_ORIGIN="https://NOME-DO-CODESPACE-3000.app.github.dev"
+   ```
+
+   Substitua `NOME-DO-CODESPACE` pelo nome real exibido pelo GitHub e ajuste o domínio se a sua organização usar outro domínio de port forwarding. `AUTH_SECRET` e `AI_PROVIDER_ENCRYPTION_SECRET` são obrigatórios e nunca devem ser versionados — `.env*` está no `.gitignore`. Se o proxy do Codespace substituir o IP do cliente e você depender de rate limit por IP, defina `TRUST_PROXY_HOPS=1`.
+4. Suba a aplicação:
+
+   ```bash
+   npm run dev
+   ```
+
+5. Acesse a URL encaminhada da porta 3000. O primeiro cadastro elege o administrador; para fixar outro e-mail, defina `BOOTSTRAP_ADMIN_EMAIL` no `.env` antes do primeiro cadastro.
+
+As migrações já rodam no `postStartCommand` com a `DATABASE_URL` do container. Se você alterar o `.env` depois da criação, reinicie o Codespace (ou reaplique manualmente) para que o servidor releia os valores:
+
+```bash
+npx drizzle-kit migrate
+```
+
+> **Diferenças em relação ao Podman:** dentro do Codespace o host do banco é `db`, não `localhost`. URLs de provedores locais apontam para o próprio container `app-dev`; se quiser usar um serviço vizinho, use o nome do serviço na rede do compose. Google OAuth e `GEMINI_API_KEY` seguem opcionais. O log de dev (`DEV_LOGS`) funciona normalmente porque o container roda com `NODE_ENV` de desenvolvimento.

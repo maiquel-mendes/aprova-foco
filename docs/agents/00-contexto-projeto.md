@@ -67,7 +67,8 @@ src/
                             # repositories/{PostgresRepository,postgres}.ts, routes/v1.ts
 ├── server/app.ts           # factory createAppServer(): Express + /api/* + /ws
 server.ts                   # entrypoint: bootstrap, Vite/static e listen
-docs/PODMAN_LOCAL_DEV.md    # único guia operacional existente
+.devcontainer/              # Codespace: Node 22 + Postgres 16 via overlay do compose.yaml
+docs/PODMAN_LOCAL_DEV.md    # único guia operacional existente (Podman e Codespace)
 docs/adr/                   # decisões arquiteturais (ADR-0001 a 0013; 0004, 0006 e 0009 supersetados)
 docs/agents/                # especificações canônicas dos agentes
 AGENTS.md                   # ponto de entrada automático para qualquer harness

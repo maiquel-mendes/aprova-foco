@@ -1,0 +1,16 @@
+{
+  "name": "AprovaFoco (Node 22 + Postgres 16)",
+  "dockerComposeFile": ["../compose.yaml", "docker-compose.yml"],
+  "service": "app-dev",
+  "workspaceFolder": "/workspaces",
+  "shutdownAction": "stopCompose",
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": {
+      "label": "AprovaFoco",
+      "onAutoForward": "notify"
+    }
+  },
+  "postCreateCommand": "npm ci",
+  "postStartCommand": "npx drizzle-kit migrate"
+}
