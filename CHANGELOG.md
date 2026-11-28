@@ -6,6 +6,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), e o pr
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-27
+
 ### Added
 
 - Página de perfil com dados, preferências, editais e assinatura; menu do avatar com Assinatura, Perfil, Painel e Sair (ADR-0011).
@@ -65,5 +67,6 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), e o pr
 - Rotas de curadoria exigem sessão e papel `admin`/`editor`; o papel é derivado da sessão, nunca do corpo da requisição.
 - Ingestão por PDF e scraper tratam arquivos, redirecionamentos e conteúdo externo como não confiáveis.
 
-[Unreleased]: https://github.com/maiquel-mendes/aprova-foco/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/maiquel-mendes/aprova-foco/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/maiquel-mendes/aprova-foco/releases/tag/v0.2.1
 [0.2.0]: https://github.com/maiquel-mendes/aprova-foco/releases/tag/v0.2.0
