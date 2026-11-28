@@ -48,6 +48,7 @@ export function decryptProviderKey(stored: string | null | undefined): string | 
   if (parts.length !== 4) return null;
   try {
     const [magic, iv, tag, ciphertext] = parts.map((part) => Buffer.from(part, 'base64url'));
+    if (!magic || !iv || !tag || !ciphertext) return null;
     if (magic.length !== MAGIC.length || !timingSafeEqual(magic, MAGIC)) return null;
     if (iv.length !== IV_BYTES || tag.length !== TAG_BYTES || ciphertext.length === 0) return null;
     const decipher = createDecipheriv('aes-256-gcm', key, iv);
@@ -65,8 +66,10 @@ export function providerKeyHint(plaintext: string): string {
 }
 
 /**
- * Chave efetiva usada nas chamadas: ciphertext salvo pelo admin. O único fallback
- * via env é o provedor sintético legado `gemini-env`, que nunca persiste no banco.
+ * Chave efetiva usada nas chamadas: ciphertext salvo pelo admin. Retorna null
+ * quando o provedor não tem chave (ex.: Ollama, roteador local sem auth). O
+ * único fallback via env é o provedor sintético legado `gemini-env`, que nunca
+ * persiste no banco.
  */
 export type ProviderWithKey = AiProviderItem & { apiKeyCiphertext?: string | null };
 

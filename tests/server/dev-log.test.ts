@@ -102,7 +102,7 @@ describe('buffer de logs de desenvolvimento', () => {
       pushDevLog({ message: `evento-${index}`, source: 'test' });
     }
     expect(listDevLogs()).toHaveLength(400);
-    expect(listDevLogs()[0].message).toBe('evento-5');
+    expect(listDevLogs()[0]!.message).toBe('evento-5');
     expect(listener).toHaveBeenCalledTimes(405);
     unsubscribe();
   });

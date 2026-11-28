@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import type {
+  AiGenerationRequest,
   AiProviderItem,
   AiProviderKind,
   AiProviderModelsResult,
@@ -9,22 +10,17 @@ import { getPostgresServerRepositories } from '../repositories/PostgresRepositor
 import { pgRecordAiProviderTest } from '../repositories/postgres.ts';
 import {
   getCachedAiProviders,
+  getProviderPreset,
   isAllowedBaseUrl,
   MAX_FALLBACK_ATTEMPTS,
+  PROVIDER_PRESETS_WITHOUT_KEY,
+  PROVIDER_UNHEALTHY_FOR_MS,
   redactSecrets,
   toJsonSchema,
 } from './provider-config.ts';
 import { resolveProviderApiKey } from './provider-key.ts';
 
 export type AiContentPart = { text: string } | { inlineData: { mimeType: string; data: string } };
-
-export interface AiGenerationRequest {
-  prompt: string;
-  systemInstruction?: string;
-  parts?: AiContentPart[];
-  jsonSchema?: unknown;
-  maxOutputTokens?: number;
-}
 
 export interface AiGenerationResult {
   text: string;
@@ -69,6 +65,8 @@ function envProvider(): AiProviderItem {
     kind: 'gemini',
     model: DEFAULT_MODEL,
     baseUrl: null,
+    preset: null,
+    applications: [],
     keyHint: null,
     tier: 'free',
     priority: 0,
@@ -198,12 +196,18 @@ async function callOpenAiCompatible(
   if (request.jsonSchema) body.response_format = { type: 'json_object' };
   if (request.maxOutputTokens) body.max_tokens = request.maxOutputTokens;
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  // Provedores/router sem chave (ex.: Ollama local, Omniroute sem auth) não
+  // enviam Authorization; apenas provedores com chave configurada usam Bearer.
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+
   const response = await fetch(`${provider.baseUrl}/chat/completions`, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
+    headers,
     body: JSON.stringify(body),
     signal,
     // Nunca segue redirects: uma origem allowlistada não pode redirecionar o
@@ -239,18 +243,43 @@ async function callOpenAiCompatible(
   return text;
 }
 
+/** Provedores que falharam nas tentativas recentes, com timestamp de recuperação. */
+const unhealthyProviders = new Map<string, number>();
+
+/** Marca um provedor como indisponível temporariamente (health-aware). */
+function markProviderUnhealthy(slug: string): void {
+  unhealthyProviders.set(slug, Date.now() + PROVIDER_UNHEALTHY_FOR_MS);
+}
+
+/** Remove a quarentena de provedores cujo tempo já expirou. */
+function clearExpiredUnhealthy(): void {
+  const now = Date.now();
+  for (const [slug, until] of unhealthyProviders) {
+    if (until <= now) unhealthyProviders.delete(slug);
+  }
+}
+
+function isProviderUnhealthy(slug: string): boolean {
+  const until = unhealthyProviders.get(slug);
+  return Boolean(until && until > Date.now());
+}
+
 async function callProvider(
   provider: AiProviderItem,
   request: AiGenerationRequest,
 ): Promise<string> {
   const apiKey = resolveProviderApiKey(provider);
-  if (!apiKey) throw new Error('Chave não configurada para este provedor.');
+  // Provedores/router sem chave (ex.: Ollama local, Omniroute sem auth) não
+  // exigem apiKey; apenas provedores que a exigem lançam erro quando ausente.
+  if (!apiKey && !PROVIDER_PRESETS_WITHOUT_KEY.has(provider.preset ?? '')) {
+    throw new Error('Chave não configurada para este provedor.');
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), provider.timeoutMs || DEFAULT_TIMEOUT_MS);
   try {
     if (provider.kind === 'gemini') {
-      return await callGemini(provider, apiKey, request, controller.signal);
+      return await callGemini(provider, apiKey as string, request, controller.signal);
     }
     // Revalida na chamada: uma linha alterada diretamente no banco não pode virar SSRF.
     if (
@@ -258,25 +287,46 @@ async function callProvider(
       provider.baseUrl &&
       isAllowedBaseUrl(provider.baseUrl)
     ) {
-      return await callOpenAiCompatible(provider, apiKey, request, controller.signal);
+      return await callOpenAiCompatible(provider, apiKey ?? '', request, controller.signal);
     }
     throw new Error('Configuração de provedor inválida.');
   } catch (error) {
-    throw new Error(errorMessage(error, 'Falha na chamada do provedor.', [apiKey]));
+    markProviderUnhealthy(provider.slug);
+    throw new Error(errorMessage(error, 'Falha na chamada do provedor.', apiKey ? [apiKey] : []));
   } finally {
     clearTimeout(timeout);
   }
 }
 
-/** Tenta cada provedor elegível uma vez; falha transitória avança para o próximo. */
+/**
+ * Tenta cada provedor elegível uma vez; falha transitória avança para o próximo.
+ * Health-aware: provedores em quarentena são pulados. Filtro por aplicação:
+ * quando informado, considera somente provedores que atendem aquela aplicação
+ * (ou que não restringem aplicações).
+ */
 export async function generateWithFallback(
   request: AiGenerationRequest,
 ): Promise<AiGenerationResult> {
+  clearExpiredUnhealthy();
   const needsInlinePdf = Boolean(request.parts?.some((part) => 'inlineData' in part));
-  const eligible = orderAiProviders(await resolveAiProviders()).filter(
+  let eligible = orderAiProviders(await resolveAiProviders()).filter(
     (provider) => !needsInlinePdf || provider.kind === 'gemini',
   );
-  const providers = eligible.slice(0, MAX_FALLBACK_ATTEMPTS);
+  // Filtro por aplicação: respeita provedores que declaram aplicações específicas.
+  if (request.application) {
+    const app = String(request.application).toLowerCase();
+    eligible = eligible.filter(
+      (provider) =>
+        !provider.applications ||
+        provider.applications.length === 0 ||
+        provider.applications.includes(app),
+    );
+  }
+  // Pulando provedores em quarentena (health-aware), mas mantém eles como último
+  // recurso se todos estiverem doentes.
+  const healthy = eligible.filter((provider) => !isProviderUnhealthy(provider.slug));
+  const candidates = healthy.length > 0 ? healthy : eligible;
+  const providers = candidates.slice(0, MAX_FALLBACK_ATTEMPTS);
   if (providers.length === 0) {
     throw new Error(
       needsInlinePdf
@@ -288,6 +338,7 @@ export async function generateWithFallback(
   let lastError = 'Nenhum provedor respondeu.';
   for (let index = 0; index < providers.length; index += 1) {
     const provider = providers[index];
+    if (!provider) continue;
     const startedAt = Date.now();
     try {
       const text = await callProvider(provider, request);
@@ -316,6 +367,8 @@ export async function generateWithFallback(
 export async function testAiProvider(id: string): Promise<AiProviderTestResult> {
   const provider = await getPostgresServerRepositories().aiProviders.findById(id);
   if (!provider) throw new Error('Provedor não encontrado.');
+  const providerSlug = provider.slug;
+  const providerModel = provider.model;
 
   const startedAt = Date.now();
   try {
@@ -327,15 +380,15 @@ export async function testAiProvider(id: string): Promise<AiProviderTestResult> 
     }
     const latencyMs = Date.now() - startedAt;
     await pgRecordAiProviderTest(id, 'ok', latencyMs, null);
-    return { ok: true, provider: provider.slug, model: provider.model, latencyMs };
+    return { ok: true, provider: providerSlug, model: providerModel, latencyMs };
   } catch (error) {
     const message = errorMessage(error);
     const latencyMs = Date.now() - startedAt;
     await pgRecordAiProviderTest(id, 'error', latencyMs, message);
     return {
       ok: false,
-      provider: provider.slug,
-      model: provider.model,
+      provider: providerSlug,
+      model: providerModel,
       latencyMs,
       error: message,
     };
@@ -377,9 +430,18 @@ export async function discoverProviderModels(raw: unknown): Promise<AiProviderMo
   if (kind !== 'gemini' && kind !== 'openai_compatible') {
     throw new Error('Tipo de provedor inválido.');
   }
+  const presetRaw = String(data.preset ?? '');
+  const preset = presetRaw ? getProviderPreset(presetRaw) : undefined;
+  if (presetRaw && !preset) {
+    throw new Error('Preset de provedor inválido.');
+  }
   const apiKey = String(data.apiKey ?? '').trim();
-  if (apiKey.length < 4 || apiKey.length > 512 || /[\r\n]/.test(apiKey)) {
-    throw new Error('Chave de API inválida.');
+  if (apiKey) {
+    if (apiKey.length > 512 || /[\r\n]/.test(apiKey)) {
+      throw new Error('Chave de API inválida.');
+    }
+  } else if (preset ? preset.requiresApiKey : true) {
+    throw new Error('Informe a chave de API para este provedor.');
   }
 
   let source: string;
@@ -397,7 +459,8 @@ export async function discoverProviderModels(raw: unknown): Promise<AiProviderMo
       );
     }
     source = `${baseUrl}/models`;
-    headers = { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' };
+    headers = { Accept: 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   }
 
   const controller = new AbortController();

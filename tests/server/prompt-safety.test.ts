@@ -41,8 +41,8 @@ describe('prompt-safety', () => {
       },
     ]);
     const [question] = parseQuestionItems(raw);
-    expect(question.difficulty).toBe('Média');
-    expect(question.questionType).toBe('true_false');
+    expect(question!.difficulty).toBe('Média');
+    expect(question!.questionType).toBe('true_false');
   });
 
   it('rejeita lista de questões não array, grande demais ou incompleta', () => {
@@ -88,10 +88,10 @@ describe('prompt-safety', () => {
     });
     const result = parseAdaptiveDiagnosis(raw);
     expect(result.readinessScore).toBe(100);
-    expect(result.weakTopics[0].accuracy).toBe(0);
-    expect(result.weakTopics[0].priority).toBe('Média');
-    expect(result.recommendedBlocks[0].focusType).toBe('Revisão IA');
-    expect(result.recommendedBlocks[0].durationMinutes).toBe(240);
+    expect(result.weakTopics[0]!.accuracy).toBe(0);
+    expect(result.weakTopics[0]!.priority).toBe('Média');
+    expect(result.recommendedBlocks[0]!.focusType).toBe('Revisão IA');
+    expect(result.recommendedBlocks[0]!.durationMinutes).toBe(240);
   });
 
   it('rejeita alternativas malformadas e itens inválidos no diagnóstico', () => {

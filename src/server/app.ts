@@ -51,7 +51,7 @@ export function createAppServer(): AppServerBundle {
   // NDJSON antes de qualquer middleware: o painel continua restrito a admin.
   app.use((req, res, next) => {
     if (isDevLogRequestPath(req.path)) return res.status(404).end();
-    next();
+    return next();
   });
 
   // Dev-only: espelha respostas 4xx/5xx para o buffer. Vem primeiro para cobrir
@@ -79,7 +79,7 @@ export function createAppServer(): AppServerBundle {
       if (req.method === 'OPTIONS') {
         return res.sendStatus(204);
       }
-      next();
+      return next();
     });
   }
 
@@ -105,7 +105,7 @@ export function createAppServer(): AppServerBundle {
     ) {
       return res.status(403).json({ error: 'Origem não autorizada.' });
     }
-    next();
+    return next();
   });
 
   // Depois do CSRF: separa as cotas por sessão validada, sem confiar no valor
@@ -131,15 +131,17 @@ export function createAppServer(): AppServerBundle {
     ])(req, res, (error: unknown) => {
       if (error instanceof multer.MulterError) {
         const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
-        return res.status(status).json({
+        res.status(status).json({
           error:
             status === 413
               ? 'PDF excede o limite de 15 MB.'
               : 'Não foi possível receber o arquivo enviado.',
         });
+        return;
       }
       if (error instanceof Error) {
-        return res.status(400).json({ error: error.message });
+        res.status(400).json({ error: error.message });
+        return;
       }
       next(error);
     });
@@ -167,12 +169,13 @@ export function createAppServer(): AppServerBundle {
     requireAuth,
     requireRole('admin', 'editor'),
     uploadPdf,
-    async (req: AuthRequest, res) => {
+    async (req: AuthRequest, res): Promise<void> => {
       try {
         const uploaded = req.files as Record<string, Express.Multer.File[]> | undefined;
         const file = uploaded?.file?.[0];
         if (!file) {
-          return res.status(400).json({ error: 'Selecione um arquivo PDF.' });
+          res.status(400).json({ error: 'Selecione um arquivo PDF.' });
+          return;
         }
 
         validatePdfBuffer(file.buffer);
@@ -216,7 +219,8 @@ export function createAppServer(): AppServerBundle {
         });
       } catch (error: unknown) {
         if (error instanceof PdfValidationError) {
-          return res.status(400).json({ error: error.message });
+          res.status(400).json({ error: error.message });
+          return;
         }
         console.error('PDF extraction failed:', error);
         res.status(500).json({
@@ -227,44 +231,50 @@ export function createAppServer(): AppServerBundle {
   );
 
   app.get('/api/scraper/sources', requireAuth, requireRole('admin'), (_req, res) => {
-    res.json({ sources: OFFICIAL_PORTAL_PRESETS });
+    return res.json({ sources: OFFICIAL_PORTAL_PRESETS });
   });
 
-  app.post('/api/scraper/run', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
-    try {
-      const { sourceName, sourceUrl, board, career } = req.body ?? {};
-      if (!sourceUrl || !board || !career) {
-        return res.status(400).json({ error: 'Informe URL oficial, banca e carreira.' });
+  app.post(
+    '/api/scraper/run',
+    requireAuth,
+    requireRole('admin'),
+    async (req: AuthRequest, res): Promise<void> => {
+      try {
+        const { sourceName, sourceUrl, board, career } = req.body ?? {};
+        if (!sourceUrl || !board || !career) {
+          res.status(400).json({ error: 'Informe URL oficial, banca e carreira.' });
+          return;
+        }
+
+        const result = await scrapeOfficialPortalQuestions({
+          sourceName: String(sourceName || 'Portal Oficial'),
+          sourceUrl: String(sourceUrl),
+          board: String(board),
+          career: String(career),
+        });
+
+        res.json({
+          sourceName: String(sourceName || 'Portal Oficial'),
+          sourceUrl: String(sourceUrl),
+          board: String(board),
+          career: String(career),
+          summary: result.summary,
+          questions: result.questions,
+        });
+      } catch (error: any) {
+        console.error('Scrape job failed:', error);
+        res.status(400).json({
+          error: error?.message || 'Não foi possível concluir a coleta oficial.',
+        });
       }
-
-      const result = await scrapeOfficialPortalQuestions({
-        sourceName: String(sourceName || 'Portal Oficial'),
-        sourceUrl: String(sourceUrl),
-        board: String(board),
-        career: String(career),
-      });
-
-      res.json({
-        sourceName: String(sourceName || 'Portal Oficial'),
-        sourceUrl: String(sourceUrl),
-        board: String(board),
-        career: String(career),
-        summary: result.summary,
-        questions: result.questions,
-      });
-    } catch (error: any) {
-      console.error('Scrape job failed:', error);
-      res.status(400).json({
-        error: error?.message || 'Não foi possível concluir a coleta oficial.',
-      });
-    }
-  });
+    },
+  );
 
   app.post(
     '/api/ai/adaptive-plan',
     requireAuth,
     requireRole('user', 'editor', 'admin'),
-    async (req: AuthRequest, res) => {
+    async (req: AuthRequest, res): Promise<void> => {
       try {
         const {
           profileName = 'Preparação Geral',
@@ -296,13 +306,14 @@ export function createAppServer(): AppServerBundle {
     '/api/ai/explain-question',
     requireAuth,
     requireRole('user', 'editor', 'admin'),
-    async (req: AuthRequest, res) => {
+    async (req: AuthRequest, res): Promise<void> => {
       try {
         const { statement, board, subject, correctOption, commentary, userQuestion } =
           req.body ?? {};
 
         if (!statement || !correctOption) {
-          return res.status(400).json({ error: 'Dados da questão ausentes.' });
+          res.status(400).json({ error: 'Dados da questão ausentes.' });
+          return;
         }
 
         const reply = await generateQuestionTutorReply({

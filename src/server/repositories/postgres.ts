@@ -120,7 +120,7 @@ function mapQuestion(
   isBookmarked?: boolean | null,
   includeInternal = false,
 ): QuestionItem {
-  return {
+  const base: QuestionItem = {
     id: row.id,
     code: row.code,
     board: row.board,
@@ -141,21 +141,25 @@ function mapQuestion(
     sourceKind: row.sourceKind,
     sourceLabel: sourceLabelFor(row.origin, row.sourceKind, row.answerOrigin),
     answerOrigin: row.answerOrigin as QuestionItem['answerOrigin'],
-    ...(includeInternal
-      ? {
-          answerConfidence: row.answerConfidence,
-          answerApprovedBy: row.answerApprovedBy ?? undefined,
-          answerApprovedAt: row.answerApprovedAt?.toISOString(),
-          aiSuggestion: row.aiSuggestion ?? undefined,
-        }
-      : {}),
     warnings: Array.isArray(row.warnings) ? row.warnings : [],
     version: row.version,
-    pdfImportId: row.pdfImportId ?? undefined,
-    createdByUserId: row.createdByUserId ?? undefined,
+    ...(row.pdfImportId ? { pdfImportId: row.pdfImportId } : {}),
+    ...(row.createdByUserId ? { createdByUserId: row.createdByUserId } : {}),
     createdAt: row.createdAt.toISOString(),
     isBookmarked: isBookmarked ?? attempt?.isBookmarked ?? false,
     userAttempt: attempt ?? null,
+  };
+
+  if (!includeInternal) return base;
+
+  return {
+    ...base,
+    ...(row.answerConfidence !== null && row.answerConfidence !== undefined
+      ? { answerConfidence: row.answerConfidence }
+      : {}),
+    ...(row.answerApprovedBy ? { answerApprovedBy: row.answerApprovedBy } : {}),
+    ...(row.answerApprovedAt ? { answerApprovedAt: row.answerApprovedAt.toISOString() } : {}),
+    ...(row.aiSuggestion ? { aiSuggestion: row.aiSuggestion } : {}),
   };
 }
 
@@ -487,6 +491,8 @@ export async function pgCreateStudyProfile(
     })
     .returning();
 
+  if (!created) throw new Error('Falha ao criar perfil de estudos.');
+
   return {
     id: created.id,
     userId: created.userId,
@@ -535,10 +541,11 @@ export async function pgUpdateUserRole(
   if (!target) throw new Error('Usuário não encontrado.');
 
   if (target.role === 'admin' && nextRole !== 'admin') {
-    const [{ adminCount }] = await db
+    const adminCountResult = await db
       .select({ adminCount: sql<number>`count(*)::int` })
       .from(usersTable)
       .where(eq(usersTable.role, 'admin'));
+    const adminCount = adminCountResult[0]?.adminCount ?? 0;
     if (adminCount <= 1) {
       throw new Error('Não é possível remover o último administrador ativo do sistema.');
     }
@@ -549,6 +556,8 @@ export async function pgUpdateUserRole(
     .set({ role: nextRole, updatedAt: new Date() })
     .where(eq(usersTable.id, targetUid))
     .returning();
+
+  if (!updated) throw new Error('Falha ao atualizar papel do usuário.');
 
   return {
     id: updated.id,
@@ -883,6 +892,8 @@ export async function pgCreateManualQuestion(
       createdByUserId: userId,
     })
     .returning();
+
+  if (!created) throw new Error('Falha ao criar questão.');
 
   return mapQuestion(created, null, null, true);
 }
@@ -1356,6 +1367,8 @@ export async function pgCommitPdfQuestions(
     })
     .returning();
 
+  if (!pdfRow) throw new Error('Falha ao registrar importação de PDF.');
+
   let inserted = 0;
   if (cleanItems.length > 0) {
     const values = cleanItems.map((item, idx) => {
@@ -1598,6 +1611,8 @@ export async function pgSaveScrapedQuestions(
     })
     .returning();
 
+  if (!jobRow) throw new Error('Falha ao registrar job de coleta.');
+
   return {
     insertedCount: insertedQuestions.length,
     questions: insertedQuestions,
@@ -1661,7 +1676,7 @@ export async function pgListMockExamsAndRankings(userId: string): Promise<{
       const s = statMap.get(u.id);
       return {
         userId: u.id,
-        displayName: u.displayName || u.email.split('@')[0],
+        displayName: u.displayName ?? u.email.split('@')[0] ?? null,
         xp: u.xp,
         level: u.level,
         streakDays: u.streakDays,
@@ -1874,6 +1889,7 @@ export async function pgSubmitMockExam(
               ],
       })
       .returning();
+    if (!row) throw new Error('Falha ao registrar simulado.');
     examRow = row;
 
     if (scored) {
@@ -1887,6 +1903,8 @@ export async function pgSubmitMockExam(
       );
     }
   });
+
+  if (!examRow) throw new Error('Falha ao registrar simulado.');
 
   const updatedUser = await pgFindUserById(userId);
 
@@ -1999,6 +2017,8 @@ export async function pgCreateSchedule(
       completed: false,
     })
     .returning();
+
+  if (!created) throw new Error('Falha ao criar agenda de estudo.');
 
   return {
     id: created.id,
@@ -2126,6 +2146,8 @@ export async function pgCreateForumPost(
     })
     .returning();
 
+  if (!created) throw new Error('Falha ao criar postagem do fórum.');
+
   return {
     id: created.id,
     questionId: created.questionId,
@@ -2167,6 +2189,8 @@ export async function pgReplyForumPost(
     .set({ repliesJson: updatedReplies, updatedAt: new Date() })
     .where(eq(forumPostsTable.id, postId))
     .returning();
+
+  if (!updated) throw new Error('Tópico não encontrado.');
 
   return {
     id: updated.id,
@@ -2243,6 +2267,8 @@ export async function pgSaveChatMessage(
       message: clampStr(message, 'Mensagem', 1, 800),
     })
     .returning();
+
+  if (!created) throw new Error('Falha ao criar mensagem.');
 
   return {
     id: created.id,
@@ -2388,6 +2414,8 @@ function mapAiProvider(row: AiProviderRow): ProviderWithKey {
     kind: row.kind as AiProviderItem['kind'],
     model: row.model,
     baseUrl: row.baseUrl,
+    preset: row.preset ?? null,
+    applications: row.applications ?? [],
     keyHint: row.keyHint,
     tier: row.tier as AiProviderItem['tier'],
     priority: row.priority,
@@ -2444,11 +2472,15 @@ export async function pgFindAiProvider(id: string): Promise<ProviderWithKey | nu
 }
 
 export async function pgCreateAiProvider(input: AiProviderMutation): Promise<ProviderWithKey> {
-  const { input: payload, apiKey } = normalizeProviderInput(input, { requireApiKey: true });
-  assertProviderEncryptionConfigured();
-  const [{ count }] = await getPgDb()
+  const { input: payload, apiKey } = normalizeProviderInput(input);
+  // A criptografia só é exigida quando há uma chave para salvar.
+  if (apiKey) {
+    assertProviderEncryptionConfigured();
+  }
+  const countResult = await getPgDb()
     .select({ count: sql<number>`count(*)::int` })
     .from(aiProvidersTable);
+  const count = countResult[0]?.count ?? 0;
   if (count >= MAX_PROVIDERS) {
     throw new Error(`Limite de ${MAX_PROVIDERS} provedores atingido.`);
   }
@@ -2461,8 +2493,14 @@ export async function pgCreateAiProvider(input: AiProviderMutation): Promise<Pro
       kind: payload.kind,
       model: payload.model,
       baseUrl: payload.baseUrl,
-      apiKeyCiphertext: encryptProviderKey(apiKey as string),
-      keyHint: providerKeyHint(apiKey as string),
+      preset: payload.preset ?? null,
+      applications: payload.applications,
+      ...(apiKey
+        ? {
+            apiKeyCiphertext: encryptProviderKey(apiKey),
+            keyHint: providerKeyHint(apiKey),
+          }
+        : {}),
       tier: payload.tier,
       priority: payload.priority,
       enabled: payload.enabled,
@@ -2471,6 +2509,7 @@ export async function pgCreateAiProvider(input: AiProviderMutation): Promise<Pro
       maxOutputTokens: payload.maxOutputTokens,
     })
     .returning();
+  if (!row) throw new Error('Falha ao criar provedor de IA.');
   invalidateProviderCache();
   return mapAiProvider(row);
 }
@@ -2488,7 +2527,7 @@ export async function pgUpdateAiProvider(
   if (!current) throw new Error('Provedor não encontrado.');
   const { input: payload, apiKey } = normalizeProviderInput(
     { ...mapAiProvider(current), ...patch },
-    { forcedSlug: current.slug },
+    { forcedSlug: current.slug, requireApiKey: false },
   );
   const desiredSlug = slugifyProviderName(payload.displayName);
   const slug =
@@ -2502,6 +2541,8 @@ export async function pgUpdateAiProvider(
       kind: payload.kind,
       model: payload.model,
       baseUrl: payload.baseUrl,
+      preset: payload.preset ?? null,
+      applications: payload.applications,
       ...(apiKey
         ? { apiKeyCiphertext: encryptProviderKey(apiKey), keyHint: providerKeyHint(apiKey) }
         : {}),
@@ -2515,6 +2556,7 @@ export async function pgUpdateAiProvider(
     })
     .where(eq(aiProvidersTable.id, id))
     .returning();
+  if (!row) throw new Error('Falha ao atualizar provedor de IA.');
   invalidateProviderCache();
   return mapAiProvider(row);
 }

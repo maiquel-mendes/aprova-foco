@@ -99,11 +99,12 @@ export function parseDevLogInput(raw: DevLogInput): {
   if (!message) return null;
   const source = SOURCES.has(raw.source as DevLogSource) ? (raw.source as DevLogSource) : 'backend';
   const level = LEVELS.has(raw.level as DevLogLevel) ? (raw.level as DevLogLevel) : 'info';
+  const context = sanitizeDevLogContext(raw.context);
   return {
     source,
     level,
     message,
-    context: sanitizeDevLogContext(raw.context),
+    ...(context ? { context } : {}),
   };
 }
 
@@ -118,13 +119,13 @@ export function resolveDevLogFile(): string {
  * O guarda roda antes de `vite.middlewares` para manter o RBAC do painel.
  */
 export function isDevLogRequestPath(requestPath: string): boolean {
-  let decoded = requestPath;
+  let decoded: string = requestPath;
   try {
     decoded = decodeURIComponent(requestPath);
   } catch {
     // Path malformado continua sendo comparado como veio do Express.
   }
-  const normalized = decoded.split('?')[0].replace(/^\/+/, '').replace(/\/+$/, '');
+  const normalized = decoded.split('?')[0]?.replace(/^\/+/, '').replace(/\/+$/, '') || '';
   const configured = relative(process.cwd(), resolveDevLogFile()).split(sep).join('/');
   const targets = ['.dev-logs'];
   if (configured && !configured.startsWith('..') && !configured.startsWith('/')) {

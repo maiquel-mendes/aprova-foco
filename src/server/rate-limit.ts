@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { RequestHandler } from 'express';
-import { type AuthRequest, resolveSessionPrincipal } from '../middleware/auth.ts';
+import { type AuthPrincipal, resolveSessionPrincipal } from '../middleware/auth.ts';
 
 export interface RateLimitRule {
   name: string;
@@ -127,21 +127,16 @@ export function createSessionRateLimiter(rules: RateLimitRule[]): RequestHandler
       const rule = findRule(rules, req);
       if (!rule) return next();
 
-      const authReq = req as AuthRequest & { sessionResolved?: boolean };
-      if (req.headers.cookie && !authReq.sessionResolved) {
-        let principal = null;
+      let principal: AuthPrincipal | null = null;
+      if (req.headers.cookie) {
         try {
           principal = await resolveSessionPrincipal(req.headers);
         } catch {
           principal = null;
         }
-        authReq.sessionResolved = true;
-        authReq.user = principal ?? undefined;
       }
 
-      const identity = authReq.user
-        ? `u:${fingerprint(authReq.user.uid)}`
-        : `anon:${clientIp(req)}`;
+      const identity = principal ? `u:${fingerprint(principal.uid)}` : `anon:${clientIp(req)}`;
       const result = consume(`${rule.name}:${identity}`, rule.limit, rule.windowMs, Date.now());
       if (reject(res, result, rule.limit)) return;
       next();

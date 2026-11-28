@@ -100,7 +100,7 @@ describe('Better Auth — bootstrap claims em banco em memória', () => {
       .select()
       .from(usersTable)
       .where(eq(usersTable.email, 'primeiro@example.test'));
-    expect(first.role).toBe('admin');
+    expect(first!.role).toBe('admin');
 
     const secondResponse = await signUp('segundo@example.test');
     expect(secondResponse.status).toBe(200);
@@ -108,11 +108,11 @@ describe('Better Auth — bootstrap claims em banco em memória', () => {
       .select()
       .from(usersTable)
       .where(eq(usersTable.email, 'segundo@example.test'));
-    expect(second.role).toBe('user');
+    expect(second!.role).toBe('user');
 
     const claims = await testDb.db.select().from(authBootstrapClaimsTable);
     expect(claims).toHaveLength(1);
-    expect(claims[0]).toMatchObject({ key: FIRST_SIGNUP_CLAIM_KEY, userId: first.id });
+    expect(claims[0]!).toMatchObject({ key: FIRST_SIGNUP_CLAIM_KEY, userId: first!.id });
   });
 
   it('libera claim órfão de cadastro falho antes de eleger o próximo usuário', async () => {
@@ -132,9 +132,9 @@ describe('Better Auth — bootstrap claims em banco em memória', () => {
       .from(usersTable)
       .where(eq(usersTable.email, 'novo@example.test'));
     const claims = await testDb.db.select().from(authBootstrapClaimsTable);
-    expect(novo.role).toBe('admin');
+    expect(novo!.role).toBe('admin');
     expect(claims).toHaveLength(1);
-    expect(claims[0]).toMatchObject({ key: FIRST_SIGNUP_CLAIM_KEY, userId: novo.id });
+    expect(claims[0]!).toMatchObject({ key: FIRST_SIGNUP_CLAIM_KEY, userId: novo!.id });
   });
 
   it('claim explícito desativa a eleição automática de admin', async () => {
@@ -147,7 +147,7 @@ describe('Better Auth — bootstrap claims em banco em memória', () => {
     await ensureAuthBootstrapState();
 
     const [legacy] = await testDb.db.select().from(usersTable).where(eq(usersTable.id, legacyId));
-    expect(legacy.role).toBe('admin');
+    expect(legacy!.role).toBe('admin');
 
     const response = await signUp('posterior@example.test');
     expect(response.status).toBe(200);
@@ -156,11 +156,11 @@ describe('Better Auth — bootstrap claims em banco em memória', () => {
       .select()
       .from(usersTable)
       .where(eq(usersTable.email, 'posterior@example.test'));
-    expect(posterior.role).toBe('user');
+    expect(posterior!.role).toBe('user');
 
     const claims = await testDb.db.select().from(authBootstrapClaimsTable);
     expect(claims).toHaveLength(1);
-    expect(claims[0]).toMatchObject({ key: EXPLICIT_BOOTSTRAP_CLAIM_KEY, userId: legacyId });
+    expect(claims[0]!).toMatchObject({ key: EXPLICIT_BOOTSTRAP_CLAIM_KEY, userId: legacyId });
   });
 
   it('bloqueia banco legado sem decisão explícita e não grava claims', async () => {

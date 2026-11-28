@@ -8,10 +8,10 @@ interface BrowserLogEvent {
   source: 'browser';
   level: DevLogLevel;
   message: string;
-  context?: Record<string, unknown>;
+  context?: Record<string, unknown> | undefined;
 }
 
-const ENABLED = import.meta.env.DEV && import.meta.env.VITE_DEV_LOGS !== 'false';
+const ENABLED = import.meta.env.DEV && import.meta.env['VITE_DEV_LOGS'] !== 'false';
 const MAX_QUEUE = 40;
 const FLUSH_MS = 300;
 
@@ -21,7 +21,7 @@ let flushing = false;
 let installed = false;
 
 function resolveEndpoint(): string {
-  const base = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  const base = (import.meta.env['VITE_API_BASE_URL'] || '').trim().replace(/\/+$/, '');
   return `${base}/api/v1/dev/logs`;
 }
 

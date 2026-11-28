@@ -30,8 +30,8 @@ export function useDialogA11y<T extends HTMLElement>(open: boolean, onClose: () 
         (element) => element.getClientRects().length > 0,
       );
       if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
       if (!container.contains(document.activeElement)) {
         event.preventDefault();
         first.focus();

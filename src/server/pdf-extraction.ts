@@ -1,4 +1,5 @@
 import { PDFParse } from 'pdf-parse';
+import type { DetectedPdfMetadata } from '../types';
 
 export interface PdfPageText {
   page: number;
@@ -8,17 +9,6 @@ export interface PdfPageText {
 export interface PdfTextChunk {
   label: string;
   text: string;
-}
-
-export interface DetectedPdfMetadata {
-  title: string;
-  subject: string;
-  topic: string;
-  board: string;
-  career: string;
-  organ: string;
-  year: string;
-  answerKeyDetected: boolean;
 }
 
 export interface AnswerKeyTarget {
@@ -111,8 +101,8 @@ export function parseAnswerKey(rawText: string): Record<number, string> {
 
   for (const match of source.matchAll(pattern)) {
     const number = Number(match[1]);
-    const letter = match[2].toUpperCase();
-    if (number >= 1 && number <= MAX_KEY_QUESTION) key[number] = letter;
+    const letter = match[2]?.toUpperCase();
+    if (number >= 1 && number <= MAX_KEY_QUESTION && letter) key[number] = letter;
   }
 
   return key;

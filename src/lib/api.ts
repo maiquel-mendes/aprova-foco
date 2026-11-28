@@ -1,7 +1,7 @@
 import { reportDevLog } from './dev-logs.ts';
 
 function resolveApiUrl(path: string): string {
-  const base = (import.meta.env.VITE_API_BASE_URL || '').trim();
+  const base = (import.meta.env['VITE_API_BASE_URL'] || '').trim();
   if (!base) return path;
   const cleanBase = base.endsWith('/') ? base.slice(0, -1) : base;
   return `${cleanBase}${path.startsWith('/') ? path : `/${path}`}`;

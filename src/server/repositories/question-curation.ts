@@ -131,6 +131,7 @@ export async function pgEnsureQuestionBatch(input: {
     .from(questionBatchesTable)
     .where(eq(questionBatchesTable.idempotencyKey, idempotencyKey))
     .limit(1);
+  if (!found) throw new Error('Lote de questões não encontrado.');
   return { id: found.id, reused: true };
 }
 

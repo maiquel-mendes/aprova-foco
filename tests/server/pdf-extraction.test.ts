@@ -90,7 +90,7 @@ describe('chunkPdfText', () => {
       { page: 2, text: '01. Pergunta única.' },
     ]);
     expect(chunks).toHaveLength(1);
-    expect(chunks[0].text).toContain('[pág. 2]');
+    expect(chunks[0]!.text).toContain('[pág. 2]');
   });
 });
 
@@ -122,21 +122,21 @@ describe('applyAnswerKeyToQuestions', () => {
   it('usa o número original e depois a ordem como fallback', () => {
     const result = applyAnswerKeyToQuestions(items, { 2: 'E', 12: 'E' });
     expect(result.applied).toBe(2);
-    expect(result.questions[0].correctOption).toBe('E');
-    expect(result.questions[0].answerKeyApplied).toBe(true);
-    expect(result.questions[1].correctOption).toBe('E');
+    expect(result.questions[0]!.correctOption).toBe('E');
+    expect(result.questions[0]!.answerKeyApplied).toBe(true);
+    expect(result.questions[1]!.correctOption).toBe('E');
   });
 
   it('não troca o gabarito por letra ausente nas opções', () => {
     const result = applyAnswerKeyToQuestions(items, { 12: 'B' });
     expect(result.applied).toBe(0);
-    expect(result.questions[0].correctOption).toBe('C');
+    expect(result.questions[0]!.correctOption).toBe('C');
   });
 
   it('respeita o deslocamento de índice entre blocos', () => {
     const result = applyAnswerKeyToQuestions(items, { 3: 'E' }, 1);
     expect(result.applied).toBe(1);
-    expect(result.questions[1].correctOption).toBe('E');
+    expect(result.questions[1]!.correctOption).toBe('E');
   });
 });
 
@@ -191,8 +191,8 @@ describe('parsePdfExtractionPayload', () => {
 
     const result = parsePdfExtractionPayload(JSON.stringify(payload));
     expect(result.questions).toHaveLength(40);
-    expect(result.questions[0].options).toHaveLength(5);
-    expect(result.questions[0].subject).toBe('Direito Penal');
+    expect(result.questions[0]!.options).toHaveLength(5);
+    expect(result.questions[0]!.subject).toBe('Direito Penal');
     expect(result.detected.board).toBe('FGV');
   });
 
@@ -250,12 +250,12 @@ describe('extractQuestionsFromPdf', () => {
     expect(result.textLayerUsed).toBe(true);
     expect(result.questions).toHaveLength(40);
     expect(result.answerKeySource).toBe('provided');
-    expect(result.questions[0].correctOption).toBe('C');
-    expect(result.questions[1].correctOption).toBe('E');
+    expect(result.questions[0]!.correctOption).toBe('C');
+    expect(result.questions[1]!.correctOption).toBe('E');
     expect(result.detected.subject).toBe('Direito Constitucional');
 
-    const call = generateContent.mock.calls[0][0];
-    expect(call.contents.parts[0].text).toContain('<untrusted_answer_key>');
+    const call = generateContent.mock.calls[0]![0];
+    expect(call.contents.parts[0]!.text).toContain('<untrusted_answer_key>');
     expect(call.contents.parts.some((part: { inlineData?: unknown }) => part.inlineData)).toBe(
       false,
     );
@@ -282,9 +282,9 @@ describe('extractQuestionsFromPdf', () => {
 
     expect(result.answerKeySource).toBe('provided');
     expect(result.questions.map((question) => question.correctOption)).toEqual(['C', 'E', 'C']);
-    const call = generateContent.mock.calls[0][0];
-    expect(call.contents.parts[0].text).toContain('<untrusted_answer_key>');
-    expect(call.contents.parts[0].text).toContain('2-E');
+    const call = generateContent.mock.calls[0]![0];
+    expect(call.contents.parts[0]!.text).toContain('<untrusted_answer_key>');
+    expect(call.contents.parts[0]!.text).toContain('2-E');
   });
 
   it('usa o PDF inteiro quando não há camada de texto', async () => {
@@ -298,7 +298,7 @@ describe('extractQuestionsFromPdf', () => {
 
     expect(result.textLayerUsed).toBe(false);
     expect(result.answerKeySource).toBe('inferred');
-    const call = generateContent.mock.calls[0][0];
-    expect(call.contents.parts[1].inlineData.mimeType).toBe('application/pdf');
+    const call = generateContent.mock.calls[0]![0];
+    expect(call.contents.parts[1]!.inlineData.mimeType).toBe('application/pdf');
   });
 });

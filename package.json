@@ -4,9 +4,9 @@
   "version": "0.2.1",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts",
+    "dev": "bash ./scripts/dev-server.sh",
     "build": "vite build",
-    "start": "tsx server.ts",
+    "start": "bash ./scripts/dev-server.sh",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",

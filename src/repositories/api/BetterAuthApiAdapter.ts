@@ -14,7 +14,7 @@ interface AuthResponse {
 }
 
 function getApiBaseUrl(): string {
-  const base = (import.meta.env.VITE_API_BASE_URL || '').trim();
+  const base = (import.meta.env['VITE_API_BASE_URL'] || '').trim();
   return base.endsWith('/') ? base.slice(0, -1) : base;
 }
 

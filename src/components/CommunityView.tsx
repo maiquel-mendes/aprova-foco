@@ -89,7 +89,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
     (async () => {
       if (closed) return;
-      const apiBase = (import.meta.env.VITE_API_BASE_URL || '').trim();
+      const apiBase = (import.meta.env['VITE_API_BASE_URL'] || '').trim();
       const wsBase = apiBase
         ? apiBase.replace(/^http/i, 'ws').replace(/\/$/, '')
         : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;

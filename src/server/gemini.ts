@@ -1,10 +1,10 @@
 import { Type } from '@google/genai';
+import type { DetectedPdfMetadata } from '../types';
 import { generateWithFallback } from './ai/router.ts';
 import {
   type AnswerKeyTarget,
   applyAnswerKeyToQuestions,
   chunkPdfText,
-  type DetectedPdfMetadata,
   dedupeQuestions,
   extractPdfText,
   mergeDetectedMetadata,
@@ -118,13 +118,16 @@ function normalizeQuestionItem(
     options,
     correctOption: options.some((option) => option.key === requestedCorrect)
       ? requestedCorrect
-      : options[0].key,
+      : (options[0]?.key ?? 'A'),
     commentary: normalizeText(
       question.commentary,
       'Comentário gerado por IA.',
       settings.commentaryMaxChars,
     ),
-    sourceNumber: rawNumber.trim().slice(0, 10) || undefined,
+    ...(() => {
+      const sourceNumberValue = rawNumber.trim().slice(0, 10);
+      return sourceNumberValue ? { sourceNumber: sourceNumberValue } : {};
+    })(),
     ...(() => {
       const raw = question.answerConfidence;
       return typeof raw === 'number' && Number.isFinite(raw)
@@ -242,10 +245,10 @@ export interface PdfExtractionMetadata {
   board: string;
   career: string;
   year: number;
-  subject?: string;
-  topic?: string;
-  answerKeyText?: string;
-  answerKeyBuffer?: Buffer;
+  subject?: string | undefined;
+  topic?: string | undefined;
+  answerKeyText?: string | undefined;
+  answerKeyBuffer?: Buffer | undefined;
 }
 
 type PdfAiInput = { kind: 'text'; text: string } | { kind: 'pdf'; buffer: Buffer };
