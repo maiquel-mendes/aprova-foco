@@ -1486,11 +1486,14 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
               </button>
 
               {newSourceOpen && (
-                <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-                  <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                    Cadastrar Fonte Oficial
-                  </h2>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+                  <div className="flex items-center gap-2">
+                    <Plus className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                      Cadastrar Fonte Oficial
+                    </h2>
+                  </div>
+                  <div className="space-y-4">
                     <div className="space-y-2">
                       <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
                         Nome da fonte
@@ -1500,7 +1503,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                         value={newSourceName}
                         onChange={(e) => setNewSourceName(e.target.value)}
                         placeholder="Ex.: Cebraspe – Provas"
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm focus:border-blue-500 dark:focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-500/30 outline-none"
                       />
                     </div>
                     <div className="space-y-2">
@@ -1512,7 +1515,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                         value={newSourceUrl}
                         onChange={(e) => setNewSourceUrl(e.target.value)}
                         placeholder="https://www.exemplo.gov.br/concursos"
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm focus:border-blue-500 dark:focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-500/30 outline-none"
                       />
                     </div>
                     <div className="space-y-2">
@@ -1522,7 +1525,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                       <select
                         value={newSourceBoard}
                         onChange={(e) => setNewSourceBoard(e.target.value)}
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm focus:border-blue-500 dark:focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-500/30 outline-none"
                       >
                         <option value="Cebraspe">Cebraspe</option>
                         <option value="FGV">FGV</option>
@@ -1539,7 +1542,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                       <select
                         value={newSourceCareer}
                         onChange={(e) => setNewSourceCareer(e.target.value)}
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm focus:border-blue-500 dark:focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-500/30 outline-none"
                       >
                         <option value="Tribunais">Tribunais</option>
                         <option value="Fiscal">Fiscal</option>
@@ -1550,7 +1553,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                         <option value="Outro">Outro</option>
                       </select>
                     </div>
-                    <div className="md:col-span-2 space-y-2">
+                    <div className="space-y-2">
                       <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
                         Descrição
                       </label>
@@ -1559,14 +1562,14 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                         onChange={(e) => setNewSourceDesc(e.target.value)}
                         placeholder="Descrição da fonte"
                         rows={2}
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm focus:border-blue-500 dark:focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-500/30 outline-none"
                       />
                     </div>
                   </div>
                   {newSourceError && (
                     <p className="text-xs text-red-600 dark:text-red-400">{newSourceError}</p>
                   )}
-                  <div className="flex items-center gap-2 md:flex-row md:justify-end">
+                  <div className="flex items-center gap-2 md:flex-row md:justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
                     <button
                       type="button"
                       onClick={() => setNewSourceOpen(false)}

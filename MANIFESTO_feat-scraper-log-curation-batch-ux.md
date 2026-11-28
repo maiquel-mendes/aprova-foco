@@ -11,7 +11,7 @@
 2. **Painel de log do scraper** nas buscas das fontes: mostra encontradas vs inseridas por fonte (`PdfAndScraperView.tsx`)
 3. **Registro de coletas minimalista com paginação** (`PdfAndScraperView.tsx`)
 4. **Batch aprove end-to-end:** quando aprovar em lote uma questão cuja resposta foi inferida pela IA e ainda não aprovada, o backend aprova primeiro a resposta e depois a questão (`src/server/routes/v1.ts`)
-5. **Cadastrar novas fontes oficiais:** tabela `scrape_sources` no banco + rotas `/api/v1/scraper/sources` (GET/POST/DELETE) e UI de cadastro (`PdfAndScraperView.tsx`)
+5. **Cadastrar novas fontes oficiais:** tabela `scrape_sources` no banco + rotas `/api/v1/scraper/sources` (GET/POST/DELETE) + UI de cadastro com padrão de UI consistente (card slate, grid 2 colunas, labels acima dos campos, botoes alinhados a direita) (`PdfAndScraperView.tsx`)
 6. **Buscar novas fontes com IA:** rota `/api/v1/scraper/search-sources` usando o provedor de IA para sugerir portais oficiais de concursos (`src/server/routes/v1.ts`)
 
 ---\n\n## Arquivos alterados
