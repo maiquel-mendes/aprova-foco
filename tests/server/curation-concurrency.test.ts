@@ -67,7 +67,7 @@ describe('decisões editoriais com lock otimista', () => {
         createdByUserId: AUTHOR_ID,
       })
       .returning();
-    return question;
+    return question!;
   }
 
   async function revisionsFor(questionId: string) {
@@ -79,6 +79,7 @@ describe('decisões editoriais com lock otimista', () => {
 
   it('avança versão e grava auditoria uma única vez', async () => {
     const question = await seedQuestion();
+    expect(question).toBeDefined();
     const result = await pgApproveQuestionAnswer(question.id, REVIEWER_ID);
 
     expect(result.version).toBe(4);
@@ -86,8 +87,8 @@ describe('decisões editoriais com lock otimista', () => {
       .select()
       .from(schema.questionsTable)
       .where(eq(schema.questionsTable.id, question.id));
-    expect(stored.version).toBe(4);
-    expect(stored.answerApprovedBy).toBe(REVIEWER_ID);
+    expect(stored!.version).toBe(4);
+    expect(stored!.answerApprovedBy).toBe(REVIEWER_ID);
     expect((await revisionsFor(question.id)).map((row) => row.version)).toEqual([4]);
   });
 
@@ -112,23 +113,23 @@ describe('decisões editoriais com lock otimista', () => {
       })
       .returning();
 
-    expect((await pgListDuplicateCandidates()).map((row) => row.id)).toContain(duplicate.id);
-    await pgDecideDuplicate(duplicate.id, REVIEWER_ID, 'merge');
+    expect((await pgListDuplicateCandidates()).map((row) => row.id)).toContain(duplicate!.id);
+    await pgDecideDuplicate(duplicate!.id, REVIEWER_ID, 'merge');
 
     const [storedDuplicate] = await testDb.db
       .select()
       .from(schema.questionDuplicatesTable)
-      .where(eq(schema.questionDuplicatesTable.id, duplicate.id));
-    expect(storedDuplicate.decision).toBe('merge');
-    expect(storedDuplicate.decidedBy).toBe(REVIEWER_ID);
+      .where(eq(schema.questionDuplicatesTable.id, duplicate!.id));
+    expect(storedDuplicate!.decision).toBe('merge');
+    expect(storedDuplicate!.decidedBy).toBe(REVIEWER_ID);
 
     const [storedCandidate] = await testDb.db
       .select()
       .from(schema.questionsTable)
       .where(eq(schema.questionsTable.id, candidate.id));
-    expect(storedCandidate.status).toBe('archived');
-    expect(storedCandidate.version).toBe(2);
-    expect((await pgListDuplicateCandidates()).map((row) => row.id)).not.toContain(duplicate.id);
+    expect(storedCandidate!.status).toBe('archived');
+    expect(storedCandidate!.version).toBe(2);
+    expect((await pgListDuplicateCandidates()).map((row) => row.id)).not.toContain(duplicate!.id);
   });
 
   it('não grava decisão se a versão mudou após a leitura', async () => {
@@ -143,8 +144,8 @@ describe('decisões editoriais com lock otimista', () => {
       .select()
       .from(schema.questionsTable)
       .where(eq(schema.questionsTable.id, question.id));
-    expect(stored.version).toBe(3);
-    expect(stored.status).toBe('in_review');
+    expect(stored!.version).toBe(3);
+    expect(stored!.status).toBe('in_review');
     expect(await revisionsFor(question.id)).toHaveLength(0);
   });
 });

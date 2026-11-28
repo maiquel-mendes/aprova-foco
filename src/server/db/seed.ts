@@ -9,7 +9,9 @@ export async function ensurePostgresSeeded(adminUserId?: string): Promise<void> 
   if (seeded) return;
   const db = getPgDb();
 
-  const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(questionsTable);
+  const [{ count } = { count: 0 }] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(questionsTable);
 
   if (count === 0) {
     await db.insert(questionsTable).values(
@@ -33,7 +35,7 @@ export async function ensurePostgresSeeded(adminUserId?: string): Promise<void> 
     );
 
     if (adminUserId) {
-      const [{ jobsCount }] = await db
+      const [{ jobsCount } = { jobsCount: 0 }] = await db
         .select({ jobsCount: sql<number>`count(*)::int` })
         .from(scrapeJobsTable);
       if (jobsCount === 0) {

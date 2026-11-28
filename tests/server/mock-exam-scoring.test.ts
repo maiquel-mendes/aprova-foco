@@ -58,7 +58,7 @@ async function seedQuestion(
       answerApprovedBy: approved ? USER_ID : null,
     })
     .returning();
-  return question;
+  return question!;
 }
 
 describe('pontuação autorizada em simulado e pacote offline', () => {
@@ -189,7 +189,7 @@ describe('pontuação autorizada em simulado e pacote offline', () => {
     await pgSetQuestionBookmark(USER_ID, question.id, true);
     const marked = await pgQueryQuestions(USER_ID, { status: 'bookmarked' });
     expect(marked.questions.map((q) => q.id)).toEqual([question.id]);
-    expect(marked.questions[0].isBookmarked).toBe(true);
+    expect(marked.questions[0]!.isBookmarked).toBe(true);
 
     await pgSetQuestionBookmark(USER_ID, question.id, false);
     const unmarked = await pgQueryQuestions(USER_ID, { status: 'bookmarked' });
@@ -243,7 +243,7 @@ describe('pontuação autorizada em simulado e pacote offline', () => {
           eq(schema.questionAttemptsTable.questionId, question.id),
         ),
       );
-    expect(attempt.isBookmarked).toBe(true);
+    expect(attempt!.isBookmarked).toBe(true);
   });
 
   it('nega tentativa e bookmark em questão em curadoria para o aluno', async () => {

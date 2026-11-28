@@ -67,7 +67,7 @@ describe('validateOfficialScrapeUrl', () => {
 
 interface FetchCall {
   input: string;
-  init?: RequestInit;
+  init: RequestInit | undefined;
 }
 
 function fakeFetch(responses: Response[]) {
@@ -93,7 +93,7 @@ describe('fetchOfficialPortalHtml', () => {
     expect(result.html).toContain('conteúdo');
     expect(result.finalUrl.toString()).toBe(portalUrl.toString());
     expect(fetcher.calls).toHaveLength(1);
-    expect(fetcher.calls[0].init?.redirect).toBe('manual');
+    expect(fetcher.calls[0]!.init?.redirect).toBe('manual');
   });
 
   it('rejeita stream acima do limite sem content-length', async () => {

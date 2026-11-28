@@ -27,6 +27,7 @@ import type {
   AiProviderMutation,
   AiProviderPresets,
   AiProviderTestResult,
+  DetectedPdfMetadata,
   PdfImportHistory,
   QuestionItem,
   ScrapeJobHistory,
@@ -50,19 +51,8 @@ interface ExtractedDraft {
   correctOption: string;
   commentary: string;
   sourceNumber?: string;
-  answerKeyApplied?: boolean;
+  answerKeyApplied?: boolean | undefined;
   aiSuggestion?: string;
-}
-
-interface DetectedPdfMetadata {
-  title: string;
-  subject: string;
-  topic: string;
-  board: string;
-  career: string;
-  organ: string;
-  year: string;
-  answerKeyDetected: boolean;
 }
 
 interface PdfExtractResponse {
@@ -317,7 +307,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   }, [isAdmin, mode]);
 
   const loadProviders = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!user) return;
     return runExclusive('providers:load', async () => {
       setLoadingProviders(true);
       try {
@@ -336,7 +326,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         setLoadingProviders(false);
       }
     });
-  }, [isAdmin, repos, runExclusive]);
+  }, [user, repos, runExclusive]);
 
   const loadMetadata = useCallback(async () => {
     try {
@@ -369,12 +359,20 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
   const applyDetectedMetadata = (detected?: DetectedPdfMetadata) => {
     if (!detected) return;
-    if (!manualMeta.title && detected.title) setTitle(detected.title.slice(0, 300));
-    if (!manualMeta.board && detected.board) setBoard(detected.board.slice(0, 100));
-    if (!manualMeta.career && detected.career) setCareer(detected.career.slice(0, 100));
-    if (!manualMeta.subject && detected.subject) setSubject(detected.subject.slice(0, 120));
-    if (!manualMeta.topic && detected.topic) setTopic(detected.topic.slice(0, 200));
-    const detectedYear = Number(detected.year);
+    const d = detected as {
+      title: string;
+      board: string;
+      career: string;
+      subject: string;
+      topic: string;
+      year: string;
+    };
+    if (!manualMeta.title && d['title']) setTitle(d['title'].slice(0, 300));
+    if (!manualMeta.board && d['board']) setBoard(d['board'].slice(0, 100));
+    if (!manualMeta.career && d['career']) setCareer(d['career'].slice(0, 100));
+    if (!manualMeta.subject && d['subject']) setSubject(d['subject'].slice(0, 120));
+    if (!manualMeta.topic && d['topic']) setTopic(d['topic'].slice(0, 200));
+    const detectedYear = Number(d['year']);
     if (!manualMeta.year && detectedYear >= 1990 && detectedYear <= 2035) {
       setYear(Math.trunc(detectedYear));
     }
@@ -393,7 +391,9 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
     if (actionLocks.current.has('pdf:extract')) return;
     actionLocks.current.add('pdf:extract');
-    const formTitle = title.trim() || selectedFiles[0].name.replace(/\.pdf$/i, '');
+    const firstFile = selectedFiles[0];
+    if (!firstFile) return;
+    const formTitle = title.trim() || firstFile.name.replace(/\.pdf$/i, '');
     setExtracting(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -411,6 +411,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     try {
       for (let i = 0; i < selectedFiles.length; i += 1) {
         const file = selectedFiles[i];
+        if (!file) continue;
         setExtractProgress({ current: i + 1, total: selectedFiles.length, fileName: file.name });
 
         const formData = new FormData();
@@ -448,7 +449,9 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           textLayerUsed = textLayerUsed || Boolean(data.textLayerUsed);
           successes += 1;
         } catch (err: any) {
-          failures.push(`${file.name}: ${err?.message || 'falha na extração'}`);
+          failures.push(
+            `${file?.name || 'arquivo desconhecido'}: ${err?.message || 'falha na extração'}`,
+          );
         }
       }
 
@@ -627,7 +630,8 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
   const handleDiscoverProviderModels = (input: {
     kind: 'gemini' | 'openai_compatible';
-    baseUrl: string | null;
+    baseUrl?: string | null;
+    preset?: string | null;
     apiKey: string;
   }) => repos.aiProviders.discoverModels(input);
 
@@ -698,13 +702,20 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   const handleMoveProvider = async (index: number, direction: -1 | 1) => {
     const target = index + direction;
     if (target < 0 || target >= aiProviders.length) return;
+    const sourceProvider = aiProviders[index];
+    const targetProvider = aiProviders[target];
+    if (!sourceProvider || !targetProvider) return;
     await runExclusive('providers:reorder', async () => {
       const reordered = [...aiProviders];
-      [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
+      const sourceItem = reordered[index];
+      const targetItem = reordered[target];
+      if (!sourceItem || !targetItem) return;
+      reordered[index] = targetItem;
+      reordered[target] = sourceItem;
       setAiProviders(reordered);
       setErrorMsg(null);
       try {
-        await repos.aiProviders.reorder(reordered.map((provider) => provider.id));
+        await repos.aiProviders.reorder(reordered.map((provider) => provider!.id));
         setStatusMsg('Ordem de fallback atualizada.');
       } catch (err: any) {
         setErrorMsg(err?.message || 'Erro ao reordenar provedores.');

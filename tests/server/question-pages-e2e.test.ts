@@ -88,7 +88,7 @@ async function seedQuestion(options: {
       updatedAt: options.createdAt,
     })
     .returning();
-  return question;
+  return question!;
 }
 
 describe('E2E — páginas de questões (rota → repositório → banco)', () => {

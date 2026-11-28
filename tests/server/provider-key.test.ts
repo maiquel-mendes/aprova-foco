@@ -27,7 +27,7 @@ describe('criptografia da chave de provedor', () => {
     vi.stubEnv('AI_PROVIDER_ENCRYPTION_SECRET', 'secret-com-32-caracteres-ou-mais');
     const ciphertext = encryptProviderKey('chave-valida-1234');
     const [format, iv, tag, payload] = ciphertext.split('.');
-    const tampered = [format, iv, tag, `${payload.slice(0, 2)}AA${payload.slice(2)}`].join('.');
+    const tampered = [format, iv, tag, `${payload!.slice(0, 2)}AA${payload!.slice(2)}`].join('.');
 
     expect(decryptProviderKey(tampered)).toBeNull();
     expect(() => assertProviderEncryptionConfigured()).not.toThrow();

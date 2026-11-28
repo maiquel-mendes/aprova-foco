@@ -9,14 +9,14 @@
  */
 import { Client } from 'pg';
 
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl = process.env['DATABASE_URL'];
 if (!databaseUrl) throw new Error('DATABASE_URL é obrigatório.');
-if (process.env.ALLOW_BENCHMARK !== '1') {
+if (process.env['ALLOW_BENCHMARK'] !== '1') {
   throw new Error('Defina ALLOW_BENCHMARK=1 para executar contra um banco de desenvolvimento.');
 }
 
-const total = Math.max(1, Math.min(500000, Number(process.env.BENCH_QUESTIONS) || 100000));
-const cleanup = process.env.BENCH_CLEANUP !== '0';
+const total = Math.max(1, Math.min(500000, Number(process.env['BENCH_QUESTIONS']) || 100000));
+const cleanup = process.env['BENCH_CLEANUP'] !== '0';
 const client = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: 10000 });
 
 async function main() {

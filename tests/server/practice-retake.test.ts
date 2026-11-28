@@ -50,7 +50,7 @@ async function seedQuestion(code: string) {
       answerOrigin: 'answer_key',
     })
     .returning();
-  return question;
+  return question!;
 }
 
 async function submit(questionId: string, selectedOption: string, isBookmarked?: boolean) {
@@ -68,7 +68,7 @@ async function getUser() {
     .select()
     .from(schema.usersTable)
     .where(eq(schema.usersTable.id, USER_ID));
-  return user;
+  return user!;
 }
 
 async function getAttempts(questionId: string) {
@@ -141,31 +141,32 @@ describe('refazer questão como treino (ADR-0012)', () => {
         answerApprovedBy: null,
       })
       .returning();
+    expect(question).toBeDefined();
 
     const first = await pgSubmitAttempt(
       USER_ID,
-      { questionId: question.id, selectedOption: 'A', timeSpentSec: 20 },
+      { questionId: question!.id, selectedOption: 'A', timeSpentSec: 20 },
       'editor',
     );
     expect(first.scored).toBe(false);
     expect((await getUser()).xp).toBe(0);
 
-    await pgResetQuestionAnswer(USER_ID, question.id, 'editor');
+    await pgResetQuestionAnswer(USER_ID, question!.id, 'editor');
     await testDb.db
       .update(schema.questionsTable)
       .set({ answerApprovedBy: USER_ID })
-      .where(eq(schema.questionsTable.id, question.id));
+      .where(eq(schema.questionsTable.id, question!.id));
 
     const retake = await pgSubmitAttempt(
       USER_ID,
-      { questionId: question.id, selectedOption: 'A', timeSpentSec: 20 },
+      { questionId: question!.id, selectedOption: 'A', timeSpentSec: 20 },
       'editor',
     );
     expect(retake.scored).toBe(false);
     expect(retake.xpEarned).toBe(0);
     expect((await getUser()).xp).toBe(0);
 
-    const attempts = await getAttempts(question.id);
+    const attempts = await getAttempts(question!.id);
     expect(attempts.map((attempt) => attempt.isPractice)).toEqual([false, true]);
   });
 
@@ -187,7 +188,7 @@ describe('refazer questão como treino (ADR-0012)', () => {
 
     const attempts = await getAttempts(question.id);
     expect(attempts).toHaveLength(1);
-    expect(attempts[0].isCurrent).toBe(false);
+    expect(attempts[0]!.isCurrent).toBe(false);
 
     const retake = await submit(question.id, 'A');
     expect(retake.scored).toBe(false);
@@ -203,8 +204,8 @@ describe('refazer questão como treino (ADR-0012)', () => {
           eq(schema.userQuestionStateTable.questionId, question.id),
         ),
       );
-    expect(stateRow.isReset).toBe(false);
-    expect(stateRow.isBookmarked).toBe(true);
+    expect(stateRow!.isReset).toBe(false);
+    expect(stateRow!.isBookmarked).toBe(true);
 
     const afterRetake = await getAttempts(question.id);
     expect(afterRetake.map((attempt) => attempt.isCurrent)).toEqual([false, true]);
@@ -245,8 +246,9 @@ describe('refazer questão como treino (ADR-0012)', () => {
         answerOrigin: 'answer_key',
       })
       .returning();
+    expect(question).toBeDefined();
 
-    await expect(pgResetQuestionAnswer(USER_ID, question.id)).rejects.toThrow(/não encontrada/);
+    await expect(pgResetQuestionAnswer(USER_ID, question!.id)).rejects.toThrow(/não encontrada/);
   });
 
   it('simulado após reset limpa is_reset e mantém uma única tentativa corrente', async () => {
@@ -282,7 +284,7 @@ describe('refazer questão como treino (ADR-0012)', () => {
     const attempts = await getAttempts(question.id);
     expect(attempts).toHaveLength(3);
     expect(attempts.filter((attempt) => attempt.isCurrent)).toHaveLength(1);
-    expect(attempts[2].isCurrent).toBe(true);
+    expect(attempts[2]!.isCurrent).toBe(true);
     expect(
       attempts.slice(1).every((attempt) => !attempt.isPractice && attempt.xpEarned === 0),
     ).toBe(true);
@@ -296,7 +298,7 @@ describe('refazer questão como treino (ADR-0012)', () => {
           eq(schema.userQuestionStateTable.questionId, question.id),
         ),
       );
-    expect(stateRow.isReset).toBe(false);
+    expect(stateRow!.isReset).toBe(false);
     expect((await getUser()).xp).toBe(210);
   });
 });

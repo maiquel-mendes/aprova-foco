@@ -35,7 +35,7 @@ describe('ingestão idempotente de origem e lote', () => {
       .insert(schema.usersTable)
       .values({ email: 'ingest@example.test' })
       .returning();
-    return user;
+    return user!;
   }
 
   it('reaproveita origem e lote sem falhar no ON CONFLICT do índice parcial', async () => {
@@ -134,9 +134,9 @@ describe('ingestão idempotente de origem e lote', () => {
 
     expect(result.insertedCount).toBe(1);
     const [row] = await testDb.db.select().from(schema.questionsTable);
-    expect(row.answerConfidence).toBeCloseTo(0.72);
-    expect(row.answerOrigin).toBe('ai_inferred');
-    expect(row.warnings).toContain('NO_ANSWER_KEY');
+    expect(row!.answerConfidence).toBeCloseTo(0.72);
+    expect(row!.answerOrigin).toBe('ai_inferred');
+    expect(row!.warnings).toContain('NO_ANSWER_KEY');
   });
 
   it('normaliza e limita answerConfidence vindo da IA', async () => {

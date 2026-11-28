@@ -116,6 +116,17 @@ export interface PdfImportHistory {
   createdAt: string;
 }
 
+export interface DetectedPdfMetadata {
+  title: string;
+  subject: string;
+  topic: string;
+  board: string;
+  career: string;
+  organ: string;
+  year: string;
+  answerKeyDetected: boolean;
+}
+
 export interface ScrapeSourcePreset {
   id: string;
   name: string;
@@ -149,6 +160,10 @@ export interface AiProviderItem {
   kind: AiProviderKind;
   model: string;
   baseUrl: string | null;
+  /** Preset comum usado quando o provedor foi criado a partir de um predefinido (ex.: "openrouter", "ollama"). */
+  preset: string | null;
+  /** Aplicações atendidas por este provedor. Vazio = atende qualquer aplicação. */
+  applications: string[];
   /** Pista não reversível para o admin reconhecer a chave salva (ex.: "•••• abcd"). */
   keyHint: string | null;
   tier: AiProviderTier;
@@ -171,14 +186,30 @@ export interface AiProviderMutation {
   model: string;
   /** Texto livre validado no servidor (HTTPS público ou Ollama local). */
   baseUrl?: string | null;
-  /** Chave em claro apenas no trânsito; gravada criptografada no banco. */
+  /** Preset comum usado para derivar baseUrl/kind/modelos (opcional). */
+  preset?: string | null;
+  /** Chave em claro apenas no trânsito; gravada criptografada no banco. Opcional para provedores/router sem chave. */
   apiKey?: string | null;
+  /** Aplicações atendidas. Vazio = atende qualquer aplicação. */
+  applications?: string[];
   tier: AiProviderTier;
   priority: number;
   enabled: boolean;
   isRouter: boolean;
   timeoutMs: number;
   maxOutputTokens: number;
+}
+
+export type AiContentPart = { text: string } | { inlineData: { mimeType: string; data: string } };
+
+export interface AiGenerationRequest {
+  prompt: string;
+  systemInstruction?: string;
+  parts?: AiContentPart[];
+  jsonSchema?: unknown;
+  maxOutputTokens?: number;
+  /** Aplicação que está chamando (ex.: "questoes", "chat", "pdf"). Usada para filtrar provedores. */
+  application?: string | null;
 }
 
 export interface AiProviderModelsResult {
@@ -202,9 +233,21 @@ export interface AiProviderBaseUrlPreset {
   router: boolean;
 }
 
+export interface AiProviderPreset {
+  id: string;
+  label: string;
+  kind: AiProviderKind;
+  baseUrl: string | null;
+  models: string[];
+  requiresApiKey: boolean;
+  router: boolean;
+  suggestedApplications: string[];
+}
+
 export interface AiProviderPresets {
   baseUrls: AiProviderBaseUrlPreset[];
   models: Record<AiProviderKind, string[]>;
+  presets: AiProviderPreset[];
 }
 
 export interface MockExamRecord {

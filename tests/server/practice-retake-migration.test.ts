@@ -52,6 +52,7 @@ describe('migração 0004 — refazer questão como treino', () => {
           answerOrigin: 'answer_key',
         })
         .returning();
+      expect(question).toBeDefined();
       // SQL cru: as colunas de 0004 ainda não existem no banco legado.
       for (const createdAt of ['2026-01-01T12:00:00Z', '2026-01-02T12:00:00Z']) {
         await pg.query(
@@ -60,10 +61,10 @@ describe('migração 0004 — refazer questão como treino', () => {
             values ($1, $2, $3, $4, $5, $6, $7, 30, false, $8)`,
           [
             LEGACY_USER_ID,
-            question.id,
-            question.subject,
-            question.topic,
-            question.board,
+            question!.id,
+            question!.subject,
+            question!.topic,
+            question!.board,
             'A',
             true,
             createdAt,

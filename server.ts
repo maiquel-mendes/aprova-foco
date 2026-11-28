@@ -13,13 +13,13 @@ async function startServer() {
 
   const { app, server } = createAppServer();
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env['NODE_ENV'] !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
         ws: { server },
-        hmr: process.env.DISABLE_HMR !== 'true',
+        hmr: process.env['DISABLE_HMR'] !== 'true',
       },
       appType: 'spa',
     });
@@ -32,9 +32,9 @@ async function startServer() {
     });
   }
 
-  server.listen(Number(process.env.PORT || 3000), process.env.HOST || '0.0.0.0', () => {
+  server.listen(Number(process.env['PORT'] || 3000), process.env['HOST'] || '0.0.0.0', () => {
     console.log(
-      `AprovaFoco server running on http://${process.env.HOST || '0.0.0.0'}:${process.env.PORT || 3000}`,
+      `AprovaFoco server running on http://${process.env['HOST'] || '0.0.0.0'}:${process.env['PORT'] || 3000}`,
     );
   });
 }

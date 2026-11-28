@@ -9,10 +9,10 @@ import type { UserRole } from '../types.ts';
 
 export interface AuthPrincipal {
   uid: string;
-  email?: string;
-  name?: string;
-  role?: UserRole;
-  level?: number;
+  email?: string | undefined;
+  name?: string | undefined;
+  role?: UserRole | undefined;
+  level?: number | undefined;
 }
 
 export interface AuthRequest extends Request {
@@ -83,6 +83,6 @@ export const requireRole = (...allowedRoles: UserRole[]) => {
     if (!allowedRoles.includes(role)) {
       return res.status(403).json({ error: 'Permissão insuficiente para esta operação.' });
     }
-    next();
+    return next();
   };
 };

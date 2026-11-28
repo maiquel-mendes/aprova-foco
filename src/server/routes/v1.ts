@@ -24,6 +24,8 @@ function publicProvider(provider: AiProviderItem): AiProviderItem {
     kind: provider.kind,
     model: provider.model,
     baseUrl: provider.baseUrl,
+    preset: provider.preset,
+    applications: provider.applications,
     keyHint: provider.keyHint,
     tier: provider.tier,
     priority: provider.priority,
@@ -119,9 +121,9 @@ export function createV1Router(): Router {
         return res.status(400).json({ error: 'Permissão inválida.' });
       }
       const user = await repos.users.updateUserRole(String(req.params.userId), nextRole);
-      res.json({ user });
+      return res.json({ user });
     } catch (err: any) {
-      res.status(400).json({ error: err?.message || 'Erro ao alterar perfil.' });
+      return res.status(400).json({ error: err?.message || 'Erro ao alterar perfil.' });
     }
   });
 
@@ -147,9 +149,9 @@ export function createV1Router(): Router {
     try {
       const provider = await repos.aiProviders.findById(String(req.params.id));
       if (!provider) return res.status(404).json({ error: 'Provedor não encontrado.' });
-      res.json({ provider: publicProvider(provider) });
+      return res.json({ provider: publicProvider(provider) });
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'Erro ao carregar provedor.' });
+      return res.status(500).json({ error: err?.message || 'Erro ao carregar provedor.' });
     }
   });
 
@@ -214,23 +216,24 @@ export function createV1Router(): Router {
   // --- Question Bank ---
   router.get('/questions', requireAuth, async (req: AuthRequest, res) => {
     try {
+      const filters: Record<string, string | number | boolean> = {};
+      if (req.query.board) filters.board = String(req.query.board);
+      if (req.query.career) filters.career = String(req.query.career);
+      if (req.query.subject) filters.subject = String(req.query.subject);
+      if (req.query.difficulty) filters.difficulty = String(req.query.difficulty);
+      if (req.query.sourceType) filters.sourceType = String(req.query.sourceType);
+      if (req.query.status) filters.status = String(req.query.status);
+      if (req.query.reviewStatus) filters.reviewStatus = String(req.query.reviewStatus);
+      if (req.query.origin) filters.origin = String(req.query.origin);
+      if (req.query.sourceKind) filters.sourceKind = String(req.query.sourceKind);
+      if (req.query.search) filters.search = String(req.query.search);
+      if (req.query.limit) filters.limitCount = Number(req.query.limit);
+      if (req.query.cursor) filters.cursor = String(req.query.cursor);
+      filters.includeTotal = req.query.includeTotal !== '0';
+      if (req.user!.role) filters.viewerRole = req.user!.role;
+
       const result = await repos.questions.findAll(
-        {
-          board: req.query.board ? String(req.query.board) : undefined,
-          career: req.query.career ? String(req.query.career) : undefined,
-          subject: req.query.subject ? String(req.query.subject) : undefined,
-          difficulty: req.query.difficulty ? String(req.query.difficulty) : undefined,
-          sourceType: req.query.sourceType ? String(req.query.sourceType) : undefined,
-          status: req.query.status ? String(req.query.status) : undefined,
-          reviewStatus: req.query.reviewStatus ? String(req.query.reviewStatus) : undefined,
-          origin: req.query.origin ? String(req.query.origin) : undefined,
-          sourceKind: req.query.sourceKind ? String(req.query.sourceKind) : undefined,
-          search: req.query.search ? String(req.query.search) : undefined,
-          limitCount: req.query.limit ? Number(req.query.limit) : 40,
-          cursor: req.query.cursor ? String(req.query.cursor) : undefined,
-          includeTotal: req.query.includeTotal !== '0',
-          viewerRole: req.user!.role,
-        },
+        filters as Parameters<typeof repos.questions.findAll>[0],
         { uid: req.user!.uid },
       );
       res.json(result);
@@ -296,10 +299,13 @@ export function createV1Router(): Router {
 
   router.put('/questions/:id/bookmark', requireAuth, async (req: AuthRequest, res) => {
     try {
-      await repos.questions.setBookmark(String(req.params.id), req.body?.isBookmarked === true, {
-        uid: req.user!.uid,
-        role: req.user!.role,
-      });
+      const context: { uid: string; role?: string } = { uid: req.user!.uid };
+      if (req.user!.role) context.role = req.user!.role;
+      await repos.questions.setBookmark(
+        String(req.params.id),
+        req.body?.isBookmarked === true,
+        context,
+      );
       res.json({ ok: true });
     } catch (err: any) {
       res.status(400).json({ error: err?.message || 'Erro ao salvar favorito.' });
@@ -308,17 +314,15 @@ export function createV1Router(): Router {
 
   router.get('/questions/:id', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const question = await repos.questions.findById(String(req.params.id), {
-        uid: req.user!.uid,
-        role: req.user!.role,
-      });
+      const context: { uid: string; role?: string } = { uid: req.user!.uid };
+      if (req.user!.role) context.role = req.user!.role;
+      const question = await repos.questions.findById(String(req.params.id), context);
       if (!question) {
-        res.status(404).json({ error: 'Questão não encontrada.' });
-        return;
+        return res.status(404).json({ error: 'Questão não encontrada.' });
       }
-      res.json({ question });
+      return res.json({ question });
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'Erro ao buscar questão.' });
+      return res.status(500).json({ error: err?.message || 'Erro ao buscar questão.' });
     }
   });
 
@@ -681,9 +685,9 @@ export function createV1Router(): Router {
     }
     try {
       const messages = await repos.community.listChatMessages(room);
-      res.json({ messages });
+      return res.json({ messages });
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'Erro no chat.' });
+      return res.status(500).json({ error: err?.message || 'Erro no chat.' });
     }
   });
 
@@ -700,9 +704,9 @@ export function createV1Router(): Router {
         room,
         String(req.body?.message || ''),
       );
-      res.status(201).json({ message });
+      return res.status(201).json({ message });
     } catch (err: any) {
-      res.status(400).json({ error: err?.message || 'Erro ao enviar.' });
+      return res.status(400).json({ error: err?.message || 'Erro ao enviar.' });
     }
   });
 

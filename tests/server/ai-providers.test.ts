@@ -267,7 +267,7 @@ describe('roteador com fallback', () => {
     expect(result.provider).toBe('segundo');
     expect(result.attempts).toBe(2);
     expect(state.fetchMock).toHaveBeenCalledTimes(1);
-    const [url, options] = state.fetchMock.mock.calls[0];
+    const [url, options] = state.fetchMock.mock.calls[0]!;
     expect(url).toBe('https://api.groq.com/openai/v1/chat/completions');
     expect(options.headers.Authorization).toBe('Bearer groq-secret-xyz');
   });
@@ -312,7 +312,7 @@ describe('roteador com fallback', () => {
 
       const result = await generateWithFallback({ prompt: 'Responda em JSON.' });
       expect(result.provider).toBe('omniroute');
-      expect(state.fetchMock.mock.calls[0][0]).toBe(`${localUrl}/chat/completions`);
+      expect(state.fetchMock.mock.calls[0]![0]).toBe(`${localUrl}/chat/completions`);
 
       delete process.env.AI_PROVIDER_LOCAL_BASE_URLS;
       state.fetchMock.mockClear();
@@ -383,7 +383,7 @@ describe('roteador com fallback', () => {
 
     const result = await testAiProvider('openai');
     expect(result.ok).toBe(true);
-    const [, options] = state.fetchMock.mock.calls[0];
+    const [, options] = state.fetchMock.mock.calls[0]!;
     const body = JSON.parse(options.body);
     expect(body.response_format).toBeUndefined();
     expect(body.max_tokens).toBeUndefined();
@@ -417,7 +417,7 @@ describe('roteador com fallback', () => {
     vi.stubEnv('DATABASE_URL', '');
     const resolved = await resolveAiProviders();
     expect(resolved).toHaveLength(1);
-    expect(resolved[0].slug).toBe('gemini-env');
+    expect(resolved[0]!.slug).toBe('gemini-env');
     vi.stubEnv('DATABASE_URL', 'postgres://localhost/aprovafoco-test');
   });
 
@@ -479,7 +479,7 @@ describe('roteador com fallback', () => {
     });
 
     expect(result.text).toBe('[{"statement":"Questão 1"}]');
-    const [, options] = state.fetchMock.mock.calls[0];
+    const [, options] = state.fetchMock.mock.calls[0]!;
     const body = JSON.parse(options.body);
     expect(body.response_format).toEqual({ type: 'json_object' });
     expect(body.messages[0].content).toContain('"type":"object"');
@@ -502,7 +502,7 @@ describe('descoberta de modelos', () => {
 
     expect(result.models).toEqual(['gemini-2.5-flash']);
     expect(result.source).toBe('https://generativelanguage.googleapis.com/v1beta/models');
-    const [url, options] = state.fetchMock.mock.calls[0];
+    const [url, options] = state.fetchMock.mock.calls[0]!;
     expect(url).not.toContain('gemini-secret-abcdefgh');
     expect(options.headers['x-goog-api-key']).toBe('gemini-secret-abcdefgh');
     expect(JSON.stringify(result)).not.toContain('gemini-secret-abcdefgh');
@@ -542,7 +542,7 @@ describe('descoberta de modelos', () => {
       apiKey: 'groq-secret-xyz',
     });
     expect(result.models).toEqual(['llama-3.3-70b-versatile']);
-    const [url, options] = state.fetchMock.mock.calls[0];
+    const [url, options] = state.fetchMock.mock.calls[0]!;
     expect(url).toBe('https://api.groq.com/openai/v1/models');
     expect(options.headers.Authorization).toBe('Bearer groq-secret-xyz');
 
@@ -575,7 +575,7 @@ describe('descoberta de modelos', () => {
         apiKey: 'groq-secret-xyz',
       });
       expect(result.models).toEqual(['omniroute-model']);
-      expect(state.fetchMock.mock.calls[0][0]).toBe(`${localUrl}/models`);
+      expect(state.fetchMock.mock.calls[0]![0]).toBe(`${localUrl}/models`);
 
       delete process.env.AI_PROVIDER_LOCAL_BASE_URLS;
       state.fetchMock.mockClear();

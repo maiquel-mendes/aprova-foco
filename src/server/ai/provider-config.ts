@@ -60,6 +60,149 @@ export const MAX_PROVIDERS = 30;
 export const MAX_FALLBACK_ATTEMPTS = 6;
 export const PROVIDER_CACHE_TTL_MS = 15_000;
 
+/** Um minuto de "quarentena" para provedor que falhou nas tentativas recentes. */
+export const PROVIDER_UNHEALTHY_FOR_MS = 3 * 60 * 1000;
+
+/** Provedores comuns: o admin cola a chave (ou apenas a URL, quando sem chave). */
+export interface AiProviderPreset {
+  id: string;
+  label: string;
+  kind: AiProviderKind;
+  baseUrl: string | null;
+  /** Modelos sugeridos para este preset. */
+  models: string[];
+  /** Quando false, a API key é opcional (ex.: Ollama local, roteador sem auth). */
+  requiresApiKey: boolean;
+  /** Quando true, é um agregador/roteador (ex.: OpenRouter, Omniroute). */
+  router: boolean;
+  /** Aplicações sugeridas para este preset (vazio = qualquer aplicação). */
+  suggestedApplications: string[];
+}
+
+/** Presets prontos. O admin escolhe o preset, cola a chave (ou só a URL) e salva. */
+export const PROVIDER_PRESETS: AiProviderPreset[] = [
+  {
+    id: 'openrouter',
+    label: 'OpenRouter (agregador)',
+    kind: 'openai_compatible',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    models: ['openrouter/auto', 'qwen/qwen3-30b-a3b:free', 'deepseek/deepseek-chat'],
+    requiresApiKey: true,
+    router: true,
+    suggestedApplications: ['questoes', 'chat', 'pdf'],
+  },
+  {
+    id: 'groq',
+    label: 'Groq',
+    kind: 'openai_compatible',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768'],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'cerebras',
+    label: 'Cerebras',
+    kind: 'openai_compatible',
+    baseUrl: 'https://api.cerebras.ai/v1',
+    models: ['llama-3.3-70b', 'qwen-3-32b'],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    kind: 'openai_compatible',
+    baseUrl: 'https://api.openai.com/v1',
+    models: ['gpt-4o', 'gpt-4o-mini', 'gpt-3.5-turbo'],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'anthropic',
+    label: 'Anthropic (via compatível OpenAI)',
+    kind: 'openai_compatible',
+    baseUrl: 'https://api.anthropic.com/v1',
+    models: ['claude-3-5-sonnet-20241022', 'claude-3-haiku-20240307'],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'mistral',
+    label: 'Mistral',
+    kind: 'openai_compatible',
+    baseUrl: 'https://api.mistral.ai/v1',
+    models: ['mistral-large-latest', 'mistral-small-latest', 'open-mistral-7b'],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    kind: 'openai_compatible',
+    baseUrl: 'https://api.deepseek.com/v1',
+    models: ['deepseek-chat', 'deepseek-reasoner'],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'gemini',
+    label: 'Gemini',
+    kind: 'gemini',
+    baseUrl: null,
+    models: ['gemini-4-hydrogen', 'gemini-2.5-flash', 'gemini-2.0-flash'],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat', 'pdf'],
+  },
+  {
+    id: 'ollama',
+    label: 'Ollama local',
+    kind: 'openai_compatible',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    models: ['llama3.1:8b', 'qwen2.5:7b', 'mistral:7b'],
+    requiresApiKey: false,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'omniroute',
+    label: 'Omniroute / roteador local',
+    kind: 'openai_compatible',
+    baseUrl: null,
+    models: [],
+    requiresApiKey: false,
+    router: true,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+];
+
+/** Busca um preset pelo id. */
+export function getProviderPreset(id: string): AiProviderPreset | undefined {
+  return PROVIDER_PRESETS.find((preset) => preset.id === id);
+}
+
+/** Lista todos os presets (para o painel admin). */
+export function listProviderPresets(): AiProviderPreset[] {
+  return PROVIDER_PRESETS;
+}
+
+/** Quais presets não exigem chave de API. */
+export const PROVIDER_PRESETS_WITHOUT_KEY = new Set(
+  PROVIDER_PRESETS.filter((p) => !p.requiresApiKey).map((p) => p.id),
+);
+
+/** Presets que são roteadores/agregadores. */
+export const PROVIDER_PRESETS_ROUTERS = new Set(
+  PROVIDER_PRESETS.filter((p) => p.router).map((p) => p.id),
+);
+
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
   const num = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(num)) return fallback;
@@ -161,25 +304,33 @@ export function normalizeProviderInput(
   }
   const data = raw as Record<string, unknown>;
 
-  const displayName = text(data.displayName, '', 2, 80);
+  const displayName = text(data['displayName'], '', 2, 80);
   const slug = options.forcedSlug || slugifyProviderName(displayName);
   if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(slug)) {
     throw new Error('Nome inválido: use ao menos duas letras ou números.');
   }
 
-  const kindRaw = String(data.kind ?? 'gemini');
+  // Quando um preset é informado, derivamos kind/baseUrl/modelos dele; o admin
+  // pode sobrescrever baseUrl/model se quiser.
+  const presetRaw = String(data['preset'] ?? '');
+  const preset = presetRaw ? getProviderPreset(presetRaw) : undefined;
+  if (presetRaw && !preset) {
+    throw new Error('Preset de provedor inválido.');
+  }
+
+  const kindRaw = String(data['kind'] ?? (preset ? preset.kind : 'gemini'));
   if (!PROVIDER_KINDS.has(kindRaw)) {
     throw new Error('Tipo de provedor inválido.');
   }
   const kind = kindRaw as AiProviderKind;
 
-  const tierRaw = String(data.tier ?? 'free');
+  const tierRaw = String(data['tier'] ?? 'free');
   if (!PROVIDER_TIERS.has(tierRaw)) {
     throw new Error('Categoria de plano inválida.');
   }
   const tier = tierRaw as AiProviderTier;
 
-  const baseUrl = String(data.baseUrl ?? '')
+  const baseUrl = String(data['baseUrl'] ?? (preset ? (preset.baseUrl ?? '') : ''))
     .trim()
     .replace(/\/+$/, '');
   if (kind === 'openai_compatible' && !isAllowedProviderBaseUrl(baseUrl)) {
@@ -191,15 +342,38 @@ export function normalizeProviderInput(
     throw new Error('Provedores Gemini não aceitam URL base personalizada.');
   }
 
-  const model = text(data.model, '', 2, 120);
+  const model = text(data['model'] ?? (preset ? (preset.models[0] ?? '') : ''), '', 2, 120);
   if (!/^[A-Za-z0-9._:/-]{2,120}$/.test(model)) {
     throw new Error(
       'Modelo inválido: use letras, números, ponto, hífen, underscore, barra ou dois-pontos.',
     );
   }
-  const apiKey = parseApiKey(data.apiKey);
-  if (options.requireApiKey && !apiKey) {
+
+  // A chave é obrigatória apenas quando o preset (ou a regra geral) a exige.
+  const requiresKey = preset ? preset.requiresApiKey : (options.requireApiKey ?? true);
+  const apiKey = parseApiKey(data['apiKey']);
+  if (requiresKey && !apiKey) {
     throw new Error('Cole a chave de API antes de salvar o provedor.');
+  }
+
+  const rawApplications = data['applications'];
+  let applications: string[] = [];
+  if (Array.isArray(rawApplications)) {
+    applications = rawApplications
+      .map((entry) =>
+        String(entry ?? '')
+          .trim()
+          .toLowerCase(),
+      )
+      .filter((entry) => entry.length > 0);
+    if (applications.length > 20) {
+      throw new Error('Máximo de 20 aplicações por provedor.');
+    }
+  } else if (rawApplications !== undefined && rawApplications !== null) {
+    throw new Error('Aplicações deve ser uma lista de textos.');
+  }
+  if (applications.length === 0 && preset) {
+    applications = [...preset.suggestedApplications];
   }
 
   return {
@@ -208,12 +382,14 @@ export function normalizeProviderInput(
       kind,
       model,
       baseUrl: baseUrl || null,
+      preset: preset ? preset.id : null,
+      applications,
       tier,
-      priority: clampInt(data.priority, 0, 0, 9999),
-      enabled: data.enabled === undefined ? true : Boolean(data.enabled),
-      isRouter: Boolean(data.isRouter),
-      timeoutMs: clampInt(data.timeoutMs, 20000, 2000, 120000),
-      maxOutputTokens: clampInt(data.maxOutputTokens, 16384, 16, 65536),
+      priority: clampInt(data['priority'], 0, 0, 9999),
+      enabled: data['enabled'] === undefined ? true : Boolean(data['enabled']),
+      isRouter: Boolean(data['isRouter'] ?? (preset ? preset.router : false)),
+      timeoutMs: clampInt(data['timeoutMs'], 20000, 2000, 120000),
+      maxOutputTokens: clampInt(data['maxOutputTokens'], 16384, 16, 65536),
     },
     apiKey,
   };

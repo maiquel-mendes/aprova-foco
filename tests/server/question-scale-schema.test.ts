@@ -73,17 +73,18 @@ describe('schema escalável de questões em PGlite', () => {
       .insert((await import('../../src/server/db/schema.ts')).usersTable)
       .values({ email: 'curador@example.test' })
       .returning();
+    expect(user).toBeDefined();
     const schema = await import('../../src/server/db/schema.ts');
 
     await db.insert(schema.questionsTable).values({
       ...questionInput('Q-1', 'hash-unico'),
-      createdByUserId: user.id,
+      createdByUserId: user!.id,
     });
 
     await expect(
       db.insert(schema.questionsTable).values({
         ...questionInput('Q-2', 'hash-unico'),
-        createdByUserId: user.id,
+        createdByUserId: user!.id,
       }),
     ).rejects.toThrow();
 
@@ -191,16 +192,16 @@ describe('schema escalável de questões em PGlite', () => {
       .returning();
 
     await db.insert(schema.userQuestionStateTable).values({
-      userId: user.id,
-      questionId: question.id,
+      userId: user!.id,
+      questionId: question!.id,
       isCorrect: false,
       isBookmarked: true,
     });
     await db
       .insert(schema.userQuestionStateTable)
       .values({
-        userId: user.id,
-        questionId: question.id,
+        userId: user!.id,
+        questionId: question!.id,
         isCorrect: true,
         isBookmarked: false,
         attemptCount: 1,
@@ -212,7 +213,7 @@ describe('schema escalável de questões em PGlite', () => {
 
     const rows = await db.select().from(schema.userQuestionStateTable);
     expect(rows).toHaveLength(1);
-    expect(rows[0].isCorrect).toBe(true);
-    expect(rows[0].attemptCount).toBe(2);
+    expect(rows[0]!.isCorrect).toBe(true);
+    expect(rows[0]!.attemptCount).toBe(2);
   });
 });

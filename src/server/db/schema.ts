@@ -546,6 +546,10 @@ export const aiProvidersTable = pgTable(
     secretRef: text('secret_ref').notNull().default('GEMINI_API_KEY'),
     apiKeyCiphertext: text('api_key_ciphertext'),
     keyHint: text('key_hint'),
+    /** Preset comum usado quando o provedor veio de um predefinido (ex.: "openrouter"). */
+    preset: text('preset'),
+    /** Aplicações atendidas (vazio = qualquer aplicação). */
+    applications: text('applications').array().default([]).notNull(),
     tier: text('tier').notNull().default('free'),
     priority: integer('priority').notNull().default(0),
     enabled: boolean('enabled').notNull().default(true),

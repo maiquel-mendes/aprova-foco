@@ -85,7 +85,7 @@ export async function ensureAuthBootstrapState(): Promise<void> {
   const bootstrapEmail = configuredBootstrapEmail();
   const firstSignupClaim = await findClaim(FIRST_SIGNUP_CLAIM_KEY);
   const explicitBootstrapClaim = await findClaim(EXPLICIT_BOOTSTRAP_CLAIM_KEY);
-  const [{ userCount }] = await db
+  const [{ userCount } = { userCount: 0 }] = await db
     .select({ userCount: sql<number>`count(*)::int` })
     .from(usersTable);
 

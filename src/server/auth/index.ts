@@ -89,7 +89,7 @@ export const auth = betterAuth({
           await releaseUnusableFirstSignupClaim();
           const role = chooseInitialRole({
             email: user.email,
-            bootstrapEmail: process.env.BOOTSTRAP_ADMIN_EMAIL,
+            bootstrapEmail: process.env.BOOTSTRAP_ADMIN_EMAIL ?? null,
           });
           return { data: { ...user, role } };
         },

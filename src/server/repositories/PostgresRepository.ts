@@ -334,8 +334,12 @@ export class PostgresPdfImportRepository extends PostgresRepository<
 
 class PostgresAiProviderRepository implements IAiProvidersRepository {
   async presets(): Promise<AiProviderPresets> {
-    const { getConfiguredLocalBaseUrls, PROVIDER_BASE_URLS, PROVIDER_MODEL_SUGGESTIONS } =
-      await import('../ai/provider-config.ts');
+    const {
+      getConfiguredLocalBaseUrls,
+      PROVIDER_BASE_URLS,
+      PROVIDER_MODEL_SUGGESTIONS,
+      listProviderPresets,
+    } = await import('../ai/provider-config.ts');
     const local = getConfiguredLocalBaseUrls().map((value) => ({
       label: `Local autorizado: ${value}`,
       value,
@@ -345,6 +349,16 @@ class PostgresAiProviderRepository implements IAiProvidersRepository {
     return {
       baseUrls: [...PROVIDER_BASE_URLS, ...local],
       models: PROVIDER_MODEL_SUGGESTIONS,
+      presets: listProviderPresets().map((preset) => ({
+        id: preset.id,
+        label: preset.label,
+        kind: preset.kind,
+        baseUrl: preset.baseUrl,
+        models: preset.models,
+        requiresApiKey: preset.requiresApiKey,
+        router: preset.router,
+        suggestedApplications: preset.suggestedApplications,
+      })),
     };
   }
 

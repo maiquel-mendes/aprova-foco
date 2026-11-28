@@ -94,7 +94,7 @@ async function seedQuestion(createdByUserId: string) {
       createdByUserId,
     })
     .returning();
-  return question;
+  return question!;
 }
 
 describe('rotas de curadoria de questões', () => {
@@ -262,9 +262,10 @@ describe('rotas de curadoria de questões', () => {
         createdBy: AUTHOR_ID,
       })
       .returning();
+    expect(batch).toBeDefined();
     await testDb.db
       .update(schema.questionsTable)
-      .set({ batchId: batch.id })
+      .set({ batchId: batch!.id })
       .where(eq(schema.questionsTable.id, question.id));
     await setSession(AUTHOR_ID);
 
@@ -335,9 +336,9 @@ describe('rotas de curadoria de questões', () => {
       .select()
       .from(schema.questionsTable)
       .where(eq(schema.questionsTable.id, question.id));
-    expect(row.status).toBe('in_review');
-    expect(row.answerApprovedBy).toBeNull();
-    expect(row.answerOrigin).toBe('ai_inferred');
+    expect(row!.status).toBe('in_review');
+    expect(row!.answerApprovedBy).toBeNull();
+    expect(row!.answerOrigin).toBe('ai_inferred');
     const reviews = await testDb.db.select().from(schema.questionReviewsTable);
     expect(reviews.some((review) => review.decision === 'answer_invalidated')).toBe(true);
 
