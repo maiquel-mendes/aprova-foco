@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Trash2,
   Users,
+  X,
   Zap,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -262,6 +263,17 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   const [scrapeQuantity, setScrapeQuantity] = useState<number>(4);
   const [runningScrapeId, setRunningScrapeId] = useState<string | null>(null);
   const [scrapedPreview, setScrapedPreview] = useState<QuestionItem[]>([]);
+  const [scrapeLog, setScrapeLog] = useState<
+    Array<{
+      sourceName: string;
+      found: number;
+      inserted: number;
+      status: 'ok' | 'error';
+      error?: string | undefined;
+    }>
+  >([]);
+  const [scrapeHistoryPage, setScrapeHistoryPage] = useState(0);
+  const SCRAPE_HISTORY_PAGE_SIZE = 10;
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -626,7 +638,15 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
       if (scraped.mode === 'multiple' && scraped.results) {
         let totalInserted = 0;
+        const logEntries: Array<{
+          sourceName: string;
+          found: number;
+          inserted: number;
+          status: 'ok' | 'error';
+          error?: string | undefined;
+        }> = [];
         for (const result of scraped.results) {
+          const found = result.questions.length;
           const saved = await repos.scraper.saveScraped(user.uid, {
             sourceName: result.sourceName,
             sourceUrl: result.sourceUrl,
@@ -635,8 +655,17 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
             summary: result.summary,
             questions: result.questions,
           });
-          totalInserted += saved.insertedCount;
+          const inserted = saved.insertedCount;
+          totalInserted += inserted;
+          logEntries.push({
+            sourceName: result.sourceName,
+            found,
+            inserted,
+            status: result.error ? 'error' : 'ok',
+            error: result.error,
+          });
         }
+        setScrapeLog(logEntries);
         setScrapedPreview([]);
         setStatusMsg(
           `Coleta múltipla finalizada: ${totalInserted} questões incorporadas de ${scraped.results.length} fontes.`,
@@ -657,6 +686,15 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           questions: scraped.questions ?? [],
         });
 
+        const found = scraped.questions?.length ?? 0;
+        setScrapeLog([
+          {
+            sourceName: scraped.sourceName ?? srcName,
+            found,
+            inserted: saved.insertedCount,
+            status: 'ok',
+          },
+        ]);
         setScrapedPreview(saved.questions);
         setStatusMsg(
           `Coleta finalizada: ${saved.insertedCount} questões incorporadas ao banco a partir de ${srcName || 'fonte oficial'}.`,
@@ -1501,10 +1539,77 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                 </section>
               )}
 
+              {scrapeLog.length > 0 && (
+                <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                      Log da Última Coleta
+                    </h2>
+                    <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-400">
+                      {scrapeLog.reduce((t, e) => t + e.found, 0)} encontradas
+                    </span>
+                    <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      {scrapeLog.reduce((t, e) => t + e.inserted, 0)} inseridas
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                        <tr>
+                          <th className="py-2.5 pr-4">Portal</th>
+                          <th className="py-2.5 text-right">Encontradas</th>
+                          <th className="py-2.5 text-right">Inseridas</th>
+                          <th className="py-2.5">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {scrapeLog.map((entry) => (
+                          <tr key={entry.sourceName}>
+                            <td className="py-3 pr-4 font-medium text-slate-900 dark:text-slate-100">
+                              {entry.sourceName}
+                            </td>
+                            <td className="py-3 text-right font-mono-num text-slate-600 dark:text-slate-300">
+                              {entry.found}
+                            </td>
+                            <td className="py-3 text-right font-mono-num text-emerald-600 dark:text-emerald-400">
+                              {entry.inserted}
+                            </td>
+                            <td className="py-3">
+                              {entry.status === 'ok' ? (
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                                  <CheckCircle2 className="w-3 h-3" /> OK
+                                </span>
+                              ) : (
+                                <span
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 dark:text-red-400"
+                                  title={entry.error}
+                                >
+                                  <X className="w-3 h-3" /> Erro
+                                </span>
+                              )}
+                              {entry.error && (
+                                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                                  {entry.error}
+                                </p>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+
               <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                  Registro de Coletas Oficiais
-                </h2>
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                    Registro de Coletas Oficiais
+                  </h2>
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    {scrapeHistory.length} registro(s)
+                  </span>
+                </div>
                 <div className="mt-4 overflow-x-auto">
                   <table className="w-full text-sm text-left">
                     <thead className="text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
@@ -1513,28 +1618,72 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                         <th className="py-2.5 pr-4">Banca / Carreira</th>
                         <th className="py-2.5 pr-4">Resumo</th>
                         <th className="py-2.5 text-right">Importadas</th>
+                        <th className="py-2.5 text-right">Data</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {scrapeHistory.map((job) => (
-                        <tr key={job.id}>
-                          <td className="py-3 pr-4 font-medium text-slate-900 dark:text-slate-100">
-                            {job.sourceName}
-                          </td>
-                          <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">
-                            {job.board} · {job.career}
-                          </td>
-                          <td className="py-3 pr-4 text-slate-500 dark:text-slate-400 max-w-md truncate">
-                            {job.summary}
-                          </td>
-                          <td className="py-3 text-right font-mono-num font-semibold">
-                            +{job.questionsImported}
+                      {scrapeHistory
+                        .slice(
+                          scrapeHistoryPage * SCRAPE_HISTORY_PAGE_SIZE,
+                          (scrapeHistoryPage + 1) * SCRAPE_HISTORY_PAGE_SIZE,
+                        )
+                        .map((job) => (
+                          <tr key={job.id}>
+                            <td className="py-3 pr-4 font-medium text-slate-900 dark:text-slate-100">
+                              {job.sourceName}
+                            </td>
+                            <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">
+                              {job.board} · {job.career}
+                            </td>
+                            <td className="py-3 pr-4 text-slate-500 dark:text-slate-400 max-w-md truncate">
+                              {job.summary}
+                            </td>
+                            <td className="py-3 text-right font-mono-num font-semibold">
+                              +{job.questionsImported}
+                            </td>
+                            <td className="py-3 text-right text-[10px] text-slate-500 dark:text-slate-400">
+                              {new Date(job.ranAt).toLocaleString('pt-BR')}
+                            </td>
+                          </tr>
+                        ))}
+                      {scrapeHistory.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={5}
+                            className="py-8 text-center text-slate-500 dark:text-slate-400"
+                          >
+                            Nenhuma coleta registrada ainda.
                           </td>
                         </tr>
-                      ))}
+                      )}
                     </tbody>
                   </table>
                 </div>
+                {scrapeHistory.length > SCRAPE_HISTORY_PAGE_SIZE && (
+                  <div className="mt-3 flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={scrapeHistoryPage === 0}
+                      onClick={() => setScrapeHistoryPage((p) => p - 1)}
+                      className="rounded-md border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      Anterior
+                    </button>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      Página {scrapeHistoryPage + 1}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={
+                        (scrapeHistoryPage + 1) * SCRAPE_HISTORY_PAGE_SIZE >= scrapeHistory.length
+                      }
+                      onClick={() => setScrapeHistoryPage((p) => p + 1)}
+                      className="rounded-md border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      Próxima
+                    </button>
+                  </div>
+                )}
               </section>
             </div>
           ) : mode === 'providers' && isAdmin ? (
