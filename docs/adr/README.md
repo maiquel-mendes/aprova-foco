@@ -12,8 +12,9 @@ Decisões de arquitetura e infraestrutura. Cada ADR é curto e registra contexto
 | [0006](./0006-local-base-urls-opt-in.md) | URLs locais de provedores por opt-in explícito | Aceito | 2026-11-27 |
 | [0007](./0007-logs-dev-tempo-real.md) | Logs de front e backend em tempo real no desenvolvimento | Aceito | 2026-11-27 |
 | [0008](./0008-escala-leitura-fts-cursor.md) | Escala de leitura: FTS nativo e paginação por cursor | Aceito | 2026-11-27 |
-| [0009](./0009-curadoria-resposta-ia.md) | Curadoria editorial e autoridade da resposta | Aceito | 2026-11-27 |
+| [0009](./0009-curadoria-resposta-ia.md) | Curadoria editorial e autoridade da resposta | Supersetado por [0011](./0011-curadoria-propria-autoria.md) (item 3) | 2026-11-27 |
 | [0010](./0010-estado-aluno-offline.md) | Estado do aluno e sincronização offline consistentes | Aceito | 2026-11-27 |
+| [0011](./0011-curadoria-propria-autoria.md) | Curadoria da própria autoria | Aceito | 2026-11-27 |
 
 ## Convenção
 

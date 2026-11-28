@@ -16,12 +16,9 @@ interface ReviewItem {
   optionsJson: { key: string; text: string }[];
   warnings: string[];
   createdAt: string;
-  createdByUserId: string | null;
-  batchCreatedBy: string | null;
 }
 
 interface QuestionReviewPanelProps {
-  currentUserId: string;
   onReviewed?: () => void;
 }
 
@@ -32,10 +29,7 @@ const WARNING_LABELS: Record<string, string> = {
   NO_ANSWER_KEY: 'Sem gabarito enviado',
 };
 
-export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
-  currentUserId,
-  onReviewed,
-}) => {
+export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({ onReviewed }) => {
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -88,7 +82,7 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
             Fila de curadoria
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            A resposta só entra em simulados e XP após aprovação de um curador diferente do autor.
+            A resposta só entra em simulados e XP após aprovação de um administrador ou editor.
           </p>
         </div>
         <button
@@ -115,10 +109,7 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
       ) : (
         <ul className="space-y-3">
           {items.map((item) => {
-            const isOwnItem =
-              Boolean(currentUserId) &&
-              (item.createdByUserId === currentUserId || item.batchCreatedBy === currentUserId);
-            const decisionDisabled = busyId === item.id || isOwnItem;
+            const decisionDisabled = Boolean(busyId);
             const normalizedAnswer = String(item.correctOption ?? '')
               .trim()
               .toUpperCase();
@@ -194,15 +185,6 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
                     Nenhuma alternativa estruturada enviada; confira se o enunciado traz as opções.
                   </p>
                 )}
-                {isOwnItem && (
-                  <p
-                    id={`review-block-${item.id}`}
-                    className="rounded-lg bg-sky-50 dark:bg-sky-950/40 px-3 py-2 text-xs text-sky-800 dark:text-sky-200"
-                  >
-                    Você é o autor deste item ou do lote. A revisão independente exige outro
-                    administrador/editor para aprovar.
-                  </p>
-                )}
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Resposta considerada: {item.correctOption}
                   {item.aiSuggestion && ` · sugestão da IA: ${item.aiSuggestion}`}
@@ -213,12 +195,6 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
                   <button
                     type="button"
                     disabled={decisionDisabled}
-                    aria-describedby={isOwnItem ? `review-block-${item.id}` : undefined}
-                    title={
-                      isOwnItem
-                        ? 'Peça a outro administrador/editor para revisar este item.'
-                        : undefined
-                    }
                     onClick={() => void decide(item, 'answer')}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                   >
@@ -227,12 +203,6 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
                   <button
                     type="button"
                     disabled={decisionDisabled}
-                    aria-describedby={isOwnItem ? `review-block-${item.id}` : undefined}
-                    title={
-                      isOwnItem
-                        ? 'Peça a outro administrador/editor para revisar este item.'
-                        : undefined
-                    }
                     onClick={() => void decide(item, 'approved')}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-50 cursor-pointer"
                   >
@@ -241,12 +211,6 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
                   <button
                     type="button"
                     disabled={decisionDisabled}
-                    aria-describedby={isOwnItem ? `review-block-${item.id}` : undefined}
-                    title={
-                      isOwnItem
-                        ? 'Peça a outro administrador/editor para revisar este item.'
-                        : undefined
-                    }
                     onClick={() => void decide(item, 'rejected')}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 dark:border-red-700 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-50 cursor-pointer"
                   >

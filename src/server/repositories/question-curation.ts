@@ -11,11 +11,7 @@ import {
   questionsTable,
   usersTable,
 } from '../db/schema.ts';
-import {
-  assertIndependentReviewer,
-  canonicalQuestionKey,
-  type QuestionStatus,
-} from '../questions/curation.ts';
+import { canonicalQuestionKey, type QuestionStatus } from '../questions/curation.ts';
 
 const clamp = (value: unknown, fallback: string, min: number, max: number) => {
   const text = String(value ?? '').trim();
@@ -190,8 +186,6 @@ export interface ReviewQueueItem {
   correctOption: string;
   optionsJson: { key: string; text: string }[];
   warnings: string[];
-  createdByUserId: string | null;
-  batchCreatedBy: string | null;
   createdAt: string;
 }
 
@@ -200,17 +194,13 @@ export async function pgListReviewQueue(limitCount = 50): Promise<ReviewQueueIte
   const db = getPgDb();
   const limit = Math.max(1, Math.min(200, Math.round(Number(limitCount) || 50)));
   const rows = await db
-    .select({
-      question: questionsTable,
-      batchCreatedBy: questionBatchesTable.createdBy,
-    })
+    .select()
     .from(questionsTable)
-    .leftJoin(questionBatchesTable, eq(questionsTable.batchId, questionBatchesTable.id))
     .where(inArray(questionsTable.status, ['draft', 'needs_key', 'in_review'] as QuestionStatus[]))
     .orderBy(desc(questionsTable.createdAt))
     .limit(limit);
 
-  return rows.map(({ question, batchCreatedBy }) => ({
+  return rows.map((question) => ({
     id: question.id,
     code: question.code,
     statement: question.statement,
@@ -223,22 +213,17 @@ export async function pgListReviewQueue(limitCount = 50): Promise<ReviewQueueIte
     correctOption: question.correctOption,
     optionsJson: Array.isArray(question.optionsJson) ? question.optionsJson : [],
     warnings: Array.isArray(question.warnings) ? question.warnings : [],
-    createdByUserId: question.createdByUserId,
-    batchCreatedBy,
     createdAt: question.createdAt.toISOString(),
   }));
 }
 
-/** Gate único de revisão independente, reutilizado por decisões e edições. */
-export async function assertCanReview(
+/** Carrega o estado atual da questão antes de qualquer decisão ou edição. */
+export async function loadQuestionForReview(
   db: Pick<ReturnType<typeof getPgDb>, 'select'>,
   questionId: string,
-  reviewerId: string,
 ) {
   const [row] = await db
     .select({
-      createdBy: questionsTable.createdByUserId,
-      batchCreatedBy: questionBatchesTable.createdBy,
       answerOrigin: questionsTable.answerOrigin,
       answerApprovedBy: questionsTable.answerApprovedBy,
       version: questionsTable.version,
@@ -248,15 +233,9 @@ export async function assertCanReview(
       statement: questionsTable.statement,
     })
     .from(questionsTable)
-    .leftJoin(questionBatchesTable, eq(questionsTable.batchId, questionBatchesTable.id))
     .where(eq(questionsTable.id, questionId))
     .limit(1);
   if (!row) throw new Error('Questão não encontrada.');
-  assertIndependentReviewer({
-    reviewerId,
-    createdBy: row.createdBy,
-    batchCreatedBy: row.batchCreatedBy,
-  });
   return row;
 }
 
@@ -320,7 +299,7 @@ export async function pgApproveQuestionAnswer(
 ): Promise<{ status: string; version: number }> {
   const db = getPgDb();
   return db.transaction(async (tx) => {
-    const row = await assertCanReview(tx, questionId, reviewerId);
+    const row = await loadQuestionForReview(tx, questionId);
     return commitDecision(tx, questionId, reviewerId, 'answer_approved', note, row.version, {
       ...(row.answerOrigin === 'answer_key' ? {} : { answerOrigin: 'ai_inferred' as const }),
       answerApprovedBy: reviewerId,
@@ -330,7 +309,7 @@ export async function pgApproveQuestionAnswer(
   });
 }
 
-/** Aprova ou rejeita o item inteiro. Revisores diferentes do autor. */
+/** Aprova ou rejeita o item inteiro; revisor vem da sessão autenticada (ADR-0011). */
 export async function pgDecideQuestionReview(
   questionId: string,
   reviewerId: string,
@@ -339,7 +318,7 @@ export async function pgDecideQuestionReview(
 ): Promise<{ status: string; version: number }> {
   const db = getPgDb();
   return db.transaction(async (tx) => {
-    const row = await assertCanReview(tx, questionId, reviewerId);
+    const row = await loadQuestionForReview(tx, questionId);
     if (decision === 'approved' && row.answerOrigin === 'ai_inferred' && !row.answerApprovedBy) {
       throw new Error('Resposta inferida precisa ser aprovada antes de publicar a questão.');
     }
@@ -356,7 +335,7 @@ export async function pgArchiveQuestion(
 ): Promise<void> {
   const db = getPgDb();
   await db.transaction(async (tx) => {
-    const row = await assertCanReview(tx, questionId, reviewerId);
+    const row = await loadQuestionForReview(tx, questionId);
     await commitDecision(tx, questionId, reviewerId, 'archived', reason, row.version, {
       status: 'archived',
     });
@@ -426,21 +405,11 @@ export async function pgDecideDuplicate(
     const rows = await tx
       .select({
         id: questionsTable.id,
-        createdBy: questionsTable.createdByUserId,
-        batchCreatedBy: questionBatchesTable.createdBy,
         version: questionsTable.version,
       })
       .from(questionsTable)
-      .leftJoin(questionBatchesTable, eq(questionsTable.batchId, questionBatchesTable.id))
       .where(inArray(questionsTable.id, [duplicate.questionId, duplicate.candidateId]));
     if (rows.length !== 2) throw new Error('Questões da duplicata não encontradas.');
-    for (const row of rows) {
-      assertIndependentReviewer({
-        reviewerId,
-        createdBy: row.createdBy,
-        batchCreatedBy: row.batchCreatedBy,
-      });
-    }
 
     const decisionCode = decision === 'merge' ? 'duplicate_merge' : 'duplicate_keep_both';
     for (const row of rows) {

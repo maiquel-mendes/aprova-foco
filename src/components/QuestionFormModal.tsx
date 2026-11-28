@@ -1,5 +1,6 @@
 import { Loader2, Plus, Trash2, X } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { getRepositories } from '../repositories';
 import type { QuestionMutationPayload } from '../repositories/contracts';
 import type { QuestionItem, QuestionOption } from '../types';
@@ -129,6 +130,8 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
     }
   }, [open, initialQuestion]);
 
+  const titleId = useId();
+  const containerRef = useDialogA11y<HTMLDivElement>(open, onClose);
   if (!open) return null;
 
   const handleTypeChange = (nextType: 'multiple_choice' | 'true_false') => {
@@ -226,14 +229,16 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
 
   return (
     <div
+      ref={containerRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
+      aria-labelledby={titleId}
     >
       <div className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl space-y-5">
         <div className="flex items-center justify-between gap-4 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            <h2 id={titleId} className="text-lg font-bold text-slate-900 dark:text-white">
               {draftMode
                 ? 'Editar Questão Extraída'
                 : isEdit

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  assertIndependentReviewer,
   buildQuestionWarnings,
   canonicalQuestionKey,
   canScoreQuestion,
@@ -80,17 +79,5 @@ describe('regras puras de curadoria de questões', () => {
         confidence: 0.4,
       }),
     ).toContain(WARNING_CODES.LOW_CONFIDENCE);
-  });
-
-  it('impede que o autor revise o próprio item ou lote', () => {
-    expect(() =>
-      assertIndependentReviewer({ reviewerId: 'u1', createdBy: 'u2', batchCreatedBy: 'u2' }),
-    ).not.toThrow();
-    expect(() => assertIndependentReviewer({ reviewerId: 'u1', createdBy: 'u1' })).toThrow(
-      /independente/,
-    );
-    expect(() => assertIndependentReviewer({ reviewerId: 'u1', batchCreatedBy: 'u1' })).toThrow(
-      /independente/,
-    );
   });
 });

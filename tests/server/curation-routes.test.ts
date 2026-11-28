@@ -142,7 +142,7 @@ describe('rotas de curadoria de questões', () => {
     await closeServer();
   });
 
-  it('impede que o autor aprove a própria resposta', async () => {
+  it('permite que o autor aprove a própria resposta e registre auditoria', async () => {
     const question = await seedQuestion(AUTHOR_ID);
     await setSession(AUTHOR_ID);
 
@@ -151,17 +151,19 @@ describe('rotas de curadoria de questões', () => {
       headers,
       body: JSON.stringify({}),
     });
-    expect(response.status).toBe(400);
-    const body = (await response.json()) as { error: string };
-    expect(body.error).toMatch(/independente/);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { status: string };
+    expect(body.status).toBe('approved');
 
     const rows = await testDb.db.select().from(schema.questionsTable);
-    expect(rows[0]?.status).toBe('in_review');
+    expect(rows[0]?.answerApprovedBy).toBe(AUTHOR_ID);
+    const revisions = await testDb.db.select().from(schema.questionRevisionsTable);
+    expect(revisions[0]?.editorId).toBe(AUTHOR_ID);
 
     await closeServer();
   });
 
-  it('aprova resposta com revisor independente e grava auditoria', async () => {
+  it('aprova resposta com revisor autenticado e grava auditoria', async () => {
     const question = await seedQuestion(AUTHOR_ID);
     await setSession(REVIEWER_ID);
 
@@ -225,7 +227,7 @@ describe('rotas de curadoria de questões', () => {
     await closeServer();
   });
 
-  it('impede que o autor arquive a própria questão via DELETE', async () => {
+  it('permite que o autor arquive a própria questão via DELETE', async () => {
     const question = await seedQuestion(AUTHOR_ID);
     await setSession(AUTHOR_ID);
 
@@ -233,17 +235,17 @@ describe('rotas de curadoria de questões', () => {
       method: 'DELETE',
       headers,
     });
-    expect(response.status).toBe(400);
-    const body = (await response.json()) as { error: string };
-    expect(body.error).toMatch(/independente/);
+    expect(response.status).toBe(200);
 
     const rows = await testDb.db.select().from(schema.questionsTable);
-    expect(rows[0]?.status).toBe('in_review');
+    expect(rows[0]?.status).toBe('archived');
+    const reviews = await testDb.db.select().from(schema.questionReviewsTable);
+    expect(reviews[0]?.decision).toBe('archived');
 
     await closeServer();
   });
 
-  it('impede que o autor do lote revise questão criada por outro usuário', async () => {
+  it('permite que o autor do lote revise questão criada por outro usuário', async () => {
     const question = await seedQuestion(REVIEWER_ID);
     await testDb.db
       .update(schema.questionsTable)
@@ -271,9 +273,9 @@ describe('rotas de curadoria de questões', () => {
       headers,
       body: JSON.stringify({ decision: 'approved' }),
     });
-    expect(response.status).toBe(400);
-    const body = (await response.json()) as { error: string };
-    expect(body.error).toMatch(/independente/);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { status: string };
+    expect(body.status).toBe('approved');
 
     await closeServer();
   });
@@ -296,7 +298,7 @@ describe('rotas de curadoria de questões', () => {
     commentary: 'Comentário de teste.',
   });
 
-  it('impede que o autor edite a própria questão', async () => {
+  it('permite que o autor edite a própria questão', async () => {
     const question = await seedQuestion(AUTHOR_ID);
     await setSession(AUTHOR_ID);
 
@@ -305,9 +307,9 @@ describe('rotas de curadoria de questões', () => {
       headers,
       body: JSON.stringify(editPayload('A')),
     });
-    expect(response.status).toBe(400);
-    const body = (await response.json()) as { error: string };
-    expect(body.error).toMatch(/independente/);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { question: { statement: string } };
+    expect(body.question.statement).toBe(editPayload('A').statement);
 
     await closeServer();
   });

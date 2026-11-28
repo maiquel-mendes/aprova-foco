@@ -6,6 +6,16 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), e o pr
 
 ## [Unreleased]
 
+### Added
+
+- Página de perfil com dados, preferências, editais e assinatura; menu do avatar com Assinatura, Perfil, Painel e Sair (ADR-0011).
+
+### Changed
+
+- `admin` e `editor` podem curar itens de qualquer autor, inclusive os próprios; regra de independência removida, com auditoria e lock otimista preservados (ADR-0011).
+- Fila de curadoria passa a exibir as alternativas e o enunciado completo.
+- Acessibilidade e feedback de UI: diálogos com Escape/foco, navegação anunciada, estados de erro com nova tentativa e métricas de tempo corrigidas.
+
 ## [0.2.0] - 2026-11-27
 
 ### Added

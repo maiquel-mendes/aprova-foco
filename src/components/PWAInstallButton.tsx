@@ -1,10 +1,13 @@
 import { Download, Smartphone, X } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const titleId = useId();
+  const containerRef = useDialogA11y<HTMLDivElement>(showIOSGuide, () => setShowIOSGuide(false));
 
   if (isInstalled) {
     return null;
@@ -36,10 +39,19 @@ export const PWAInstallButton: React.FC = () => {
         </button>
 
         {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <div
+            ref={containerRef}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+          >
             <div className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
               <div className="flex items-center justify-between gap-4">
-                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                <h3
+                  id={titleId}
+                  className="text-base font-semibold text-slate-900 dark:text-slate-100"
+                >
                   Instalar no iPad ou iPhone
                 </h3>
                 <button

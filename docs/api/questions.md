@@ -66,7 +66,7 @@ Pacote com no máximo 100 questões `approved` e pontuáveis. Usado pelo Indexed
 | `POST` | `/questions/duplicates/:id/decide` | `{ decision: "merge"\|"keep_both" }` |
 | `PUT` / `DELETE` | `/questions/:id` | Edição / arquivamento lógico (auditoria registrada) |
 
-Revisor diferente do autor do item **e** do lote é obrigatório; violação retorna 400.
+A identidade do revisor vem da sessão: qualquer `admin`/`editor` pode aprovar, rejeitar, editar, arquivar ou decidir duplicatas de qualquer item, inclusive o próprio (ADR-0011). Auditoria e lock otimista por `version` permanecem obrigatórios; o corpo da requisição nunca define o revisor.
 
 ## Convenções
 

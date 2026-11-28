@@ -1,5 +1,5 @@
 import { Award, CheckCircle2, Clock, Flag, Play, Trophy, XCircle } from 'lucide-react';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getRepositories } from '../repositories';
 import type { MockExamRecord, QuestionItem, RankingEntry, UserProfile } from '../types';
 
@@ -39,22 +39,28 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [flagged, setFlagged] = useState<Record<string, boolean>>({});
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const deadlineRef = useRef(0);
+  const submittingRef = useRef(false);
+  const autoFinishRef = useRef(false);
   const [starting, setStarting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const [reportExam, setReportExam] = useState<MockExamRecord | null>(null);
   const [reportDetails, setReportDetails] = useState<GradedResult[]>([]);
+  const [reportScored, setReportScored] = useState(false);
   const [myExams, setMyExams] = useState<MockExamRecord[]>([]);
   const [rankings, setRankings] = useState<RankingEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadLeaderboard = useCallback(async () => {
+    setLoadError(null);
     try {
       const data = await repos.mockExams.listAndRankings(user.uid);
       setMyExams(data.myExams);
       setRankings(data.rankings);
-    } catch {
-      // ignore background refresh error
+    } catch (err: any) {
+      setLoadError(err?.message || 'Não foi possível carregar o placar.');
     }
   }, [repos, user.uid]);
 
@@ -63,12 +69,14 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
   }, [loadLeaderboard, rankingRefreshSignal]);
 
   const handleFinishExam = useCallback(async () => {
-    if (submitting || examQuestions.length === 0) return;
+    if (submittingRef.current || examQuestions.length === 0) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
       const totalDurationSec = durationMinutes * 60;
-      const elapsedSeconds = Math.max(10, totalDurationSec - secondsLeft);
+      const remainingSeconds = Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
+      const elapsedSeconds = Math.max(10, totalDurationSec - remainingSeconds);
 
       const res = await repos.mockExams.submit(user.uid, {
         title,
@@ -84,18 +92,18 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
       if (res.user) onUserUpdated(res.user);
       setReportExam(res.exam);
       setReportDetails(res.detailedResults);
+      setReportScored(res.scored === true);
       setPhase('report');
       await loadLeaderboard();
     } catch (err: any) {
       setError(err?.message || 'Erro ao corrigir simulado.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }, [
-    submitting,
     examQuestions,
     durationMinutes,
-    secondsLeft,
     repos,
     user.uid,
     title,
@@ -109,14 +117,17 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
 
   useEffect(() => {
     if (phase !== 'running') return;
-    if (secondsLeft <= 0) {
-      handleFinishExam();
-      return;
-    }
     const timer = setInterval(() => {
-      setSecondsLeft((prev) => prev - 1);
+      const remaining = Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
+      setSecondsLeft(remaining);
     }, 1000);
     return () => clearInterval(timer);
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase !== 'running' || secondsLeft !== 0 || autoFinishRef.current) return;
+    autoFinishRef.current = true;
+    void handleFinishExam();
   }, [phase, secondsLeft, handleFinishExam]);
 
   const handleStartExam = async () => {
@@ -136,6 +147,8 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
       setAnswers({});
       setFlagged({});
       setCurrentIdx(0);
+      autoFinishRef.current = false;
+      deadlineRef.current = Date.now() + durationMinutes * 60_000;
       setSecondsLeft(durationMinutes * 60);
       setPhase('running');
     } catch (err: any) {
@@ -159,7 +172,7 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
       <div className="space-y-6">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">{title}</h2>
+            <h1 className="text-base font-semibold text-slate-900 dark:text-white">{title}</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-mono-num">
               Questão {currentIdx + 1} de {examQuestions.length} · {answeredCount} respondidas
             </p>
@@ -322,7 +335,10 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
               Relatório Pós-Prova: {reportExam.title}
             </h1>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-              {reportExam.board} · {reportExam.career} · +100 XP adicionados ao seu perfil
+              {reportExam.board} · {reportExam.career} ·{' '}
+              {reportScored
+                ? '+100 XP adicionados ao seu perfil'
+                : 'Correção concluída sem crédito de XP'}
             </p>
           </div>
           <button
@@ -382,7 +398,7 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
                     <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                       <div
                         className={`h-full rounded-full ${
-                          pct >= 70 ? 'bg-emerald-500' : pct >= 50 ? 'bg-amber-500' : 'bg-red-500'
+                          pct >= 75 ? 'bg-emerald-500' : pct >= 50 ? 'bg-amber-500' : 'bg-red-500'
                         }`}
                         style={{ width: `${pct}%` }}
                       />
@@ -449,6 +465,19 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
       {error && (
         <div className="rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-700 dark:text-red-300">
           {error}
+        </div>
+      )}
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadLeaderboard}
+            className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+          >
+            Tentar novamente
+          </button>
         </div>
       )}
 
@@ -602,7 +631,9 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
           <div className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
             {rankings.length === 0 ? (
               <p className="py-6 text-sm text-slate-500 dark:text-slate-400">
-                Conclua um simulado para inaugurar o placar da temporada.
+                {loadError
+                  ? 'Não foi possível carregar o placar. Tente novamente.'
+                  : 'Conclua um simulado para inaugurar o placar da temporada.'}
               </p>
             ) : (
               rankings.map((r, idx) => (

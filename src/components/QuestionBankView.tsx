@@ -12,7 +12,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { apiFetch } from '../lib/api';
 import { loadOfflineQuestions, queueOfflineAttempt, saveOfflineQuestions } from '../lib/offlineDb';
@@ -62,7 +62,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   const [questions, setQuestions] = useState<QuestionItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hasLoadedRef = useRef(false);
+  const questionStartRef = useRef<Record<string, number>>({});
 
   const [search, setSearch] = useState('');
   const [board, setBoard] = useState('Todas');
@@ -90,7 +93,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   const [deleting, setDeleting] = useState(false);
 
   const fetchQuestions = useCallback(async () => {
-    setLoading(true);
+    if (hasLoadedRef.current) setRefreshing(true);
+    else setLoading(true);
     setError(null);
     try {
       if (!isOnline) {
@@ -113,6 +117,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         });
         setQuestions(filtered);
         setTotal(filtered.length);
+        for (const q of filtered) {
+          if (questionStartRef.current[q.id] === undefined)
+            questionStartRef.current[q.id] = Date.now();
+        }
         return;
       }
 
@@ -128,11 +136,17 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
       });
       setQuestions(data.questions);
       setTotal(data.total);
+      for (const q of data.questions) {
+        if (questionStartRef.current[q.id] === undefined)
+          questionStartRef.current[q.id] = Date.now();
+      }
       await saveOfflineQuestions(data.questions).catch(() => {});
     } catch (err: any) {
       setError(err?.message || 'Erro ao carregar questões.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
+      hasLoadedRef.current = true;
     }
   }, [
     repos,
@@ -196,6 +210,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     const chosen = selectedOptions[q.id];
     if (!chosen) return;
 
+    const startedAt = questionStartRef.current[q.id] ?? Date.now();
+    const timeSpentSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
     setSubmittingId(q.id);
     try {
       const bookmarked = currentBookmark(q);
@@ -204,11 +220,12 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         await queueOfflineAttempt({
           questionId: q.id,
           selectedOption: chosen,
-          timeSpentSec: 45,
+          timeSpentSec,
           createdAt: new Date().toISOString(),
           profileId: activeProfileId,
           isBookmarked: bookmarked,
         });
+        delete questionStartRef.current[q.id];
         onPendingOfflineChange();
         setQuestions((prev) =>
           prev.map((item) =>
@@ -230,11 +247,12 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
       const res = await repos.questions.submitAttempt(currentUser.uid, {
         question: q,
         selectedOption: chosen,
-        timeSpentSec: 45,
+        timeSpentSec,
         profileId: activeProfileId,
         isBookmarked: bookmarked,
       });
 
+      delete questionStartRef.current[q.id];
       if (res.user) {
         onUserUpdated(res.user);
       }
@@ -342,6 +360,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 font-mono-num">
             {total} questões encontradas · {statsLine.answered} respondidas nesta lista ·{' '}
             {statsLine.correct} acertos
+            {refreshing && ' · Atualizando...'}
           </p>
         </div>
 
@@ -401,7 +420,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar por enunciado, órgão, assunto ou código..."
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
             />
           </div>
 
@@ -603,8 +622,13 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                           ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
                           : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
                       }`}
-                      aria-label="Salvar questão para revisão"
-                      title="Favoritar para revisão"
+                      aria-label={
+                        isBookmarked
+                          ? 'Remover questão dos favoritos'
+                          : 'Salvar questão para revisão'
+                      }
+                      aria-pressed={isBookmarked}
+                      title={isBookmarked ? 'Remover dos favoritos' : 'Favoritar para revisão'}
                     >
                       <Bookmark className="w-4 h-4" />
                     </button>
@@ -682,8 +706,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                         <button
                           type="button"
                           onClick={() => toggleEliminate(q.id, opt.key)}
-                          title="Riscar alternativa"
-                          aria-label={`Riscar alternativa ${opt.key}`}
+                          aria-pressed={isEliminated}
+                          title={isEliminated ? 'Restaurar alternativa' : 'Riscar alternativa'}
+                          aria-label={`${isEliminated ? 'Restaurar' : 'Riscar'} alternativa ${opt.key}`}
                           className="px-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 border-l border-slate-200/70 dark:border-slate-800 cursor-pointer"
                         >
                           <Scissors className="w-3.5 h-3.5" />

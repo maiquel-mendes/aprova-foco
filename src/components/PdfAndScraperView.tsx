@@ -134,7 +134,7 @@ const EDITORIAL_NAV_GROUPS: {
         key: 'review',
         shortLabel: 'Curadoria',
         label: 'Fila de Curadoria',
-        description: 'Revisão independente e aprovação de respostas',
+        description: 'Aprovação de respostas e questões',
         icon: ScrollText,
       },
     ],
@@ -173,7 +173,7 @@ const EDITORIAL_HEADINGS: Record<EditorialMode, { title: string; subtitle: strin
   },
   review: {
     title: 'Fila de Curadoria',
-    subtitle: 'Aprove respostas e questões com revisão independente antes de publicar.',
+    subtitle: 'Confira alternativas, aprove respostas e questões antes de publicar.',
   },
   users: {
     title: 'Usuários e Permissões',
@@ -786,12 +786,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         </aside>
 
         <div className="min-w-0 flex-1 space-y-6">
-          {mode === 'review' && (
-            <QuestionReviewPanel
-              currentUserId={currentUserId}
-              onReviewed={() => onQuestionsAdded()}
-            />
-          )}
+          {mode === 'review' && <QuestionReviewPanel onReviewed={() => onQuestionsAdded()} />}
 
           {statusMsg && (
             <div className="flex items-center gap-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-200">

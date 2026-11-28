@@ -75,25 +75,25 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ theme, onToggleTheme
         </span>
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
           <a
-            href="#recursos"
+            href="#recursos-questoes"
             className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0"
           >
             Banco de Questões
           </a>
           <a
-            href="#recursos"
+            href="#recursos-pdf"
             className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0"
           >
             Importador PDF
           </a>
           <a
-            href="#recursos"
+            href="#recursos-simulados"
             className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0"
           >
             Simulados
           </a>
           <a
-            href="#recursos"
+            href="#recursos-ia"
             className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0"
           >
             IA Adaptativa
@@ -169,34 +169,49 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ theme, onToggleTheme
 
               <form onSubmit={handleLocalSubmit} className="space-y-3">
                 {authTab === 'register' && (
+                  <label className="block">
+                    <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      Nome completo
+                    </span>
+                    <input
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="Nome completo"
+                      required
+                      minLength={2}
+                      maxLength={60}
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                    />
+                  </label>
+                )}
+                <label className="block">
+                  <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    E-mail
+                  </span>
                   <input
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Nome completo"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="E-mail"
                     required
-                    minLength={2}
-                    maxLength={60}
                     className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
                   />
-                )}
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="E-mail"
-                  required
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                />
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Senha (mínimo 8 caracteres)"
-                  required
-                  minLength={8}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                />
+                </label>
+                <label className="block">
+                  <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Senha
+                  </span>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Senha (mínimo 8 caracteres)"
+                    required
+                    minLength={8}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                  />
+                </label>
                 <button
                   type="submit"
                   disabled={isLoading}
@@ -273,7 +288,10 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ theme, onToggleTheme
           id="recursos"
           className="mt-12 grid sm:grid-cols-2 lg:grid-cols-4 gap-5 pt-8 border-t border-slate-200 dark:border-slate-800"
         >
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+          <div
+            id="recursos-questoes"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"
+          >
             <BookOpen className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
               Questões Comentadas
@@ -282,7 +300,10 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ theme, onToggleTheme
               Filtre por banca, carreira, disciplina e dificuldade com eliminação de alternativas.
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+          <div
+            id="recursos-pdf"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"
+          >
             <FileText className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
             <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
               Importador PDF & Portais
@@ -292,7 +313,10 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ theme, onToggleTheme
               oficiais.
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+          <div
+            id="recursos-ia"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"
+          >
             <BrainCircuit className="w-5 h-5 text-amber-600 dark:text-amber-400" />
             <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
               IA Adaptativa por Edital
@@ -301,7 +325,10 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ theme, onToggleTheme
               Identifique lacunas reais por tópico e receba blocos de revisão sob medida.
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+          <div
+            id="recursos-simulados"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"
+          >
             <Trophy className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
               Simulados & Gamificação

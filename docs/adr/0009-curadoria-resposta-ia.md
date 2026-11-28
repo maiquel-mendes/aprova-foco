@@ -1,6 +1,6 @@
 # 0009 — Curadoria editorial e autoridade da resposta
 
-- Status: **Aceito**
+- Status: **Supersetado por [0011](./0011-curadoria-propria-autoria.md)** — somente o item 3; os demais permanecem em vigor.
 - Data: 2026-11-27
 - Relacionados: [0004](./0004-provedores-ia-e-fallback.md), [0005](./0005-chaves-provedores-criptografadas.md), `../question-curation.md`, `../data-model.md`
 

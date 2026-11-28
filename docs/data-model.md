@@ -72,8 +72,8 @@ Qualquer outra combinação registra tentativa, mas não concede XP, streak ou c
 
 - Nunca `DELETE` de `questions`: use `archived` (`pgDeleteQuestion`, `pgArchiveQuestion`).
 - Toda decisão editorial escreve em `question_reviews` **e** `question_revisions`, na mesma transação e com lock otimista por `version`; versão desatualizada aborta a decisão sem auditoria órfã.
-- `pgUpdateQuestion(..., editorId)` exige revisor independente, usa lock otimista por `version` e grava snapshot. Se enunciado, opções ou gabarito mudarem, a aprovação anterior é invalidada (`answer_approved_by=null`, `status='in_review'`) e registrada como `answer_invalidated`.
-- Revisor não pode ser `createdByUserId` nem `batchCreatedBy` da questão — vale para aprovar, rejeitar, arquivar, editar e decidir duplicata. Decisões e edições são atômicas: UPDATE com lock por `version`, auditoria e snapshot na mesma transação.
+- `pgUpdateQuestion(..., editorId)` usa lock otimista por `version` e grava snapshot. Se enunciado, opções ou gabarito mudarem, a aprovação anterior é invalidada (`answer_approved_by=null`, `status='in_review'`) e registrada como `answer_invalidated`.
+- `admin`/`editor` podem revisar itens de qualquer autor, inclusive os próprios (ADR-0011). Decisões e edições são atômicas: UPDATE com lock por `version`, auditoria e snapshot na mesma transação. `created_by_user_id` e `question_batches.created_by` continuam apenas como procedência.
 - `answerConfidence`, `answerApprovedBy`, `answerApprovedAt` e `aiSuggestion` são internos: `mapQuestion` só os inclui em respostas para `admin`/`editor`.
 - A migração 0003 faz backfill de `user_question_state` a partir de `question_attempts` (última resposta, `bool_or` de bookmark e contagem). Daí em diante, bookmark é controlado por `PUT /questions/:id/bookmark` (atribuição exata) e preservado nos submits que omitem o campo; responder errado não marca favorito.
 

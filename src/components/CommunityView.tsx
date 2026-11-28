@@ -32,6 +32,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [body, setBody] = useState('');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [submittingPost, setSubmittingPost] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [replyingPosts, setReplyingPosts] = useState<Record<string, boolean>>({});
+  const [upvotingPosts, setUpvotingPosts] = useState<Record<string, boolean>>({});
 
   // Real-time WebSocket Chat state
   const [room, setRoom] = useState('geral');
@@ -134,6 +137,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !body.trim()) return;
+    setError(null);
     setSubmittingPost(true);
     try {
       const created = await repos.community.createForumPost(user, {
@@ -146,6 +150,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       setTitle('');
       setBody('');
       onClearLinkedQuestion();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível publicar a discussão. Tente novamente.',
+      );
     } finally {
       setSubmittingPost(false);
     }
@@ -154,14 +164,34 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const handleReplyPost = async (postId: string) => {
     const text = replyDrafts[postId]?.trim();
     if (!text) return;
-    const updated = await repos.community.replyForumPost(postId, user, text);
-    setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
-    setReplyDrafts((prev) => ({ ...prev, [postId]: '' }));
+    setError(null);
+    setReplyingPosts((prev) => ({ ...prev, [postId]: true }));
+    try {
+      const updated = await repos.community.replyForumPost(postId, user, text);
+      setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
+      setReplyDrafts((prev) => ({ ...prev, [postId]: '' }));
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Não foi possível enviar a resposta. Tente novamente.',
+      );
+    } finally {
+      setReplyingPosts((prev) => ({ ...prev, [postId]: false }));
+    }
   };
 
   const handleUpvote = async (postId: string) => {
-    const updated = await repos.community.upvoteForumPost(postId);
-    setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
+    setError(null);
+    setUpvotingPosts((prev) => ({ ...prev, [postId]: true }));
+    try {
+      const updated = await repos.community.upvoteForumPost(postId);
+      setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Não foi possível registrar o voto. Tente novamente.',
+      );
+    } finally {
+      setUpvotingPosts((prev) => ({ ...prev, [postId]: false }));
+    }
   };
 
   const handleSendChat = async (e: React.FormEvent) => {
@@ -233,6 +263,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         </div>
       </div>
 
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400"
+        >
+          {error}
+        </div>
+      )}
+
       {tab === 'forum' ? (
         <div className="grid lg:grid-cols-12 gap-6">
           <form
@@ -242,21 +281,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
               Abrir Nova Discussão
             </h2>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label className="block">
+              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                 Disciplina
-              </label>
+              </span>
               <input
                 type="text"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            </label>
+            <label className="block">
+              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                 Título da Dúvida
-              </label>
+              </span>
               <input
                 type="text"
                 value={title}
@@ -264,11 +303,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 placeholder="Ex.: Diferença entre revogação e anulação"
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            </label>
+            <label className="block">
+              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                 Descrição
-              </label>
+              </span>
               <textarea
                 rows={4}
                 value={body}
@@ -276,7 +315,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 placeholder="Detalhe seu raciocínio ou cite o item da prova..."
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
               />
-            </div>
+            </label>
             <button
               type="submit"
               disabled={submittingPost || !title.trim() || !body.trim()}
@@ -289,7 +328,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           <div className="lg:col-span-8 space-y-4">
             {posts.length === 0 ? (
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-                Nenhuma dúvida publicada ainda. Inicie a primeira discussão ao lado.
+                Nenhuma dúvida publicada ainda. Use o formulário 'Abrir Nova Discussão' para
+                começar.
               </div>
             ) : (
               posts.map((post) => (
@@ -310,7 +350,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleUpvote(post.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-mono-num font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                      disabled={upvotingPosts[post.id]}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-mono-num font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                     >
                       <ThumbsUp className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                       {post.upvotes}
@@ -353,9 +394,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleReplyPost(post.id)}
-                      className="rounded-lg bg-slate-900 dark:bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
+                      disabled={replyingPosts[post.id] || !replyDrafts[post.id]?.trim()}
+                      className="rounded-lg bg-slate-900 dark:bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
                     >
-                      Responder
+                      {replyingPosts[post.id] ? 'Respondendo...' : 'Responder'}
                     </button>
                   </div>
                 </article>

@@ -1,5 +1,6 @@
 import { Loader2, Search, X } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import type {
   AiProviderItem,
   AiProviderKind,
@@ -121,6 +122,8 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
     () => [...new Set([...discoveredModels, ...modelSuggestions])],
     [discoveredModels, modelSuggestions],
   );
+  const titleId = useId();
+  const containerRef = useDialogA11y<HTMLFormElement>(open, onClose);
 
   if (!open) return null;
 
@@ -227,15 +230,16 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={initial ? 'Editar provedor de IA' : 'Novo provedor de IA'}
+      aria-labelledby={titleId}
     >
       <form
+        ref={containerRef}
         onSubmit={handleSubmit}
         className="max-h-[90vh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <h3 id={titleId} className="text-base font-semibold text-slate-900 dark:text-slate-100">
               {initial ? 'Editar provedor de IA' : 'Novo provedor de IA'}
             </h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
