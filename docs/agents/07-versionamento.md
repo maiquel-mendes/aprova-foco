@@ -93,7 +93,8 @@ Regras:
 <lista igual à do manifesto>
 
 ## Manifestos e revisão
-- [ ] Manifesto de cada autor anexado
+- [ ] Manifesto de cada autor em `docs/deliveries/<slug>/MANIFESTO.md` (slug = branch com `/` trocado por `-`)
+- [ ] Parecer do revisor em `docs/deliveries/<slug>/REVIEW.md`, sem editar os artefatos
 - [ ] Nenhum autor revisou seu próprio código
 - [ ] Parecer do revisor: APROVADO (100% do diff)
 - [ ] P0/BLOQUEANTE: nenhum pendente

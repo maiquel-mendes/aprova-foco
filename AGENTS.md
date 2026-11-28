@@ -13,8 +13,8 @@ Se o código divergir da documentação, **o código prevalece**. Atualize a doc
 - Toda feature de domínio passa por `src/repositories/contracts.ts`; a UI usa `getRepositories()`, `getAuthProvider()` e `apiFetch`. Nunca acesse Drizzle, IndexedDB ou `fetch` com token próprio diretamente.
 - Backend único: Express + Drizzle + Postgres, API em `/api/v1/*`. Uma feature só está pronta quando contrato, rota, adaptador Postgres e testes estão alinhados.
 - **Nenhum agente revisa o próprio código.** O revisor é read-only, cobre 100% do diff e não edita nada. Se você escreveu algo, outra instância do revisor faz o parecer.
-- Manifesto obrigatório: `MANIFESTO_<branch>.md` com frontmatter YAML, comparado com o `git diff` real pelo gate.
-- Parecer obrigatório: `REVIEW_<branch>.md` com `resultado: APROVADO` e veredito por arquivo antes de qualquer merge.
+- Manifesto obrigatório: `docs/deliveries/<branch-com-hifens>/MANIFESTO.md` com frontmatter YAML, comparado com o `git diff` real pelo gate.
+- Parecer obrigatório: `docs/deliveries/<branch-com-hifens>/REVIEW.md` com `resultado: APROVADO` e veredito por arquivo antes de qualquer merge.
 - Branch primeiro: nunca commit direto na `main`. A `main` recebe somente merge `--no-ff` após parecer aprovado e gates verdes.
 - Commits em inglês, Conventional Commits (assunto e linhas do corpo com até 100 caracteres). UI e documentação em pt-BR.
 - Nenhum push sem autorização explícita do operador.

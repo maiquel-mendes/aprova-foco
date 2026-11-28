@@ -94,7 +94,7 @@ function changedFiles(base) {
   const staged = git(['diff', '--cached', '--name-only']);
   const unstaged = git(['diff', '--name-only']);
   const untracked = git(['ls-files', '--others', '--exclude-standard']);
-  const isArtifact = (file) => /(?:^|\/)(?:MANIFESTO|REVIEW)_.*\.md$/.test(file);
+  const isArtifact = (file) => /^docs\/deliveries\/[^/]+\/(?:MANIFESTO|REVIEW)\.md$/.test(file);
   return [
     ...new Set(
       [committed, staged, unstaged, untracked]
@@ -112,9 +112,19 @@ function loadFrontmatter(rel, label) {
   return parseFrontmatter(read(rel));
 }
 
-/** `feat/foo` vira `feat-foo`, como nos artefatos já versionados no repositório. */
+const DELIVERIES = 'docs/deliveries';
+
+/** `feat/foo` vira `feat-foo`, como nos diretórios de entrega. */
 function artifactName(branch) {
   return branch.replaceAll('/', '-');
+}
+
+function manifestoPath(branch) {
+  return `${DELIVERIES}/${artifactName(branch)}/MANIFESTO.md`;
+}
+
+function reviewPath(branch) {
+  return `${DELIVERIES}/${artifactName(branch)}/REVIEW.md`;
 }
 
 function checkInvariants() {
@@ -140,6 +150,14 @@ function checkInvariants() {
   for (const file of required) {
     check(exists(file), `arquivo de instrução ausente: ${file}`);
   }
+
+  const rootArtifacts = fs
+    .readdirSync(ROOT)
+    .filter((file) => /^(?:MANIFESTO|REVIEW)_.*\.md$/.test(file));
+  check(
+    rootArtifacts.length === 0,
+    `artefatos de entrega fora de ${DELIVERIES}/: ${rootArtifacts.join(', ')}`,
+  );
 
   const version = JSON.parse(read('package.json')).version;
   const context = exists('docs/agents/00-contexto-projeto.md')
@@ -212,10 +230,7 @@ function checkDeliveryArtifacts(branch) {
 }
 
 function checkManifesto(branch) {
-  const fm = loadFrontmatter(
-    `MANIFESTO_${artifactName(branch)}.md`,
-    `manifesto da branch ${branch}`,
-  );
+  const fm = loadFrontmatter(manifestoPath(branch), `manifesto da branch ${branch}`);
   check(Boolean(fm.agente), 'manifesto sem campo agente');
   check(fm.branch === branch, `manifesto declara branch "${fm.branch}"`);
   check(Boolean(fm.base), 'manifesto sem campo base');
@@ -241,7 +256,7 @@ function checkManifesto(branch) {
 }
 
 function checkReview(branch) {
-  const fm = loadFrontmatter(`REVIEW_${artifactName(branch)}.md`, `parecer da branch ${branch}`);
+  const fm = loadFrontmatter(reviewPath(branch), `parecer da branch ${branch}`);
   check(Boolean(fm.revisor), 'parecer sem campo revisor');
   check(Boolean(fm.autor), 'parecer sem campo autor');
   check(fm.revisor !== fm.autor, 'revisor é o próprio autor (auto-revisão)');
@@ -252,7 +267,7 @@ function checkReview(branch) {
   );
   if (!Array.isArray(fm.veredito_por_arquivo)) return;
 
-  const manifesto = loadFrontmatter(`MANIFESTO_${artifactName(branch)}.md`, 'manifesto');
+  const manifesto = loadFrontmatter(manifestoPath(branch), 'manifesto');
   const declared = manifesto.arquivos_alterados ?? [];
   const verdicts = new Map(
     fm.veredito_por_arquivo.map((entry) => {

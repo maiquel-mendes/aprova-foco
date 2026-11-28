@@ -47,7 +47,7 @@ git log --oneline <base>..HEAD
 git diff --cached --name-only        # se houver mudanças staged
 ```
 
-Quando o trabalho já está commitado em uma branch, o diff útil é `main..HEAD` — a árvore de trabalho pode estar limpa e um `git diff` simples não mostrar nada. Inclua arquivos untracked relevantes (novo teste, novo config, `.kilo/`). **Se o inventário divergir do manifesto, rejeite a entrega e pare.** Não revisar parcialmente para "ganhar tempo".
+Quando o trabalho já está commitado em uma branch, o diff útil é `main..HEAD` — a árvore de trabalho pode estar limpa e um `git diff` simples não mostrar nada. Inclua arquivos untracked relevantes (novo teste, novo config, `.kilo/`). O manifesto e o parecer ficam em `docs/deliveries/<slug>/MANIFESTO.md` e `docs/deliveries/<slug>/REVIEW.md`, com `slug` igual à branch com `/` trocado por `-`, e não entram no inventário. Artefato na raiz é rejeitado pelo gate. **Se o inventário divergir do manifesto, rejeite a entrega e pare.** Não revisar parcialmente para "ganhar tempo".
 
 ### Passo 2 — Conferência do manifesto
 
@@ -96,7 +96,7 @@ Formato: `P1 — src/server/routes/v1.ts:142 — descrição do achado e correç
 
 ```markdown
 # Parecer do revisor
-- Manifesto recebido: <autor(es), session_id>
+- Manifesto recebido: `docs/deliveries/<slug>/MANIFESTO.md` — <autor(es), session_id>
 - Inventário git: <n arquivos> | Manifesto: <n arquivos> | Divergência: não
 - Revisor impedido? não (declaro que não participei da autoria)
 
@@ -117,6 +117,7 @@ Formato: `P1 — src/server/routes/v1.ts:142 — descrição do achado e correç
 ## 5. Critérios de aceite
 
 - 100% dos arquivos alterados com veredito registrado.
+- Manifesto e parecer no diretório canônico da entrega e fora do inventário.
 - Nenhum arquivo editado pelo revisor nesta entrega (read-only garantido).
 - Nenhum autor revisou a si mesmo.
 - Divergência manifesto ↔ git resulta em rejeição explícita.

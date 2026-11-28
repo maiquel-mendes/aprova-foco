@@ -17,6 +17,7 @@ Decisões de arquitetura e infraestrutura. Cada ADR é curto e registra contexto
 | [0011](./0011-curadoria-propria-autoria.md) | Curadoria da própria autoria | Aceito | 2026-11-27 |
 | [0012](./0012-refazer-questao-como-treino.md) | Refazer questão como treino | Aceito | 2026-11-27 |
 | [0013](./0013-loopback-com-caminho-seguro.md) | Loopback com caminho de API seguro | Aceito | 2026-11-28 |
+| [0014](./0014-artefatos-entrega-por-branch.md) | Artefatos de entrega em `docs/deliveries/<branch>/` | Proposto | 2026-11-28 |
 
 ## Convenção
 

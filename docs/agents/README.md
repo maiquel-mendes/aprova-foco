@@ -52,7 +52,7 @@ Este diretório contém as especificações **canônicas**, em português e inde
 
 ## 4. Protocolo de entrega — manifesto e parecer
 
-Ao concluir, **todo agente que alterou arquivos** emite `MANIFESTO_<branch>.md`. O revisor independente emite `REVIEW_<branch>.md`, comparando o manifesto com o `git diff` real. Ambos usam frontmatter YAML machine-readable; o restante do arquivo é a explicação em pt-BR. Os dois artefatos do processo ficam fora do inventário de arquivos alterados.
+Ao concluir, **todo agente que alterou arquivos** emite `docs/deliveries/<slug>/MANIFESTO.md`, com `slug` igual à branch com `/` trocado por `-`. O revisor independente emite `docs/deliveries/<slug>/REVIEW.md`, comparando o manifesto com o `git diff` real. Ambos usam frontmatter YAML machine-readable; o restante do arquivo é a explicação em pt-BR. Os dois artefatos do processo ficam fora do inventário de arquivos alterados, são imutáveis após o merge e a raiz não pode conter artefatos com os nomes antigos.
 
 Manifesto:
 
@@ -93,6 +93,7 @@ veredito_por_arquivo:
 
 - `git status --short`, `git diff <base>..HEAD --name-only`, `git diff <base>..HEAD --stat` e `git log --oneline <base>..HEAD`. Por padrão `<base>` é `main`; se a branch foi cortada de outra branch ainda não integrada, declare `base: <ref>` no frontmatter (o gate valida que o ref existe) para não atribuir a esta entrega arquivos de outra. Depois do merge sem `base` declarado, o gate usa o segundo pai do merge commit.
 - Todo arquivo listado no manifesto existe no diff e todo arquivo do diff está no manifesto. Divergência → **rejeição da entrega**, não revisão parcial.
+- O manifesto e o parecer são lidos no diretório da entrega (`docs/deliveries/<slug>/`), não na raiz.
 - Arquivos untracked relevantes (novo teste, novo workflow) também entram no inventário.
 - O parecer exige `resultado: APROVADO`, veredito para **todo** arquivo do manifesto e `revisor` diferente de `autor`.
 
@@ -181,9 +182,9 @@ Nenhum adaptador repete o conteúdo das specs: ele apenas manda o agente ler `do
 | Gate | Comando | O que bloqueia |
 |---|---|---|
 | Branch | `node scripts/agentic-gate.mjs branch` | Commit direto na `main` |
-| Invariantes | `node scripts/agentic-gate.mjs invariants` | Specs ausentes, versão do `package.json` divergente, ADR não indexado, SQL órfão no Drizzle |
-| Manifesto | `node scripts/agentic-gate.mjs manifesto` | Divergência entre `arquivos_alterados` e o `git diff` |
-| Parecer | `node scripts/agentic-gate.mjs review` | Auto-revisão, resultado diferente de `APROVADO`, arquivo sem veredito |
+| Invariantes | `node scripts/agentic-gate.mjs invariants` | Specs ausentes, versão do `package.json` divergente, ADR não indexado, SQL órfão no Drizzle, artefato de entrega na raiz |
+| Manifesto | `node scripts/agentic-gate.mjs manifesto` | Divergência entre `arquivos_alterados` e o `git diff`; manifesto ausente no diretório da entrega |
+| Parecer | `node scripts/agentic-gate.mjs review` | Auto-revisão, resultado diferente de `APROVADO`, arquivo sem veredito; parecer ausente no diretório da entrega |
 | Tudo | `npm run agent:check` | Invariantes, manifesto e parecer (branch gate roda no `pre-commit`) |
 
 Os gates rodam no `pre-commit`, no `pre-push` e no CI. **Instrução é descoberta; gate é garantia**: um harness que ignore as specs não consegue burlar o merge.

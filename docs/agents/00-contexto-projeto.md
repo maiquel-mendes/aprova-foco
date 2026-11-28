@@ -69,7 +69,8 @@ src/
 server.ts                   # entrypoint: bootstrap, Vite/static e listen
 .devcontainer/              # Codespace: Node 22 + Postgres 16 via overlay do compose.yaml
 docs/PODMAN_LOCAL_DEV.md    # único guia operacional existente (Podman e Codespace)
-docs/adr/                   # decisões arquiteturais (ADR-0001 a 0013; 0004, 0006 e 0009 supersetados)
+docs/adr/                   # decisões arquiteturais (ADR-0001 a 0014; 0004, 0006 e 0009 supersetados)
+docs/deliveries/            # manifesto e parecer de cada entrega, por branch (slug com hifens)
 docs/agents/                # especificações canônicas dos agentes
 AGENTS.md                   # ponto de entrada automático para qualquer harness
 CLAUDE.md                   # ponte para Claude Code e outros harnesses
@@ -208,7 +209,8 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 - `AGENTS.md` na raiz é o ponto de entrada automático para qualquer harness; `CLAUDE.md` é a ponte para Claude Code e `opencode.jsonc` carrega este arquivo como instrução adicional no OpenCode.
 - `docs/agents/*.md` continua sendo a **única** fonte de verdade. Adaptadores de harness apontam para as specs e não repetem regras.
-- `scripts/agentic-gate.mjs` implementa os gates: `branch` (bloqueia commit direto na `main`, no `pre-commit`), `invariants` (specs, versão, ADRs, journal/snapshot do Drizzle), `manifesto` (inventário vs `git diff`) e `review` (parecer `APROVADO`, veredito por arquivo, autor ≠ revisor). `npm run agent:check` roda invariantes, manifesto e parecer.
+- `scripts/agentic-gate.mjs` implementa os gates: `branch` (bloqueia commit direto na `main`, no `pre-commit`), `invariants` (specs, versão, ADRs, journal/snapshot do Drizzle e proibição de artefato na raiz), `manifesto` (inventário vs `git diff`) e `review` (parecer `APROVADO`, veredito por arquivo, autor ≠ revisor). `npm run agent:check` roda invariantes, manifesto e parecer.
+- Manifesto e parecer ficam em `docs/deliveries/<slug>/MANIFESTO.md` e `docs/deliveries/<slug>/REVIEW.md`, com `slug` igual à branch com `/` substituído por `-`. Os artefatos são imutáveis após o merge, ficam fora do inventário de arquivos alterados e não podem existir na raiz.
 - Os gates executam em hooks e no CI: a conformidade não depende da boa vontade do agente. Instruções são descoberta; gate é garantia. No CI, o alvo dos artefatos vem de `GITHUB_HEAD_REF`/`GITHUB_REF_NAME`; somente em push na `main` o gate exige merge commit e dispensa manifesto/parecer (artefatos da branch já validados no PR) — PR de fork com head `main` falha fechado. O guardião de commit direto usa o branch local do git. Checkout com `fetch-depth: 0` garante o `base` do manifesto no histórico.
 
 ---
