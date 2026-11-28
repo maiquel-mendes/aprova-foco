@@ -60,8 +60,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [backupBusy, setBackupBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadDashboardData = useCallback(async () => {
+    setLoadError(null);
     try {
       const [analyticsRes, schedRes] = await Promise.all([
         repos.dashboard.getAnalytics(user.uid),
@@ -69,8 +71,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       ]);
       setSubjectStats(analyticsRes.subjectStats);
       setSchedules(schedRes);
-    } catch {
-      // Keep UI interactive if offline
+    } catch (err: any) {
+      setLoadError(err?.message || 'Não foi possível carregar os dados do painel.');
     }
   }, [repos, user.uid]);
 
@@ -295,7 +297,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div>
             <p className="text-xs text-slate-500 dark:text-slate-400">Taxa de Acerto Geral</p>
-            <p className="mt-1 text-2xl font-bold font-mono-num text-emerald-600 dark:text-emerald-400">
+            <p
+              className={`mt-1 text-2xl font-bold font-mono-num ${
+                accuracyPct >= 75
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : accuracyPct >= 50
+                    ? 'text-blue-600 dark:text-blue-400'
+                    : 'text-amber-600 dark:text-amber-400'
+              }`}
+            >
               {accuracyPct}%
             </p>
           </div>
@@ -327,6 +337,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadDashboardData}
+            className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
       <div className="grid lg:grid-cols-12 gap-6">
         {/* Performance by Subject */}
         <section className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
@@ -342,15 +365,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {subjectStats.length === 0 ? (
             <div className="py-8 text-center">
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                Resolva suas primeiras questões no banco para visualizar o gráfico detalhado por
-                matéria.
+                {loadError
+                  ? 'Não foi possível carregar seu desempenho por disciplina. Tente novamente.'
+                  : 'Resolva suas primeiras questões no banco para visualizar o gráfico detalhado por matéria.'}
               </p>
               <button
                 type="button"
-                onClick={onNavigateQuestions}
+                onClick={loadError ? loadDashboardData : onNavigateQuestions}
                 className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
               >
-                Ir para Banco de Questões
+                {loadError ? 'Tentar novamente' : 'Ir para Banco de Questões'}
               </button>
             </div>
           ) : (
@@ -524,7 +548,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={handleEnablePush}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              disabled={user.pushEnabled}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Bell className="w-3.5 h-3.5 text-amber-500" />
               {user.pushEnabled ? 'Notificações Ativas' : 'Ativar Lembretes Push'}

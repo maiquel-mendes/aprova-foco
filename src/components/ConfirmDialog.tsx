@@ -1,5 +1,6 @@
 import { AlertTriangle, X } from 'lucide-react';
-import React from 'react';
+import React, { useId } from 'react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -22,13 +23,17 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  const titleId = useId();
+  const containerRef = useDialogA11y<HTMLDivElement>(open, onCancel);
   if (!open) return null;
 
   return (
     <div
+      ref={containerRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
       role="dialog"
       aria-modal="true"
+      aria-labelledby={titleId}
     >
       <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
         <div className="flex items-start justify-between gap-4">
@@ -36,7 +41,9 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
               <AlertTriangle className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
+            <h3 id={titleId} className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              {title}
+            </h3>
           </div>
           <button
             type="button"
