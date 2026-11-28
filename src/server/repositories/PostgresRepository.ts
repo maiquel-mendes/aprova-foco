@@ -57,6 +57,7 @@ import {
   pgQueryQuestions,
   pgReorderAiProviders,
   pgReplyForumPost,
+  pgResetQuestionAnswer,
   pgSaveChatMessage,
   pgSaveScrapedQuestions,
   pgSetQuestionBookmark,
@@ -224,6 +225,10 @@ export class PostgresQuestionRepository extends PostgresRepository<
     role?: string,
   ) {
     return pgSubmitAttempt(uid, payload, role);
+  }
+
+  resetAnswer(uid: string, questionId: string, role?: string) {
+    return pgResetQuestionAnswer(uid, questionId, role);
   }
 }
 

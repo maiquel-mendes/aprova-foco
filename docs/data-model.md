@@ -1,6 +1,6 @@
 # Modelo de dados de questões
 
-Este documento descreve o estado alvo após a migração `drizzle/0003_question_scale.sql`. A fonte da verdade para colunas e índices é `src/server/db/schema.ts` + o SQL da migração; este texto é o guia de manutenção.
+Este documento descreve o estado alvo após a migração `drizzle/0004_practice_retake.sql`. A fonte da verdade para colunas e índices é `src/server/db/schema.ts` + o SQL da migração; este texto é o guia de manutenção.
 
 ## Visão geral
 
@@ -13,8 +13,8 @@ Este documento descreve o estado alvo após a migração `drizzle/0003_question_
 | `question_reviews` | Decisões humanas (aprovar/rejeitar/arquivar) | `id` |
 | `question_revisions` | Snapshot versionado por edição | `id`, `(question_id, version)` |
 | `question_duplicates` | Candidatos a duplicata e decisão humana | `id`, único `(question_id, candidate_id)` |
-| `user_question_state` | Estado consolidado do aluno por questão | `(user_id, question_id)` |
-| `question_attempts` | Log append-only de tentativas (histórico) | `id` |
+| `user_question_state` | Estado consolidado do aluno por questão; `is_reset` marca treino pendente | `(user_id, question_id)` |
+| `question_attempts` | Log append-only de tentativas; `xp_earned`, `is_practice` e `is_current` controlam XP e resposta visível | `id` |
 
 ## `questions` — colunas editoriais
 
@@ -66,6 +66,7 @@ Qualquer outra combinação registra tentativa, mas não concede XP, streak ou c
 - `questions_search_idx` — GIN em `search_vector`
 - `questions_canonical_key_idx` — único parcial
 - `user_question_state_bookmark_idx` / `_correct_idx`
+- `attempts_user_question_idx` / `attempts_current_idx` — histórico por questão e tentativa corrente (ADR-0012)
 - `question_batches_idempotency_idx`, `question_raw_items_fingerprint_idx`
 
 ## Mutação e auditoria
@@ -76,6 +77,7 @@ Qualquer outra combinação registra tentativa, mas não concede XP, streak ou c
 - `admin`/`editor` podem revisar itens de qualquer autor, inclusive os próprios (ADR-0011). Decisões e edições são atômicas: UPDATE com lock por `version`, auditoria e snapshot na mesma transação. `created_by_user_id` e `question_batches.created_by` continuam apenas como procedência.
 - `answerConfidence`, `answerApprovedBy`, `answerApprovedAt` e `aiSuggestion` são internos: `mapQuestion` só os inclui em respostas para `admin`/`editor`.
 - A migração 0003 faz backfill de `user_question_state` a partir de `question_attempts` (última resposta, `bool_or` de bookmark e contagem). Daí em diante, bookmark é controlado por `PUT /questions/:id/bookmark` (atribuição exata) e preservado nos submits que omitem o campo; responder errado não marca favorito.
+- A migração 0004 adiciona `xp_earned`, `is_practice` e `is_current` às tentativas e `is_reset` ao estado consolidado; o backfill marca tentativas antigas pontuáveis como já creditadas. XP é creditado no máximo uma vez por questão e `POST /questions/:id/reset-answer` faz reset lógico sem apagar histórico (ADR-0012).
 
 ## Migrações
 

@@ -165,10 +165,12 @@ export interface IQuestionRepository
     correctOption: string;
     commentary: string;
     xpEarned: number;
-    /** `false` quando a resposta ainda não tem autoridade (IA não aprovada). */
+    /** `false` quando a resposta não tem autoridade ou XP já foi creditado antes. */
     scored?: boolean;
     user: UserProfile | null;
   }>;
+  /** Apaga a resposta visível para refazer como treino, preservando histórico e XP. */
+  resetAnswer(questionId: string): Promise<{ ok: true }>;
 }
 
 export interface PdfImportCommitPayload {

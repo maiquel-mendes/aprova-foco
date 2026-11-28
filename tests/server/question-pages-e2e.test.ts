@@ -206,4 +206,63 @@ describe('E2E — páginas de questões (rota → repositório → banco)', () =
       { key: 'B', text: 'Incorreta' },
     ]);
   });
+
+  it('responder → reset → responder sem XP pela rota HTTP (ADR-0012)', async () => {
+    const question = await seedQuestion({
+      code: 'Q-TREINO',
+      createdAt: new Date('2026-05-01T12:00:00Z'),
+    });
+    await setSession(STUDENT_ID);
+    const attemptHeaders = { ...headers, 'content-type': 'application/json' };
+
+    const first = await fetch(`${baseUrl}/api/v1/questions/${question.id}/attempt`, {
+      method: 'POST',
+      headers: attemptHeaders,
+      body: JSON.stringify({ selectedOption: 'B', timeSpentSec: 20, isBookmarked: true }),
+    });
+    expect(first.status).toBe(200);
+    const firstPayload = await first.json();
+    expect(firstPayload.scored).toBe(true);
+    expect(firstPayload.xpEarned).toBe(10);
+    expect(firstPayload.user.xp).toBe(10);
+
+    const wrongList = await fetch(`${baseUrl}/api/v1/questions?status=wrong`, { headers });
+    expect((await wrongList.json()).questions.map((item: any) => item.code)).toContain('Q-TREINO');
+
+    const reset = await fetch(`${baseUrl}/api/v1/questions/${question.id}/reset-answer`, {
+      method: 'POST',
+      headers,
+    });
+    expect(reset.status).toBe(200);
+    expect(await reset.json()).toEqual({ ok: true });
+
+    const unansweredList = await fetch(`${baseUrl}/api/v1/questions?status=unanswered`, {
+      headers,
+    });
+    expect((await unansweredList.json()).questions.map((item: any) => item.code)).toContain(
+      'Q-TREINO',
+    );
+
+    const detail = await fetch(`${baseUrl}/api/v1/questions/${question.id}`, { headers });
+    const detailPayload = await detail.json();
+    expect(detailPayload.question.userAttempt).toBeNull();
+    expect(detailPayload.question.isBookmarked).toBe(true);
+
+    const second = await fetch(`${baseUrl}/api/v1/questions/${question.id}/attempt`, {
+      method: 'POST',
+      headers: attemptHeaders,
+      body: JSON.stringify({ selectedOption: 'A', timeSpentSec: 15 }),
+    });
+    expect(second.status).toBe(200);
+    const secondPayload = await second.json();
+    expect(secondPayload.scored).toBe(false);
+    expect(secondPayload.xpEarned).toBe(0);
+    expect(secondPayload.user.xp).toBe(10);
+
+    const attempts = await testDb.db.select().from(schema.questionAttemptsTable);
+    expect(attempts).toHaveLength(2);
+    expect(attempts.map((attempt) => attempt.isCurrent)).toEqual([false, true]);
+    expect(attempts.map((attempt) => attempt.xpEarned)).toEqual([10, 0]);
+    expect(attempts.map((attempt) => attempt.isPractice)).toEqual([false, true]);
+  });
 });
