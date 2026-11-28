@@ -388,7 +388,7 @@ export function normalizeProviderInput(
       priority: clampInt(data['priority'], 0, 0, 9999),
       enabled: data['enabled'] === undefined ? true : Boolean(data['enabled']),
       isRouter: Boolean(data['isRouter'] ?? (preset ? preset.router : false)),
-      timeoutMs: clampInt(data['timeoutMs'], 20000, 2000, 120000),
+      timeoutMs: clampInt(data['timeoutMs'], 60000, 2000, 120000),
       maxOutputTokens: clampInt(data['maxOutputTokens'], 16384, 16, 65536),
     },
     apiKey,
@@ -431,6 +431,9 @@ export function getConfiguredLocalBaseUrls(): string[] {
   return accepted;
 }
 
+/** Hosts de loopback aceitos para URLs digitadas livremente no formulário admin. */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
+
 export function isAllowedProviderBaseUrl(raw: unknown): boolean {
   const value = String(raw ?? '')
     .trim()
@@ -439,9 +442,20 @@ export function isAllowedProviderBaseUrl(raw: unknown): boolean {
   try {
     const url = new URL(value);
     if (url.username || url.password || url.search || url.hash) return false;
+    // URLs públicas pré-configuradas (HTTPS) ou locais cadastradas no .env são sempre aceitas.
     if (ALLOWED_BASE_URLS.has(value) || getConfiguredLocalBaseUrls().includes(value)) return true;
-    if (url.protocol !== 'https:' || (url.port && url.port !== '443')) return false;
     const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    // URLs de loopback digitadas no formulário são aceitas (http ou https),
+    // desde que usem um caminho de API seguro. Isso evita SSRF para hosts externos.
+    if (
+      LOOPBACK_HOSTS.has(host) &&
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      SAFE_API_PATHS.has(url.pathname.replace(/\/+$/, ''))
+    ) {
+      return true;
+    }
+    // Demais URLs externas exigem HTTPS e caminho de API seguro.
+    if (url.protocol !== 'https:' || (url.port && url.port !== '443')) return false;
     if (host.length < 4 || host.length > 253 || !/^[a-z0-9.-]+$/.test(host)) return false;
     if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(':')) return false;
     if (

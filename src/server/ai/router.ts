@@ -31,7 +31,7 @@ export interface AiGenerationResult {
 }
 
 const DEFAULT_MODEL = 'gemini-4-hydrogen';
-const DEFAULT_TIMEOUT_MS = 30000;
+const DEFAULT_TIMEOUT_MS = 60000;
 
 function errorMessage(
   error: unknown,
