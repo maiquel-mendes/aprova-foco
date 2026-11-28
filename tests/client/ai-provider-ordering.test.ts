@@ -105,17 +105,42 @@ describe('mascaramento da credencial na UI', () => {
     expect(label).not.toContain(fakeSecret);
   });
 
-  it('exibe o nome da variável legada sem revelar valor algum', () => {
+  it('mostra env apenas no provedor legado env-default', () => {
     const label = credentialLabel(
-      provider('via-env', { configured: false, secretRef: 'GEMINI_API_KEY' }),
+      provider('gemini-env', {
+        id: 'env-default',
+        configured: false,
+        secretRef: 'GEMINI_API_KEY',
+      }),
     );
-    expect(label).toBe('Ausente (usa env: GEMINI_API_KEY)');
+    expect(label).toBe(
+      'Sem chave (usa env: GEMINI_API_KEY — somente no provedor legado env-default)',
+    );
+    expect(label).not.toContain(fakeSecret);
+
+    const withEnv = credentialLabel(
+      provider('gemini-env', {
+        id: 'env-default',
+        configured: true,
+        secretRef: 'GEMINI_API_KEY',
+      }),
+    );
+    expect(withEnv).toContain('Usa env: GEMINI_API_KEY');
+    expect(withEnv).toContain('somente no provedor legado env-default');
+  });
+
+  it('não promete fallback de env em provedor cadastrado no banco', () => {
+    const label = credentialLabel(
+      provider('groq-sem-chave', { configured: false, secretRef: 'GEMINI_API_KEY' }),
+    );
+    expect(label).toBe('Sem chave (não entra na fila)');
+    expect(label).not.toContain('GEMINI_API_KEY');
     expect(label).not.toContain(fakeSecret);
   });
 
   it('identifica ausência total de credencial', () => {
     expect(credentialLabel(provider('sem-nada', { configured: false, secretRef: null }))).toBe(
-      'Sem chave',
+      'Sem chave (não entra na fila)',
     );
   });
 });

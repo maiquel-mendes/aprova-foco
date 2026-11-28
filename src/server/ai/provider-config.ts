@@ -536,11 +536,14 @@ export function normalizeProviderInput(
   // `apiKey: null` explícito é a única forma de remover a credencial cifrada;
   // ausência de campo continua significando "manter a atual" (Q2).
   const clearApiKey = options.allowClearApiKey === true && data['apiKey'] === null;
-  // A chave é obrigatória apenas quando o preset (ou a regra geral) a exige.
+  // A criação exige chave quando o preset a exige; em edições, o chamador sinaliza
+  // `requireApiKey: false` porque a credencial cifrada já está gravada.
   const requiresKey = clearApiKey
     ? false
     : preset
-      ? preset.requiresApiKey
+      ? options.requireApiKey === false
+        ? false
+        : preset.requiresApiKey
       : (options.requireApiKey ?? true);
   const apiKey = parseApiKey(data['apiKey']);
   if (requiresKey && !apiKey) {

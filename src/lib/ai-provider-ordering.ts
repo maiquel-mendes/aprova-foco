@@ -20,11 +20,14 @@ export function isProviderEligible(provider: AiProviderItem): boolean {
   return provider.enabled && provider.configured;
 }
 
+/** Único provedor cuja credencial vem de env; os demais só têm `secretRef` legado. */
+const LEGACY_ENV_PROVIDER_ID = 'env-default';
+
 export type CredentialSource = 'encrypted' | 'env' | 'none';
 
 export function credentialSource(provider: AiProviderItem): CredentialSource {
+  if (provider.id === LEGACY_ENV_PROVIDER_ID && provider.secretRef?.trim()) return 'env';
   if (provider.configured) return 'encrypted';
-  if (provider.secretRef?.trim()) return 'env';
   return 'none';
 }
 
@@ -34,8 +37,14 @@ export function credentialLabel(provider: AiProviderItem): string {
   if (source === 'encrypted') {
     return provider.keyHint ? `Configurada · termina em ${provider.keyHint}` : 'Configurada';
   }
-  if (source === 'env') return `Ausente (usa env: ${provider.secretRef})`;
-  return 'Sem chave';
+  if (source === 'env') {
+    const escopo = 'somente no provedor legado env-default';
+    return provider.configured
+      ? `Usa env: ${provider.secretRef} (${escopo})`
+      : `Sem chave (usa env: ${provider.secretRef} — ${escopo})`;
+  }
+  // `secretRef` é metadado histórico: não há fallback de env para linhas do banco.
+  return 'Sem chave (não entra na fila)';
 }
 
 export function connectionLabel(provider: AiProviderItem): string {

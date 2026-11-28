@@ -1,7 +1,7 @@
 # Spec: Atualização da gestão de provedores de IA (modelo OpenBot)
 
 - **Autor:** PM
-- **Status:** Proposta (aguarda decisão do Arquiteto)
+- **Status:** Aceita — Q1–Q6 resolvidas no [ADR-0015](../docs/adr/0015-gestao-provedores-ia.md) (Aceito)
 - **Escopo:** UX e organização da gestão de provedores de IA. Não define implementação.
 - **Referência de UX:** OpenBot — painel lateral do chat em agent settings, com a linha **Agent model** (provedor + modelo + reasoning effort) e a seção **Backup models** (modelos usados quando o principal atinge limite ou falha); chaves de API no **Vault do servidor** (Server settings > Vault, filtro API keys), acessível só ao dono/admin, com ações de copiar chave e copiar nome da variável.
 
@@ -39,7 +39,7 @@ Nova área de configuração no app (rota/painel próprio, fora de `PdfAndScrape
 Um card único e destacado mostrando o provedor/modelo que atende as gerações por padrão:
 
 - **Linha do modelo:** `Provedor (preset ou custom) · Modelo · esforço de raciocínio*, se aplicável ao provedor`.
-  - *Nota:* o projeto hoje não tem campo de "reasoning effort". A spec propõe exibi-lo só se o Arquiteto aprovar adicioná-lo como campo opcional por provedor (ver Perguntas em aberto, Q3). Sem esse campo, a linha mostra `Provedor · Modelo`.
+  - *Nota:* o projeto não tem campo de "reasoning effort". Q3 decidiu mantê-lo fora deste ciclo; a linha mostra `Provedor · Modelo`.
 - **Estado de conexão:** badge `Conectado` (último teste ok), `Falhou` (com erro resumido e data), `Nunca testado` — alimentado por `lastTestStatus` / `lastTestedAt` / `lastTestError`.
 - **Chave:** `Chave configurada · termina em …<keyHint>` com ações **Substituir chave** (abre campo write-only) e **Remover chave**. Ação adicional **Copiar nome da variável** (o `secretRef` legado, quando existir), espelhando o "copiar nome da variável" do Vault do OpenBot.
 - **Ações:** Trocar modelo principal (abre o formulário filtrado a esse papel), Testar agora, Desativar.
@@ -51,13 +51,13 @@ Lista ordenada e editável dos provedores que assumem quando o principal atinge 
 - Cada item mostra: ordem (`1º backup`, `2º backup`…), provedor, modelo, tier (`gratuito`/`pago`), estado de conexão e chave mascarada.
 - Ações por item: mover para cima/baixo (reordena), editar, testar, ativar/desativar, remover da lista de backup.
 - Ação de adicionar backup: formulário com preset (ex.: openrouter, gemini, custom) + modelo + chave + baseUrl opcional.
-- **Regra mantida:** a ordem de fallback no servidor continua sendo `gratuito → pago → prioridade → slug`. A UI precisa garantir que a ordem exibida seja **exatamente** a ordem efetiva do roteador; se a ordem editável da UI não conseguir expressar essa regra, o Arquiteto deve decidir entre (a) a UI só reordena dentro do mesmo tier, ou (b) o critério de ordenação do roteador muda (ver Q1).
+- **Regra mantida:** a ordem de fallback no servidor continua sendo `gratuito → pago → prioridade → slug`. A ordem exibida é **exatamente** a ordem efetiva do roteador; Q1 resolveu com a opção (a): a UI só reordena dentro do mesmo tier.
 
 #### Bloco C — "Chaves e credenciais" (inspirado no Vault do OpenBot, sem criar um vault)
 
 Seção que lista todos os provedores com o estado da credencial:
 
-- Colunas: Provedor · Estado da chave (`Configurada (…xyz)` / `Ausente (usa env: GEMINI_API_KEY)` / `Sem chave`) · Último teste · Ações (Substituir, Testar).
+- Colunas: Provedor · Estado da chave (`Configurada · termina em …xyz` / `Sem chave (não entra na fila)` / `Usa env: GEMINI_API_KEY (somente no provedor legado env-default)`) · Último teste · Ações (Substituir, Testar).
 - Ação **Copiar nome da variável** copia o `secretRef` (nome da env legada), nunca a chave.
 - A chave **nunca** é exibida, devolvida ou logada — nem colada no clipboard pela UI. O valor colado pelo admin vai direto para cifragem e volta mascarado.
 
@@ -74,7 +74,7 @@ O modal `AiProviderFormModal` passa a ter seções curtas, com ajuda contextual 
 ### 2.3 O que permanece como regra de segurança (inalterado)
 
 - Chave write-only, cifrada com AES-256-GCM em `provider-key.ts`; `keyHint` é o único eco permitido.
-- `secretRef` legado mantido apenas para o provedor padrão via env durante a transição.
+- `secretRef` legado é apenas metadado: somente o provedor sintético `env-default` lê `GEMINI_API_KEY` do ambiente; linhas do banco sem ciphertext não entram na fila.
 - `baseUrl` revalidada no servidor; loopback só com caminho de API seguro (ADR-0013).
 - Teste de provedor (`:id/test`) nunca usa segredos reais fora do caminho já previsto.
 - Limites de provedores e de tentativas do roteador mantidos.
@@ -123,7 +123,7 @@ O modal `AiProviderFormModal` passa a ter seções curtas, com ajuda contextual 
 |---|---------|----------------------|
 | D1 | Chave nunca retornada | Dada qualquer leitura da API da nova área (lista, detalhe, teste), nenhuma resposta contém `apiKeyCiphertext` nem a chave em claro; só `keyHint` mascarado. |
 | D2 | Substituir chave | Dado um admin que cola uma nova chave e salva, após salvar a UI mostra "termina em …<novo hint>" e nenhuma parte da chave colada permanece em campo algum do formulário. |
-| D3 | Remover chave | Dado um admin que remove a chave, após confirmar o estado passa a "Ausente (usa env: `<secretRef>`)" quando `secretRef` existir, ou "Sem chave"; o provedor desabilitado para geração se não houver credencial alternativa (comportamento atual do roteador preservado). |
+| D3 | Remover chave | Dado um admin que remove a chave, o estado passa a "Sem chave (não entra na fila)"; somente o provedor legado `env-default` mostra "Usa env: `<secretRef>` (somente no provedor legado env-default)". Sem credencial, o roteador descarta o provedor (comportamento atual preservado). |
 | D4 | Copiar nome da variável | Dado um provedor com `secretRef`, a ação "Copiar nome da variável" copia exatamente o valor de `secretRef` para a área de transferência; nenhum outro dado vai junto. |
 | D5 | Sem log de segredo | Dada a substituição de chave, nenhum log de servidor/roteiro de teste contém a chave em claro (verificável por inspeção/grep nos pontos de log existentes). |
 
@@ -142,7 +142,7 @@ O modal `AiProviderFormModal` passa a ter seções curtas, com ajuda contextual 
 |---|---------|----------------------|
 | F1 | Contrato único | Toda chamada da nova área passa por `getRepositories()`/`apiFetch` com tipos de `src/repositories/contracts.ts`; nenhum `fetch` direto à API fora desse caminho. |
 | F2 | Testes sem segredos reais | A suíte de testes da nova área roda sem nenhuma chave real; testes de provedor usam os mecanismos existentes. |
-| F3 | Limites do roteador | Os limites de provedores e de tentativas do roteador permanecem: criar provider além do limite mostra o erro atual; o fallback sequencial não muda de comportamento a menos que Q1 seja aprovado. |
+| F3 | Limites do roteador | Os limites de provedores e de tentativas do roteador permanecem: criar provider além do limite mostra o erro atual; o fallback sequencial não mudou de comportamento (Q1 resolvida com reordenação apenas no mesmo tier). |
 
 ---
 
@@ -153,7 +153,7 @@ O modal `AiProviderFormModal` passa a ter seções curtas, com ajuda contextual 
 3. **Não introduzir múltiplos modelos por provedor** (ex.: uma lista de modelos dentro de um provedor). Continua 1 linha = 1 modelo.
 4. **Não alterar endpoints da API** além do mínimo para reordenar/exibir (se necessário — ver Q4). Nenhuma mudança de schema de banco é solicitada por esta spec.
 5. **Não adicionar telemetria, billing, custos ou cotas por usuário.**
-6. **Não implementar "reasoning effort" por padrão** — só se Q3 for aprovado.
+6. **Não implementar "reasoning effort" neste ciclo** — decisão Q3 registrada no ADR-0015.
 7. **Não reescrever `PdfAndScraperView`** além de remover a parte de providers e colocar o atalho.
 8. **Não alterar o fluxo de trabalho do repositório** (branch, manifesto, gate, revisão) — a entrega segue o processo existente.
 
@@ -168,14 +168,14 @@ O modal `AiProviderFormModal` passa a ter seções curtas, com ajuda contextual 
 | Ordem da UI divergir da ordem efetiva do roteador | Admin configura "backups" que não são usados na ordem esperada | Garantir que a ordem exibida venha da mesma função de ordenação do roteador (`orderAiProviders`), não de outra fonte. |
 | Extração de providers de `PdfAndScraperView.tsx` | Regressão em uma tela de 2.300 linhas | Extrair sem alterar comportamento do resto da tela; testes de regressão na suíte atual. |
 | Fuga de segredo em estado do front | Chave aparecendo em devtools/logs | Chave só existe como campo de formulário não persistido; nunca entra em estado global ou cache. |
-| Exposição do `secretRef` legado | Confusão entre env e chave cifrada | Mostrar sempre de qual fonte a credencial vem (env vs. cifrada). |
+| Exposição do `secretRef` legado | Confusão entre env e chave cifrada | Mostrar sempre de qual fonte a credencial vem (cifrada / sem chave / env somente no legado `env-default`). |
 | Escopo de `applications`/`isRouter` mal compreendido | Provider configurado não atende a geração esperada | Ajuda contextual + preview de "a quais gerações este provedor atende" (somente leitura). |
 
-### Perguntas em aberto
+### Perguntas resolvidas no ADR-0015 (Aceito)
 
-- **Q1 — Ordem de fallback vs. ordem editável:** o modelo OpenBot (principal + backups ordenados) conflita com a regra atual `gratuito → pago → prioridade → slug`? Opções: (a) UI reordena apenas dentro do mesmo tier; (b) roteador passa a respeitar a ordem definida pelo admin (mudança de comportamento com risco de custo — provider pago pode ser usado antes do gratuito); (c) manter como está e apenas nomear "principal/backups" sobre a ordem existente. Recomendação do PM: (a) no primeiro ciclo.
-- **Q2 — Migração de `secretRef`:** o provedor padrão via env (GEMINI_API_KEY) continua suportado por quanto tempo? A nova UI deve incentivar colar a chave cifrada?
-- **Q3 — Reasoning effort:** vale adicionar campo opcional por provedor (ex.: `low/medium/high`), como no OpenBot? Implicaria coluna nova ou uso de campo existente — decisão do Arquiteto.
-- **Q4 — Endpoints:** a nova área precisa de endpoint novo (ex.: "definir principal" atômico) ou a combinação atual de `reorder` + `enabled` basta?
-- **Q5 — Permissões:** a área é só para o mesmo papel admin dos endpoints atuais, ou o projeto prevê um papel separado "gerenciador de IA"?
-- **Q6 — Concorrência:** dois admins editando provedores ao mesmo tempo — precisa de bloqueio/versão ou o último-que-salva-ganha é aceitável?
+- **Q1 — Ordem de fallback vs. ordem editável:** **resolvida com (a)** — a UI reordena apenas dentro do mesmo tier e exibe a ordem efetiva do roteador (`gratuito → pago → prioridade → slug`). O critério do roteador não mudou, para não usar pago antes de gratuito.
+- **Q2 — Migração de `secretRef`:** **resolvida** — `secretRef` é preservado e copiado apenas como nome de variável; `apiKey: null` remove a chave cifrada. Somente o provedor legado `env-default` lê `GEMINI_API_KEY`; linhas do banco não têm fallback de env.
+- **Q3 — Reasoning effort:** **resolvida** — campo fora deste ciclo; nenhuma coluna, payload ou controle adicionado.
+- **Q4 — Endpoints:** **resolvida** — os endpoints atuais (`/admin/providers`, presets, `models/discover`, `:id/test`) bastam; nenhuma rota nova.
+- **Q5 — Permissões:** **resolvida** — a área e o atalho usam o mesmo papel `admin` das rotas atuais (`requireRole('admin')`).
+- **Q6 — Concorrência:** **resolvida** — último-que-salva-ganha, sem versão nem lock otimista; risco aceito e registrado no ADR-0015 e no manifesto.

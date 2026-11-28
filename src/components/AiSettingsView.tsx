@@ -83,6 +83,7 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
   const [principalPickerOpen, setPrincipalPickerOpen] = useState(false);
   const [principalCandidate, setPrincipalCandidate] = useState('');
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const pickerRef = useDialogA11y<HTMLDivElement>(principalPickerOpen, () =>
     setPrincipalPickerOpen(false),
@@ -134,6 +135,7 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
   ) => {
     setBusy(true);
     setFeedback(null);
+    setModalError(null);
     try {
       const saved = initial
         ? await repos.aiProviders.update(initial.id, payload)
@@ -162,10 +164,10 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
       }
       await load();
     } catch (err) {
-      setFeedback({
-        kind: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao salvar o provedor de IA.',
-      });
+      const text = err instanceof Error ? err.message : 'Erro ao salvar o provedor de IA.';
+      setFeedback({ kind: 'error', text });
+      // O modal permanece aberto em cima do banner: mostrar a causa dentro dele.
+      setModalError(text);
     } finally {
       setBusy(false);
     }
@@ -190,16 +192,19 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
 
   const openCreate = (role: AiProviderQueueRole) => {
     setFeedback(null);
+    setModalError(null);
     setModal({ open: true, initial: null, role, presetId: null });
   };
 
   const openCreateFromPreset = (presetId: string) => {
     setFeedback(null);
+    setModalError(null);
     setModal({ open: true, initial: null, role: 'backup', presetId });
   };
 
   const openEdit = (provider: AiProviderItem) => {
     setFeedback(null);
+    setModalError(null);
     const role: AiProviderQueueRole = principal?.id === provider.id ? 'principal' : 'backup';
     setModal({ open: true, initial: provider, role, presetId: null });
   };
@@ -549,10 +554,14 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
         initialRole={modal.role}
         initialPreset={modal.presetId}
         presets={presets}
+        saveError={modalError}
         busy={busy}
         onSave={handleSave}
         onDiscoverModels={handleDiscoverModels}
-        onClose={() => setModal({ open: false, initial: null, role: 'backup', presetId: null })}
+        onClose={() => {
+          setModal({ open: false, initial: null, role: 'backup', presetId: null });
+          setModalError(null);
+        }}
       />
 
       <ConfirmDialog
@@ -610,7 +619,7 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
             </div>
             {eligible.length === 0 ? (
               <p className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 px-3 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                Nenhum provedor elegante (habilitado e com credencial). Configure um antes de
+                Nenhum provedor elegível (habilitado e com credencial). Configure um antes de
                 trocar.
               </p>
             ) : (

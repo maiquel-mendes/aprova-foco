@@ -19,6 +19,8 @@ interface AiProviderFormModalProps {
   /** Abre o formulário já com um preset autoconfigurável selecionado. */
   initialPreset?: string | null;
   presets: AiProviderPresets | null;
+  /** Erro do salvamento no servidor; aparece dentro do modal, acima do banner da view. */
+  saveError?: string | null;
   busy?: boolean;
   onSave: (payload: AiProviderMutation, role: AiProviderQueueRole) => void;
   onDiscoverModels: (input: {
@@ -94,12 +96,46 @@ function parseApplications(value: string): string[] {
   ];
 }
 
+/**
+ * Assinatura do cache de descoberta: a chave nunca vira índice de Map. O digest
+ * é local, temporário e não é gravado, logado nem devolvido.
+ */
+async function discoverySignature(input: {
+  kind: AiProviderKind;
+  baseUrl: string;
+  preset: string | null;
+  apiKey: string;
+}): Promise<string> {
+  const raw = `${input.kind}|${input.baseUrl}|${input.preset ?? ''}|${input.apiKey}`;
+  try {
+    if (globalThis.crypto?.subtle) {
+      const digest = await globalThis.crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(raw),
+      );
+      return Array.from(new Uint8Array(digest))
+        .slice(0, 16)
+        .map((byte) => byte.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // Sem Web Crypto, o hash abaixo ainda evita guardar a chave em claro.
+  }
+  let hash = 2166136261;
+  for (let index = 0; index < raw.length; index += 1) {
+    hash ^= raw.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+
 export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
   open,
   initial,
   initialRole = 'backup',
   initialPreset = null,
   presets,
+  saveError = null,
   busy = false,
   onSave,
   onDiscoverModels,
@@ -144,7 +180,12 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
         setError('Escolha um provedor comum ou informe a URL base da API antes de buscar modelos.');
         return;
       }
-      const signature = `${form.kind}|${form.baseUrl.trim()}|${form.presetId ?? ''}|${key}`;
+      const signature = await discoverySignature({
+        kind: form.kind,
+        baseUrl: form.baseUrl.trim(),
+        preset: form.presetId,
+        apiKey: key,
+      });
       const cached = discoveryCache.current.get(signature);
       if (cached) {
         setDiscoveredModels(cached);
@@ -302,6 +343,14 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
       );
     }
   }, [open, initial, initialRole, initialPreset, presetList]);
+
+  // Ao fechar, nenhuma assinatura de descoberta (nem o digest da chave) permanece.
+  useEffect(() => {
+    if (open) return;
+    discoveryCache.current.clear();
+    discoveryInFlight.current.clear();
+    discoverySeq.current += 1;
+  }, [open]);
 
   const slug = useMemo(() => slugify(form.displayName), [form.displayName]);
 
@@ -643,12 +692,12 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
           </div>
         </section>
 
-        {error && (
+        {(error || saveError) && (
           <p
             role="alert"
             className="rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-sm text-red-700 dark:text-red-300"
           >
-            {error}
+            {error || saveError}
           </p>
         )}
 
