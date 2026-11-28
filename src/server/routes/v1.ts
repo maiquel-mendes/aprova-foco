@@ -25,6 +25,8 @@ function publicProvider(provider: AiProviderItem): AiProviderItem {
     model: provider.model,
     baseUrl: provider.baseUrl,
     preset: provider.preset,
+    // Nome de variável legado: não é segredo e habilita "copiar nome da variável" na UI.
+    secretRef: provider.secretRef,
     applications: provider.applications,
     keyHint: provider.keyHint,
     tier: provider.tier,

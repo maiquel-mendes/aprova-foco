@@ -2476,6 +2476,7 @@ function mapAiProvider(row: AiProviderRow): ProviderWithKey {
     model: row.model,
     baseUrl: row.baseUrl,
     preset: row.preset ?? null,
+    secretRef: row.secretRef ?? null,
     applications: row.applications ?? [],
     keyHint: row.keyHint,
     tier: row.tier as AiProviderItem['tier'],
@@ -2586,9 +2587,14 @@ export async function pgUpdateAiProvider(
     .where(eq(aiProvidersTable.id, id))
     .limit(1);
   if (!current) throw new Error('Provedor não encontrado.');
-  const { input: payload, apiKey } = normalizeProviderInput(
+  const clearingKey = Object.hasOwn(patch, 'apiKey') && patch.apiKey === null;
+  const {
+    input: payload,
+    apiKey,
+    clearApiKey,
+  } = normalizeProviderInput(
     { ...mapAiProvider(current), ...patch },
-    { forcedSlug: current.slug, requireApiKey: false },
+    { forcedSlug: current.slug, requireApiKey: false, allowClearApiKey: clearingKey },
   );
   const desiredSlug = slugifyProviderName(payload.displayName);
   const slug =
@@ -2604,9 +2610,11 @@ export async function pgUpdateAiProvider(
       baseUrl: payload.baseUrl,
       preset: payload.preset ?? null,
       applications: payload.applications,
-      ...(apiKey
-        ? { apiKeyCiphertext: encryptProviderKey(apiKey), keyHint: providerKeyHint(apiKey) }
-        : {}),
+      ...(clearApiKey
+        ? { apiKeyCiphertext: null, keyHint: null }
+        : apiKey
+          ? { apiKeyCiphertext: encryptProviderKey(apiKey), keyHint: providerKeyHint(apiKey) }
+          : {}),
       tier: payload.tier,
       priority: payload.priority,
       enabled: payload.enabled,

@@ -90,6 +90,19 @@ describe('repositório de provedores de IA em PGlite', () => {
     expect(decryptProviderKey(rotated.apiKeyCiphertext || null)).toBe('sk-chave-rotacionada-987');
   });
 
+  it('remove a chave cifrada com apiKey: null e preserva o secretRef legado', async () => {
+    const created = await pgCreateAiProvider(input('Com Chave Temporaria'));
+    expect(created.configured).toBe(true);
+
+    const cleared = await pgUpdateAiProvider(created.id, { apiKey: null });
+
+    expect(cleared.configured).toBe(false);
+    expect(cleared.apiKeyCiphertext).toBeNull();
+    expect(cleared.keyHint).toBeNull();
+    expect(cleared.secretRef).toBe('GEMINI_API_KEY');
+    expect(JSON.stringify(cleared)).not.toContain('sk-chave-de-teste-1234567890');
+  });
+
   it('marca como não configurado se o secret de criptografia mudar', async () => {
     const created = await pgCreateAiProvider(input('Temporario'));
     process.env.AI_PROVIDER_ENCRYPTION_SECRET = 'outro-secret-com-32-caracteres-ou-mais';

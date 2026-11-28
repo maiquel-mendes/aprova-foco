@@ -297,8 +297,12 @@ function parseApiKey(raw: unknown): string | null {
 /** Normaliza e valida o payload administrativo; a chave é write-only. */
 export function normalizeProviderInput(
   raw: unknown,
-  options: { forcedSlug?: string; requireApiKey?: boolean } = {},
-): { input: AiProviderMutation; apiKey: string | null } {
+  options: {
+    forcedSlug?: string;
+    requireApiKey?: boolean;
+    allowClearApiKey?: boolean;
+  } = {},
+): { input: AiProviderMutation; apiKey: string | null; clearApiKey: boolean } {
   if (!raw || typeof raw !== 'object') {
     throw new Error('Dados do provedor inválidos.');
   }
@@ -349,8 +353,15 @@ export function normalizeProviderInput(
     );
   }
 
+  // `apiKey: null` explícito é a única forma de remover a credencial cifrada;
+  // ausência de campo continua significando "manter a atual" (Q2).
+  const clearApiKey = options.allowClearApiKey === true && data['apiKey'] === null;
   // A chave é obrigatória apenas quando o preset (ou a regra geral) a exige.
-  const requiresKey = preset ? preset.requiresApiKey : (options.requireApiKey ?? true);
+  const requiresKey = clearApiKey
+    ? false
+    : preset
+      ? preset.requiresApiKey
+      : (options.requireApiKey ?? true);
   const apiKey = parseApiKey(data['apiKey']);
   if (requiresKey && !apiKey) {
     throw new Error('Cole a chave de API antes de salvar o provedor.');
@@ -392,6 +403,7 @@ export function normalizeProviderInput(
       maxOutputTokens: clampInt(data['maxOutputTokens'], 16384, 16, 65536),
     },
     apiKey,
+    clearApiKey,
   };
 }
 

@@ -10,10 +10,12 @@ import {
   LayoutDashboard,
   LogOut,
   MessageSquare,
+  Settings,
   Timer,
   UserCircle2,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AiSettingsView } from './components/AiSettingsView';
 import { CommunityView } from './components/CommunityView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -34,7 +36,14 @@ import type {
   UserRole,
 } from './types';
 
-type ActiveSection = 'questions' | 'pdfs' | 'dashboard' | 'exams' | 'community' | 'profile';
+type ActiveSection =
+  | 'questions'
+  | 'pdfs'
+  | 'settings'
+  | 'dashboard'
+  | 'exams'
+  | 'community'
+  | 'profile';
 
 function AppShell() {
   const authProvider = getAuthProvider();
@@ -203,13 +212,17 @@ function AppShell() {
   }, [userMenuOpen]);
 
   const userRole: UserRole = userProfile?.role || 'user';
-  const canAccessEditorial = userRole === 'admin' || userRole === 'editor';
+  const isAdmin = userRole === 'admin';
+  const canAccessEditorial = isAdmin || userRole === 'editor';
 
   useEffect(() => {
     if (section === 'pdfs' && !canAccessEditorial) {
       setSection('questions');
     }
-  }, [section, canAccessEditorial]);
+    if (section === 'settings' && !isAdmin) {
+      setSection('questions');
+    }
+  }, [section, canAccessEditorial, isAdmin]);
 
   if (!authChecked) {
     return (
@@ -274,9 +287,19 @@ function AppShell() {
       ? [
           {
             id: 'pdfs' as ActiveSection,
-            label: userRole === 'admin' ? 'Admin & Coletas' : 'Editorial PDFs',
+            label: isAdmin ? 'Admin & Coletas' : 'Editorial PDFs',
             shortLabel: 'Admin',
             icon: FileText,
+          },
+        ]
+      : []),
+    ...(isAdmin
+      ? [
+          {
+            id: 'settings' as ActiveSection,
+            label: 'Configurações',
+            shortLabel: 'IA',
+            icon: Settings,
           },
         ]
       : []),
@@ -419,8 +442,11 @@ function AppShell() {
               loadAccountState();
             }}
             onQuestionsAdded={loadAccountState}
+            onOpenAiSettings={() => goToSection('settings')}
           />
         )}
+
+        {section === 'settings' && isAdmin && <AiSettingsView user={userProfile} />}
 
         {section === 'dashboard' && (
           <DashboardView
@@ -469,9 +495,8 @@ function AppShell() {
       {/* Tablet & Mobile Bottom Thumb Navigation (<= 15% height) */}
       <nav
         aria-label="Navegação principal móvel"
-        className={`lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-2 py-1.5 grid ${
-          navItems.length === 5 ? 'grid-cols-5' : 'grid-cols-4'
-        } gap-1`}
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-2 py-1.5 grid gap-1"
+        style={{ gridTemplateColumns: `repeat(${Math.max(navItems.length, 1)}, minmax(0, 1fr))` }}
       >
         {navItems.map((item) => {
           const Icon = item.icon;
