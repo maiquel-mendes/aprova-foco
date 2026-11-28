@@ -9,13 +9,14 @@ Decisões de arquitetura e infraestrutura. Cada ADR é curto e registra contexto
 | [0003](./0003-lockfile-e-ci.md) | Lockfile determinístico com npm e CI gratuito | Aceito | 2026-11-25 |
 | [0004](./0004-provedores-ia-e-fallback.md) | Provedores de IA configuráveis, prioridade gratuita e fallback | Supersetado por [0005](./0005-chaves-provedores-criptografadas.md) | 2026-11-26 |
 | [0005](./0005-chaves-provedores-criptografadas.md) | Chaves de provedores criptografadas no banco e descoberta de modelos | Aceito | 2026-11-27 |
-| [0006](./0006-local-base-urls-opt-in.md) | URLs locais de provedores por opt-in explícito | Aceito | 2026-11-27 |
+| [0006](./0006-local-base-urls-opt-in.md) | URLs locais de provedores por opt-in explícito | Supersetado por [0013](./0013-loopback-com-caminho-seguro.md) | 2026-11-27 |
 | [0007](./0007-logs-dev-tempo-real.md) | Logs de front e backend em tempo real no desenvolvimento | Aceito | 2026-11-27 |
 | [0008](./0008-escala-leitura-fts-cursor.md) | Escala de leitura: FTS nativo e paginação por cursor | Aceito | 2026-11-27 |
 | [0009](./0009-curadoria-resposta-ia.md) | Curadoria editorial e autoridade da resposta | Supersetado por [0011](./0011-curadoria-propria-autoria.md) (item 3) | 2026-11-27 |
 | [0010](./0010-estado-aluno-offline.md) | Estado do aluno e sincronização offline consistentes | Aceito | 2026-11-27 |
 | [0011](./0011-curadoria-propria-autoria.md) | Curadoria da própria autoria | Aceito | 2026-11-27 |
 | [0012](./0012-refazer-questao-como-treino.md) | Refazer questão como treino | Aceito | 2026-11-27 |
+| [0013](./0013-loopback-com-caminho-seguro.md) | Loopback com caminho de API seguro | Aceito | 2026-11-28 |
 
 ## Convenção
 
