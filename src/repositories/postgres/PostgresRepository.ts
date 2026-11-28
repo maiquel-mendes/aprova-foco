@@ -14,6 +14,7 @@ import type {
   QuestionPage,
   RankingEntry,
   ScrapeJobHistory,
+  ScrapeSourcePreset,
   StudyGoalProfile,
   StudyScheduleItem,
   SubjectStat,
@@ -464,6 +465,22 @@ export class PostgresRepositoryAdapter implements IAppRepositories {
     async listHistory() {
       const res = await apiFetch<{ jobs: ScrapeJobHistory[] }>('/api/v1/scraper/history');
       return res.jobs;
+    },
+    async listSources() {
+      const res = await apiFetch<{ sources: ScrapeSourcePreset[] }>('/api/v1/scraper/sources');
+      return res.sources;
+    },
+    async createSource(_uid: string, payload) {
+      const res = await apiFetch<{ source: ScrapeSourcePreset }>('/api/v1/scraper/sources', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return res.source;
+    },
+    async deleteSource(sourceId: string) {
+      await apiFetch(`/api/v1/scraper/sources/${encodeURIComponent(sourceId)}`, {
+        method: 'DELETE',
+      });
     },
     async saveScraped(_uid: string, payload) {
       return apiFetch<{

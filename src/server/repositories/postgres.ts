@@ -30,6 +30,7 @@ import type {
   QuestionPage,
   RankingEntry,
   ScrapeJobHistory,
+  ScrapeSourcePreset,
   StudyGoalProfile,
   StudyScheduleItem,
   SubjectStat,
@@ -62,6 +63,7 @@ import {
   questionRevisionsTable,
   questionsTable,
   scrapeJobsTable,
+  scrapeSourcesTable,
   studyProfilesTable,
   studySchedulesTable,
   userQuestionStateTable,
@@ -1482,6 +1484,65 @@ export async function pgListScrapeHistory(): Promise<ScrapeJobHistory[]> {
     summary: r.summary,
     ranAt: r.ranAt.toISOString(),
   }));
+}
+
+/** Lista todas as fontes oficiais cadastradas no banco (presets de seed + customizadas do admin). */
+export async function pgListScrapeSources(): Promise<ScrapeSourcePreset[]> {
+  const db = getPgDb();
+  const rows = await db
+    .select()
+    .from(scrapeSourcesTable)
+    .orderBy(desc(scrapeSourcesTable.createdAt));
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.sourceName,
+    board: r.board,
+    career: r.career,
+    url: r.sourceUrl,
+    description: r.description ?? '',
+  }));
+}
+
+export async function pgCreateScrapeSource(
+  userId: string,
+  payload: {
+    sourceName: string;
+    sourceUrl: string;
+    board: string;
+    career: string;
+    description?: string | null;
+  },
+): Promise<ScrapeSourcePreset> {
+  const db = getPgDb();
+  const [created] = await db
+    .insert(scrapeSourcesTable)
+    .values({
+      userId,
+      sourceName: clampStr(payload.sourceName, 'Nova Fonte', 2, 120),
+      sourceUrl: String(payload.sourceUrl).trim().slice(0, 500),
+      board: clampStr(payload.board, 'Cebraspe', 2, 40),
+      career: clampStr(payload.career, 'Tribunais', 2, 60),
+      description: payload.description ? String(payload.description).slice(0, 500) : null,
+    })
+    .returning();
+  if (!created) throw new Error('Falha ao cadastrar fonte oficial.');
+  return {
+    id: created.id,
+    name: created.sourceName,
+    board: created.board,
+    career: created.career,
+    url: created.sourceUrl,
+    description: created.description ?? '',
+  };
+}
+
+export async function pgDeleteScrapeSource(sourceId: string): Promise<void> {
+  const db = getPgDb();
+  const [deleted] = await db
+    .delete(scrapeSourcesTable)
+    .where(eq(scrapeSourcesTable.id, sourceId))
+    .returning({ id: scrapeSourcesTable.id });
+  if (!deleted) throw new Error('Fonte não encontrada.');
 }
 
 export async function pgSaveScrapedQuestions(

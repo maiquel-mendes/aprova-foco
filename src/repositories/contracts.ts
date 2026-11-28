@@ -16,6 +16,7 @@ import type {
   QuestionPage,
   RankingEntry,
   ScrapeJobHistory,
+  ScrapeSourcePreset,
   StudyGoalProfile,
   StudyScheduleItem,
   SubjectStat,
@@ -219,6 +220,18 @@ export interface IPdfImportRepository
 
 export interface IScraperRepository {
   listHistory(uid: string, email?: string | null): Promise<ScrapeJobHistory[]>;
+  listSources(): Promise<ScrapeSourcePreset[]>;
+  createSource(
+    uid: string,
+    payload: {
+      sourceName: string;
+      sourceUrl: string;
+      board: string;
+      career: string;
+      description?: string | null;
+    },
+  ): Promise<ScrapeSourcePreset>;
+  deleteSource(sourceId: string): Promise<void>;
   saveScraped(
     uid: string,
     payload: {
