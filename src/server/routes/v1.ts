@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { AuthRequest, requireAuth, requireRole } from '../../middleware/auth.ts';
 import type { AiProviderItem } from '../../types.ts';
-import { discoverProviderModels } from '../ai/router.ts';
+import { discoverProviderModels, generateWithFallback } from '../ai/router.ts';
 import { isGoogleSignInEnabled } from '../auth/index.ts';
 import { getPostgresServerRepositories } from '../repositories/PostgresRepository.ts';
 import {
@@ -413,7 +413,31 @@ export function createV1Router(): Router {
             );
             results.push({ id, status: result.status, version: result.version });
           } catch (err: any) {
-            results.push({ id, error: err?.message || 'Erro na revisão.' });
+            // Se aprovou diretamente e a resposta inferida ainda não foi aprovada,
+            // aprova primeiro a resposta e depois aprova a questão.
+            if (
+              dec === 'approved' &&
+              err?.message?.includes('Resposta inferida precisa ser aprovada')
+            ) {
+              try {
+                await pgApproveQuestionAnswer(
+                  String(id),
+                  req.user!.uid,
+                  note ? String(note) : undefined,
+                );
+                const second = await pgDecideQuestionReview(
+                  String(id),
+                  req.user!.uid,
+                  dec,
+                  note ? String(note) : undefined,
+                );
+                results.push({ id, status: second.status, version: second.version });
+              } catch (err2: any) {
+                results.push({ id, error: err2?.message || 'Erro na revisão.' });
+              }
+            } else {
+              results.push({ id, error: err?.message || 'Erro na revisão.' });
+            }
           }
         }
         res.json({ results, processed: results.length });
@@ -571,6 +595,91 @@ export function createV1Router(): Router {
         res.status(201).json(result);
       } catch (err: any) {
         res.status(400).json({ error: err?.message || 'Erro ao salvar coleta.' });
+      }
+    },
+  );
+
+  router.get('/scraper/sources', requireAuth, requireRole('admin'), async (_req, res) => {
+    try {
+      const sources = await repos.scraper.listSources();
+      res.json({ sources });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Erro ao listar fontes.' });
+    }
+  });
+
+  router.post(
+    '/scraper/sources',
+    requireAuth,
+    requireRole('admin'),
+    async (req: AuthRequest, res) => {
+      try {
+        const source = await repos.scraper.createSource(req.user!.uid, req.body || {});
+        res.status(201).json(source);
+      } catch (err: any) {
+        res.status(400).json({ error: err?.message || 'Erro ao cadastrar fonte.' });
+      }
+    },
+  );
+
+  router.delete(
+    '/scraper/sources/:id',
+    requireAuth,
+    requireRole('admin'),
+    async (req: AuthRequest, res) => {
+      try {
+        await repos.scraper.deleteSource(String(req.params.id));
+        res.json({ ok: true });
+      } catch (err: any) {
+        res.status(400).json({ error: err?.message || 'Erro ao excluir fonte.' });
+      }
+    },
+  );
+
+  router.post(
+    '/scraper/search-sources',
+    requireAuth,
+    requireRole('admin'),
+    async (req: AuthRequest, res) => {
+      try {
+        const { query, board, career } = req.body || {};
+        if (!query || typeof query !== 'string') {
+          res.status(400).json({ error: 'Informe o termo de busca.' });
+          return;
+        }
+        const result = await generateWithFallback({
+          prompt: JSON.stringify({
+            query,
+            board: board || 'Cebraspe',
+            career: career || 'Tribunais',
+          }),
+          systemInstruction:
+            'Você é um especialista em portais oficiais de concursos públicos no Brasil. ' +
+            'Dado um termo de busca, retorne APENAS um array JSON válido com até 5 fontes oficiais ' +
+            'reais de provas de concursos. Cada item: { name, url, board, career, reason }. ' +
+            'Não invente URLs que não existam. Priorize portais oficiais (cebraspe.org.br, ' +
+            'conhecimento.fgv.br, concursosfcc.com.br, vunesp.com.br, cesgranrio.org.br, gov.br). ' +
+            'Retorne apenas o array JSON, sem texto adicional.',
+          application: 'scraper',
+          maxOutputTokens: 2048,
+        });
+        const text = result.text;
+        let sources: Array<{
+          name: string;
+          url: string;
+          board: string;
+          career: string;
+          reason: string;
+        }> = [];
+        try {
+          const parsed = JSON.parse(text);
+          sources = Array.isArray(parsed) ? parsed : [];
+        } catch {
+          sources = [];
+        }
+        res.json({ sources });
+      } catch (err: any) {
+        res.status(500).json({ error: err?.message || 'Erro ao buscar fontes com IA.' });
       }
     },
   );

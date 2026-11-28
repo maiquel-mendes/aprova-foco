@@ -14,7 +14,7 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 | Idioma da UI e da documentação | Português do Brasil (pt-BR) |
 | Idioma dos commits | Inglês no assunto (`chore: remove firebase dual-driver`) |
 | Nome no `package.json` | `aprovafoco` |
-| Versão no `package.json` | `0.2.0` (SemVer, fase inicial `0.x`) |
+| Versão no `package.json` | `0.2.1` (SemVer, fase inicial `0.x`) |
 | Gerenciador de lockfile | npm + `package-lock.json` (ADR-0003; `bun.lock` removido) |
 
 ---
@@ -42,6 +42,7 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run check` | `biome check .` (lint + format) |
 | `npm test` | `vitest run` |
+| `npm run agent:check` | valida invariantes das specs, manifesto e parecer do revisor |
 | `npx drizzle-kit migrate` | aplica as migrações versionadas em `drizzle/` |
 | `npx drizzle-kit push` | sincroniza o schema diretamente; usar apenas em dev local |
 
@@ -67,8 +68,11 @@ src/
 ├── server/app.ts           # factory createAppServer(): Express + /api/* + /ws
 server.ts                   # entrypoint: bootstrap, Vite/static e listen
 docs/PODMAN_LOCAL_DEV.md    # único guia operacional existente
-docs/adr/                   # decisões arquiteturais (ADR-0001 a 0005; 0004 superstada pela 0005)
-docs/agents/                # especificações dos agentes
+docs/adr/                   # decisões arquiteturais (ADR-0001 a 0012; 0004 e 0009 supersetados)
+docs/agents/                # especificações canônicas dos agentes
+AGENTS.md                   # ponto de entrada automático para qualquer harness
+CLAUDE.md                   # ponte para Claude Code e outros harnesses
+opencode.jsonc              # instruções adicionais do OpenCode
 ```
 
 **Arquivos de maior acoplamento (cuidado em refactoring):** `src/server/repositories/postgres.ts`, `src/components/PdfAndScraperView.tsx`, `src/components/QuestionBankView.tsx`, `src/components/DashboardView.tsx`, `src/server/routes/v1.ts`.
@@ -116,7 +120,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 ## 6. API HTTP, WebSocket e PWA
 
-**`src/server/app.ts` (montado por `server.ts`):** `GET /api/health`, `app.use('/api/auth', toNodeHandler(auth))` **antes** do `express.json()`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB por arquivo — até um PDF de prova e um PDF de gabarito —, filtro MIME/extensão e validação de magic bytes/trailer com 400/413; aceita `answerKeyText`), `GET /api/scraper/sources` e `POST /api/scraper/run` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth` + `requireRole('user','editor','admin')`), WebSocket em `/ws`. CORS com `Allow-Credentials` só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`. Middleware de CSRF exige `Origin` confiável ou `Sec-Fetch-Site: same-origin` em métodos que mutam estado; o `upgrade` de `/ws` valida `Origin` na mesma allowlist antes da sessão.
+**`src/server/app.ts` (montado por `server.ts`):** `GET /api/health`, `app.use('/api/auth', toNodeHandler(auth))` **antes** do `express.json()`, `app.use('/api/v1', createV1Router())`, `POST /api/pdfs/extract` (`requireAuth` + `requireRole('admin','editor')`, multer memory 15 MB por arquivo — até um PDF de prova e um PDF de gabarito —, filtro MIME/extensão e validação de magic bytes/trailer com 400/413; aceita `answerKeyText`), rotas do scraper em `/api/v1/scraper/*` (`requireAuth` + `requireRole('admin')`), `POST /api/ai/adaptive-plan` e `POST /api/ai/explain-question` (`requireAuth` + `requireRole('user','editor','admin')`), WebSocket em `/ws`. CORS com `Allow-Credentials` só é emitido quando `CORS_ORIGIN` está definido e diferente de `*`. Middleware de CSRF exige `Origin` confiável ou `Sec-Fetch-Site: same-origin` em métodos que mutam estado; o `upgrade` de `/ws` valida `Origin` na mesma allowlist antes da sessão.
 
 **`src/server/routes/v1.ts`:** capacidade de login (`/auth/providers`), perfil (`/me`, `/me/preferences`, `/me/profiles`, `/workspace/sync`), admin (`/admin/users`, CRUD de `/admin/providers`, `/admin/providers/presets`, `/admin/providers/reorder`, `/admin/providers/models/discover` — admin-only, 6/min — e `/admin/providers/:id/test`), questões (CRUD + `/offline-pack` + `/attempt`), PDFs, scraper, simulados, analytics/schedules/backup, comunidade (`/forum`, `/chat/:room`). Login/registro/saída são endpoints do Better Auth em `/api/auth/*`. A antiga rota `/workspace/sync` continua existindo como hidratação de conta.
 
@@ -162,11 +166,11 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 | Testes | Vitest 5.1.2 com `vitest.config.ts` + `tests/setup.ts` (ingest opcional de `console.error/warn` via `DEV_LOG_INGEST_URL`) e script `test:watch`; suítes cobrem scraper, extração de PDF, auth puro, claims do Better Auth em PGlite, roteador de IA, cifragem de chaves, descoberta de modelos, repositório e rotas admin de providers, rate limit, HTTP/WS e buffer de logs de dev. PGlite aplica `0000`/`0001`/`0002` com `AI_PROVIDER_ENCRYPTION_SECRET` determinístico de teste; sem servidor Postgres, rede externa ou segredos reais |
 | Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`) com `strict` ativo em `tsconfig.json` (`strictNullChecks`, `noUncheckedIndexedAccess`, `noImplicitReturns`, `noFallthroughCasesInSwitch`, `noUnusedLocals`, `noUnusedParameters`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `forceConsistentCasingInFileNames`) |
 | Biome | `biome.json` substitui ESLint/Prettier; `src/**` passa a ser lintado. Regras `noExplicitAny`, `noNonNullAssertion`, `useImportType`, `noLabelWithoutControl` etc. estão desligadas até limpeza incremental |
-| CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` |
-| Git hooks | Husky 9 instalado via `prepare`; `pre-commit` roda `lint-staged` + typecheck, `commit-msg` valida Conventional Commits e `pre-push` roda check/typecheck/test/build. Config em `.husky/`, `.lintstagedrc.json` e `commitlint.config.js` |
+| CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` → gates agentic |
+| Git hooks | Husky 9 instalado via `prepare`; `pre-commit` roda `lint-staged` + typecheck + guarda de branch + invariantes, `commit-msg` valida Conventional Commits e `pre-push` roda check/typecheck/test/build + gates. Config em `.husky/`, `.lintstagedrc.json` e `commitlint.config.js` |
 | Cobertura | `.gitignore` já ignora `coverage/`, mas não há ferramenta |
-| Migrações | `drizzle/0000_init.sql` + `drizzle/0001_ai_providers.sql` + `drizzle/0002_provider_key_ciphertext.sql` + `drizzle/meta/` versionados; `drizzle-kit migrate` aplica, `drizzle-kit push` fica restrito ao dev local |
-| Documentação | `docs/PODMAN_LOCAL_DEV.md`, `docs/agents/` (specs), `docs/adr/` (decisões), `metadata.json`, `.env.example` |
+| Migrações | SQL versionados em `drizzle/` com entradas em `drizzle/meta/_journal.json` e snapshots correspondentes; `drizzle-kit migrate` aplica, `drizzle-kit push` fica restrito ao dev local. `npm run agent:check` rejeita SQL órfão |
+| Documentação | `AGENTS.md`, `CLAUDE.md`, `opencode.jsonc`, `docs/agents/` (specs), `docs/adr/` (decisões), `docs/PODMAN_LOCAL_DEV.md`, `metadata.json`, `.env.example` |
 | `.env.example` | Lista `AUTH_SECRET`, `AI_PROVIDER_ENCRYPTION_SECRET` (obrigatório para o painel, ≥32 caracteres), `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `DATABASE_URL`, `GEMINI_API_KEY` (fallback legado opcional), `TRUST_PROXY_HOPS` e as variáveis `COMPOSE_*`, incluindo `COMPOSE_AI_PROVIDER_ENCRYPTION_SECRET`; os placeholders `COMPOSE_*` evitam a autorreferência do `podman-compose` 1.3.0 e não há fallback fraco de segredo |
 
 ---
@@ -199,7 +203,16 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 ---
 
-## 12. Checklist de invariantes (todo agente valida antes de entregar)
+## 12. Engenharia agentic — descoberta e enforcement
+
+- `AGENTS.md` na raiz é o ponto de entrada automático para qualquer harness; `CLAUDE.md` é a ponte para Claude Code e `opencode.jsonc` carrega este arquivo como instrução adicional no OpenCode.
+- `docs/agents/*.md` continua sendo a **única** fonte de verdade. Adaptadores de harness apontam para as specs e não repetem regras.
+- `scripts/agentic-gate.mjs` implementa os gates: `branch` (bloqueia commit direto na `main`), `invariants` (specs, versão, ADRs, journal/snapshot do Drizzle), `manifesto` (inventário vs `git diff`) e `review` (parecer `APROVADO`, veredito por arquivo, autor ≠ revisor). `npm run agent:check` roda todos.
+- Os gates executam em hooks e no CI: a conformidade não depende da boa vontade do agente. Instruções são descoberta; gate é garantia.
+
+---
+
+## 13. Checklist de invariantes (todo agente valida antes de entregar)
 
 - [ ] Contratos em `contracts.ts` mantidos como única fronteira de dados?
 - [ ] Contrato, rota `/api/v1/*`, adaptador Postgres e schema alinhados?
@@ -212,3 +225,4 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 - [ ] `AI_PROVIDER_ENCRYPTION_SECRET` obrigatório, sem fallback, e rotação documentada (recolagem de chaves)?
 - [ ] Nenhuma chave ou ciphertext em resposta da API, log, snapshot ou storage; `baseUrl` revalidado no servidor?
 - [ ] Manifesto emitido e revisão delegada (nunca auto-revisão)?
+- [ ] `npm run agent:check` passou (invariantes, manifesto e parecer do revisor)?

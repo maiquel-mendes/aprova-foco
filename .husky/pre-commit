@@ -1,2 +1,4 @@
 npx lint-staged
 npm run typecheck
+node scripts/agentic-gate.mjs branch
+node scripts/agentic-gate.mjs invariants

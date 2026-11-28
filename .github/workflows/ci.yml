@@ -27,3 +27,5 @@ jobs:
         run: npm run build
       - name: Checar whitespace no diff
         run: git diff --check
+      - name: Gates de engenharia agentic
+        run: npm run agent:check

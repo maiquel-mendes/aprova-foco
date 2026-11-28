@@ -33,11 +33,13 @@ import {
   pgCreateForumPost,
   pgCreateManualQuestion,
   pgCreateSchedule,
+  pgCreateScrapeSource,
   pgCreateStudyProfile,
   pgDeleteAiProvider,
   pgDeletePdfImport,
   pgDeleteQuestion,
   pgDeleteSchedule,
+  pgDeleteScrapeSource,
   pgExportBackup,
   pgFetchOfflinePack,
   pgFindAiProvider,
@@ -54,6 +56,7 @@ import {
   pgListPdfImports,
   pgListSchedules,
   pgListScrapeHistory,
+  pgListScrapeSources,
   pgQueryQuestions,
   pgReorderAiProviders,
   pgReplyForumPost,
@@ -409,6 +412,9 @@ export class PostgresServerRepositoryAdapter {
   readonly aiProviders = new PostgresAiProviderRepository();
   readonly scraper = {
     listHistory: pgListScrapeHistory,
+    listSources: pgListScrapeSources,
+    createSource: pgCreateScrapeSource,
+    deleteSource: pgDeleteScrapeSource,
     saveScraped: pgSaveScrapedQuestions,
   };
   readonly dashboard = {

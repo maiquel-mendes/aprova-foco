@@ -23,11 +23,7 @@ import { PdfValidationError, validatePdfBuffer } from './pdf-validation.ts';
 import { sanitizePromptData } from './prompt-safety.ts';
 import { API_RATE_LIMIT_RULES, createRateLimiter, createSessionRateLimiter } from './rate-limit.ts';
 import { createV1Router } from './routes/v1.ts';
-import {
-  OFFICIAL_PORTAL_PRESETS,
-  scrapeMultipleSources,
-  scrapeOfficialPortalQuestions,
-} from './scraper.ts';
+import { scrapeMultipleSources, scrapeOfficialPortalQuestions } from './scraper.ts';
 
 export interface ChatClientMeta {
   ws: WebSocket;
@@ -233,10 +229,6 @@ export function createAppServer(): AppServerBundle {
       }
     },
   );
-
-  app.get('/api/scraper/sources', requireAuth, requireRole('admin'), (_req, res) => {
-    return res.json({ sources: OFFICIAL_PORTAL_PRESETS });
-  });
 
   app.post(
     '/api/scraper/run',

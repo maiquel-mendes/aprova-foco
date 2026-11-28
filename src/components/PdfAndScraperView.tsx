@@ -263,6 +263,21 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   const [scrapeQuantity, setScrapeQuantity] = useState<number>(4);
   const [runningScrapeId, setRunningScrapeId] = useState<string | null>(null);
   const [scrapedPreview, setScrapedPreview] = useState<QuestionItem[]>([]);
+  // Cadastro de fonte oficial
+  const [newSourceOpen, setNewSourceOpen] = useState(false);
+  const [newSourceName, setNewSourceName] = useState('');
+  const [newSourceUrl, setNewSourceUrl] = useState('');
+  const [newSourceBoard, setNewSourceBoard] = useState('Cebraspe');
+  const [newSourceCareer, setNewSourceCareer] = useState('Tribunais');
+  const [newSourceDesc, setNewSourceDesc] = useState('');
+  const [newSourceError, setNewSourceError] = useState<string | null>(null);
+  // Busca de fontes via IA
+  const [aiSourceSearch, setAiSourceSearch] = useState('');
+  const [aiSourcesSuggested, setAiSourcesSuggested] = useState<
+    Array<{ name: string; url: string; board: string; career: string; reason: string }>
+  >([]);
+  const [aiSourcesLoading, setAiSourcesLoading] = useState(false);
+  const [aiSourcesError, setAiSourcesError] = useState<string | null>(null);
   const [scrapeLog, setScrapeLog] = useState<
     Array<{
       sourceName: string;
@@ -349,11 +364,11 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
       if (isAdmin) {
         const [srcRes, jobs, usersList] = await Promise.all([
-          apiFetch<{ sources: ScrapeSourcePreset[] }>('/api/scraper/sources'),
+          repos.scraper.listSources(),
           repos.scraper.listHistory(user.uid, user.email),
           repos.users.listAdminUsers(user.uid, user.email),
         ]);
-        setSources(srcRes.sources);
+        setSources(srcRes);
         setScrapeHistory(jobs);
         setAdminUsers(usersList);
       }
@@ -381,12 +396,12 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
       topic: string;
       year: string;
     };
-    if (!manualMeta.title && d['title']) setTitle(d['title'].slice(0, 300));
-    if (!manualMeta.board && d['board']) setBoard(d['board'].slice(0, 100));
-    if (!manualMeta.career && d['career']) setCareer(d['career'].slice(0, 100));
-    if (!manualMeta.subject && d['subject']) setSubject(d['subject'].slice(0, 120));
-    if (!manualMeta.topic && d['topic']) setTopic(d['topic'].slice(0, 200));
-    const detectedYear = Number(d['year']);
+    if (!manualMeta.title && d.title) setTitle(d.title.slice(0, 300));
+    if (!manualMeta.board && d.board) setBoard(d.board.slice(0, 100));
+    if (!manualMeta.career && d.career) setCareer(d.career.slice(0, 100));
+    if (!manualMeta.subject && d.subject) setSubject(d.subject.slice(0, 120));
+    if (!manualMeta.topic && d.topic) setTopic(d.topic.slice(0, 200));
+    const detectedYear = Number(d.year);
     if (!manualMeta.year && detectedYear >= 1990 && detectedYear <= 2035) {
       setYear(Math.trunc(detectedYear));
     }
@@ -707,6 +722,55 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     } finally {
       actionLocks.current.delete('scraper:run');
       setRunningScrapeId(null);
+    }
+  };
+
+  const handleCreateSource = async () => {
+    if (!newSourceName.trim() || !newSourceUrl.trim()) {
+      setNewSourceError('Informe nome e URL da fonte.');
+      return;
+    }
+    try {
+      setNewSourceError(null);
+      await repos.scraper.createSource(user.uid, {
+        sourceName: newSourceName.trim(),
+        sourceUrl: newSourceUrl.trim(),
+        board: newSourceBoard,
+        career: newSourceCareer,
+        description: newSourceDesc.trim() || null,
+      });
+      setNewSourceOpen(false);
+      setNewSourceName('');
+      setNewSourceUrl('');
+      setNewSourceDesc('');
+      await loadMetadata();
+      setStatusMsg('Fonte oficial cadastrada com sucesso.');
+    } catch (err: any) {
+      setNewSourceError(err?.message || 'Não foi possível cadastrar a fonte.');
+    }
+  };
+
+  const handleAiSearchSources = async () => {
+    const query = aiSourceSearch.trim();
+    if (!query) return;
+    setAiSourcesLoading(true);
+    setAiSourcesError(null);
+    try {
+      const res = await fetch(
+        `${import.meta.env.VITE_API_BASE || '/api/v1'}/scraper/search-sources`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query, board: newSourceBoard, career: newSourceCareer }),
+        },
+      );
+      if (!res.ok) throw new Error('Falha ao buscar fontes com IA.');
+      const data = await res.json();
+      setAiSourcesSuggested(data.sources ?? []);
+    } catch (err: any) {
+      setAiSourcesError(err?.message || 'Não foi possível buscar fontes com IA.');
+    } finally {
+      setAiSourcesLoading(false);
     }
   };
 
@@ -1415,6 +1479,121 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                 ))}
               </div>
 
+              <button
+                type="button"
+                disabled={runningScrapeId !== null}
+                onClick={() => setNewSourceOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+              >
+                <Plus className="w-3 h-3" /> Cadastrar Nova Fonte Oficial
+              </button>
+
+              {newSourceOpen && (
+                <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+                  <div className="flex items-center gap-2">
+                    <Plus className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                      Cadastrar Fonte Oficial
+                    </h2>
+                  </div>
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Nome da fonte
+                      </label>
+                      <input
+                        type="text"
+                        value={newSourceName}
+                        onChange={(e) => setNewSourceName(e.target.value)}
+                        placeholder="Ex.: Cebraspe – Provas"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm focus:border-blue-500 dark:focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-500/30 outline-none"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        URL oficial
+                      </label>
+                      <input
+                        type="url"
+                        value={newSourceUrl}
+                        onChange={(e) => setNewSourceUrl(e.target.value)}
+                        placeholder="https://www.exemplo.gov.br/concursos"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm focus:border-blue-500 dark:focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-500/30 outline-none"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Banca
+                      </label>
+                      <select
+                        value={newSourceBoard}
+                        onChange={(e) => setNewSourceBoard(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm focus:border-blue-500 dark:focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-500/30 outline-none"
+                      >
+                        <option value="Cebraspe">Cebraspe</option>
+                        <option value="FGV">FGV</option>
+                        <option value="FCC">FCC</option>
+                        <option value="Vunesp">Vunesp</option>
+                        <option value="Cesgranrio">Cesgranrio</option>
+                        <option value="Outro">Outro</option>
+                      </select>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Carreira
+                      </label>
+                      <select
+                        value={newSourceCareer}
+                        onChange={(e) => setNewSourceCareer(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm focus:border-blue-500 dark:focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-500/30 outline-none"
+                      >
+                        <option value="Tribunais">Tribunais</option>
+                        <option value="Fiscal">Fiscal</option>
+                        <option value="Administrativo">Administrativo</option>
+                        <option value="Policial">Policial</option>
+                        <option value="Bancos">Bancos</option>
+                        <option value="TI">TI</option>
+                        <option value="Outro">Outro</option>
+                      </select>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Descrição
+                      </label>
+                      <textarea
+                        value={newSourceDesc}
+                        onChange={(e) => setNewSourceDesc(e.target.value)}
+                        placeholder="Descrição da fonte"
+                        rows={2}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm focus:border-blue-500 dark:focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-500/30 outline-none"
+                      />
+                    </div>
+                  </div>
+                  {newSourceError && (
+                    <p className="text-xs text-red-600 dark:text-red-400">{newSourceError}</p>
+                  )}
+                  <div className="flex items-center gap-2 md:flex-row md:justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setNewSourceOpen(false)}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        runningScrapeId !== null || !newSourceName.trim() || !newSourceUrl.trim()
+                      }
+                      onClick={handleCreateSource}
+                      className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      Salvar Fonte
+                    </button>
+                  </div>
+                </section>
+              )}
+
               {sources.length > 1 && (
                 <button
                   type="button"
@@ -1518,6 +1697,71 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                     <option value="TI">TI</option>
                   </select>
                 </div>
+              </section>
+
+              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                  Buscar Novas Fontes com IA
+                </h2>
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                  <input
+                    type="text"
+                    value={aiSourceSearch}
+                    onChange={(e) => setAiSourceSearch(e.target.value)}
+                    placeholder="Ex.: concursos tribunais SP 2025"
+                    className="md:col-span-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm"
+                  />
+                  <button
+                    type="button"
+                    disabled={aiSourcesLoading || !aiSourceSearch.trim()}
+                    onClick={handleAiSearchSources}
+                    className="md:col-span-3 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    {aiSourcesLoading ? 'Buscando...' : 'Buscar com IA'}
+                  </button>
+                </div>
+                {aiSourcesError && (
+                  <p className="text-xs text-red-600 dark:text-red-400">{aiSourcesError}</p>
+                )}
+                {aiSourcesSuggested.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      Fontes sugeridas pela IA:
+                    </p>
+                    {aiSourcesSuggested.map((s, i) => (
+                      <div
+                        key={i}
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 flex items-start gap-3"
+                      >
+                        <div className="flex-1">
+                          <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                            {s.name}
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            {s.url}
+                          </p>
+                          <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-1">
+                            {s.reason}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewSourceName(s.name);
+                            setNewSourceUrl(s.url);
+                            setNewSourceBoard(s.board);
+                            setNewSourceCareer(s.career);
+                            setNewSourceDesc(s.reason);
+                            setNewSourceOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" /> Cadastrar
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </section>
 
               {scrapedPreview.length > 0 && (

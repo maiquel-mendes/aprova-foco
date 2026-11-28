@@ -532,6 +532,29 @@ export const authBootstrapClaimsTable = pgTable('auth_bootstrap_claims', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+/** Fontes oficiais de coleta customizadas cadastradas pelo admin. */
+export const scrapeSourcesTable = pgTable(
+  'scrape_sources',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => usersTable.id, { onDelete: 'cascade' }),
+    sourceName: text('source_name').notNull(),
+    sourceUrl: text('source_url').notNull(),
+    board: text('board').notNull(),
+    career: text('career').notNull(),
+    description: text('description'),
+    isCustom: boolean('is_custom').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('scrape_sources_user_idx').on(table.userId),
+    uniqueIndex('scrape_sources_url_idx').on(table.sourceUrl),
+  ],
+);
+
 /** Provedores de IA; a chave colada pelo admin só existe como ciphertext (AES-256-GCM). */
 export const aiProvidersTable = pgTable(
   'ai_providers',
