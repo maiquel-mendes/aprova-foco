@@ -295,7 +295,7 @@ export function createAppServer(): AppServerBundle {
           sourceUrl: String(sourceUrl),
           board: String(board),
           career: String(career),
-          quantity: undefined,
+          quantity: typeof body.quantity === 'number' && body.quantity > 0 ? body.quantity : 4,
         });
 
         res.json({
