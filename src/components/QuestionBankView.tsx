@@ -6,6 +6,7 @@ import {
   MessageSquarePlus,
   Pencil,
   Plus,
+  RotateCcw,
   Scissors,
   Search,
   Send,
@@ -91,6 +92,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   const [editingQuestion, setEditingQuestion] = useState<QuestionItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<QuestionItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [resetTarget, setResetTarget] = useState<QuestionItem | null>(null);
+  const [resetting, setResetting] = useState(false);
 
   const fetchQuestions = useCallback(async () => {
     if (hasLoadedRef.current) setRefreshing(true);
@@ -273,10 +276,15 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         ),
       );
 
+      const scored = res.scored === true;
       setFeedbackBanner(
-        res.isCorrect
-          ? `Resposta correta! Você ganhou +${res.xpEarned} XP.`
-          : `Gabarito ${res.correctOption}. Você ganhou +${res.xpEarned} XP pela prática.`,
+        scored
+          ? res.isCorrect
+            ? `Resposta correta! Você ganhou +${res.xpEarned} XP.`
+            : `Gabarito ${res.correctOption}. Você ganhou +${res.xpEarned} XP pela prática.`
+          : res.isCorrect
+            ? 'Resposta correta! Treino concluído sem crédito de XP.'
+            : `Gabarito ${res.correctOption}. Treino concluído sem crédito de XP.`,
       );
     } catch (err: any) {
       setError(err?.message || 'Não foi possível registrar a resposta.');
@@ -341,6 +349,36 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
       setError(err?.message || 'Erro ao excluir questão.');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    if (!resetTarget) return;
+    setResetting(true);
+    setError(null);
+    try {
+      await repos.questions.resetAnswer(resetTarget.id);
+      const questionId = resetTarget.id;
+      setQuestions((prev) =>
+        prev.map((item) => (item.id === questionId ? { ...item, userAttempt: null } : item)),
+      );
+      setSelectedOptions((prev) => {
+        const next = { ...prev };
+        delete next[questionId];
+        return next;
+      });
+      setEliminatedMap((prev) => {
+        const next = { ...prev };
+        delete next[questionId];
+        return next;
+      });
+      questionStartRef.current[questionId] = Date.now();
+      setFeedbackBanner('Resposta apagada. Refaça a questão como treino sem crédito de XP.');
+      setResetTarget(null);
+    } catch (err: any) {
+      setError(err?.message || 'Não foi possível apagar a resposta.');
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -726,26 +764,34 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                       disabled={!currentSelection || submittingId === q.id}
                       className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      {submittingId === q.id
-                        ? 'Corrigindo...'
-                        : answered
-                          ? 'Responder Novamente'
-                          : 'Confirmar Resposta'}
+                      {submittingId === q.id ? 'Corrigindo...' : 'Confirmar Resposta'}
                     </button>
 
                     {answered && (
-                      <div className="inline-flex items-center gap-1.5 text-sm font-semibold">
-                        {answered.isCorrect ? (
-                          <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
-                            <CheckCircle2 className="w-4 h-4" />
-                            Acerto · Gabarito {q.correctOption}
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 text-red-600 dark:text-red-400">
-                            <XCircle className="w-4 h-4" />
-                            Errou · Gabarito {q.correctOption}
-                          </span>
-                        )}
+                      <div className="inline-flex flex-wrap items-center gap-3">
+                        <div className="inline-flex items-center gap-1.5 text-sm font-semibold">
+                          {answered.isCorrect ? (
+                            <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                              <CheckCircle2 className="w-4 h-4" />
+                              Acerto · Gabarito {q.correctOption}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 text-red-600 dark:text-red-400">
+                              <XCircle className="w-4 h-4" />
+                              Errou · Gabarito {q.correctOption}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setResetTarget(q)}
+                          disabled={!isOnline || resetting}
+                          title={!isOnline ? 'Disponível apenas online' : undefined}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Refazer como treino
+                        </button>
                       </div>
                     )}
                   </div>
@@ -823,6 +869,16 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         isBusy={deleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(resetTarget)}
+        title="Refazer questão como treino"
+        description={`A resposta da questão ${resetTarget?.code || ''} será apagada da visualização e ela voltará como não respondida. O histórico e o XP já creditado são preservados; a nova tentativa não concederá XP.`}
+        confirmLabel="Apagar e refazer"
+        isBusy={resetting}
+        onConfirm={handleConfirmReset}
+        onCancel={() => setResetTarget(null)}
       />
     </div>
   );

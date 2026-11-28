@@ -444,6 +444,19 @@ export function createV1Router(): Router {
     }
   });
 
+  router.post('/questions/:id/reset-answer', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const result = await repos.questions.resetAnswer(
+        req.user!.uid,
+        String(req.params.id),
+        req.user!.role,
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao apagar a resposta.' });
+    }
+  });
+
   // --- PDF Imports ---
   router.get('/pdfs/history', requireAuth, requireRole('admin', 'editor'), async (_req, res) => {
     try {

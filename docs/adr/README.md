@@ -15,6 +15,7 @@ Decisões de arquitetura e infraestrutura. Cada ADR é curto e registra contexto
 | [0009](./0009-curadoria-resposta-ia.md) | Curadoria editorial e autoridade da resposta | Supersetado por [0011](./0011-curadoria-propria-autoria.md) (item 3) | 2026-11-27 |
 | [0010](./0010-estado-aluno-offline.md) | Estado do aluno e sincronização offline consistentes | Aceito | 2026-11-27 |
 | [0011](./0011-curadoria-propria-autoria.md) | Curadoria da própria autoria | Aceito | 2026-11-27 |
+| [0012](./0012-refazer-questao-como-treino.md) | Refazer questão como treino | Aceito | 2026-11-27 |
 
 ## Convenção
 

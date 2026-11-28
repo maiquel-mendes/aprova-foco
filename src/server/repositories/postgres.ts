@@ -6,6 +6,7 @@ import {
   eq,
   exists,
   getTableColumns,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -346,7 +347,9 @@ export async function pgSyncWorkspace(userId: string): Promise<{
         correct: sql<number>`coalesce(sum(case when ${questionAttemptsTable.isCorrect} then 1 else 0 end), 0)::int`,
       })
       .from(questionAttemptsTable)
-      .where(eq(questionAttemptsTable.userId, userId)),
+      .where(
+        and(eq(questionAttemptsTable.userId, userId), eq(questionAttemptsTable.isPractice, false)),
+      ),
     db.select({ count: sql<number>`count(*)::int` }).from(questionsTable),
   ]);
 
@@ -638,7 +641,13 @@ export async function pgQueryQuestions(
         db
           .select({ id: userQuestionStateTable.questionId })
           .from(userQuestionStateTable)
-          .where(and(...stateConditions, eq(userQuestionStateTable.questionId, questionsTable.id))),
+          .where(
+            and(
+              ...stateConditions,
+              eq(userQuestionStateTable.questionId, questionsTable.id),
+              eq(userQuestionStateTable.isReset, false),
+            ),
+          ),
       ),
     );
   } else if (filters.status === 'wrong' || filters.status === 'correct') {
@@ -651,6 +660,7 @@ export async function pgQueryQuestions(
             and(
               ...stateConditions,
               eq(userQuestionStateTable.questionId, questionsTable.id),
+              eq(userQuestionStateTable.isReset, false),
               eq(userQuestionStateTable.isCorrect, filters.status === 'correct'),
             ),
           ),
@@ -711,6 +721,7 @@ export async function pgQueryQuestions(
         .where(
           and(
             eq(questionAttemptsTable.userId, userId),
+            eq(questionAttemptsTable.isCurrent, true),
             inArray(questionAttemptsTable.questionId, pageIds),
           ),
         )
@@ -1000,6 +1011,20 @@ export async function pgSubmitAttempt(
     .limit(1);
   if (!question) throw new Error('Questão não encontrada.');
 
+  // XP é creditado no máximo uma vez por questão: o histórico de tentativas
+  // sobrevive ao reset, então um treino posterior nunca volta a pontuar.
+  const [priorAward] = await db
+    .select({ id: questionAttemptsTable.id })
+    .from(questionAttemptsTable)
+    .where(
+      and(
+        eq(questionAttemptsTable.userId, userId),
+        eq(questionAttemptsTable.questionId, question.id),
+        gt(questionAttemptsTable.xpEarned, 0),
+      ),
+    )
+    .limit(1);
+
   const cleanOption = clampStr(payload.selectedOption.toUpperCase(), 'A', 1, 5);
   const isCorrect = cleanOption === question.correctOption.trim().toUpperCase();
   // Quando o cliente informa o bookmark, ele é a intenção atual (marcar OU
@@ -1018,6 +1043,8 @@ export async function pgSubmitAttempt(
   const effectiveBookmark = bookmarkProvided
     ? payload.isBookmarked!
     : Boolean(priorState?.isBookmarked);
+  const scored = canScoreQuestion(question) && !priorAward;
+  const xpEarned = scored ? (isCorrect ? 25 : 10) : 0;
 
   await db.insert(questionAttemptsTable).values({
     userId,
@@ -1030,6 +1057,8 @@ export async function pgSubmitAttempt(
     isCorrect,
     timeSpentSec: Math.max(1, Math.min(3600, Math.round(Number(payload.timeSpentSec) || 45))),
     isBookmarked: effectiveBookmark,
+    xpEarned,
+    isPractice: Boolean(priorAward),
   });
 
   await db
@@ -1049,12 +1078,11 @@ export async function pgSubmitAttempt(
         isBookmarked: sql.raw('excluded."is_bookmarked"'),
         attemptCount: sql`${userQuestionStateTable.attemptCount} + 1`,
         lastSelectedOption: cleanOption,
+        isReset: false,
         updatedAt: new Date(),
       },
     });
 
-  const scored = canScoreQuestion(question);
-  const xpEarned = scored ? (isCorrect ? 25 : 10) : 0;
   const updatedUser = scored
     ? await addXpAndCheckStreak(userId, xpEarned)
     : await pgFindUserById(userId);
@@ -1075,6 +1103,62 @@ export async function pgSubmitAttempt(
     scored,
     user: updatedUser,
   };
+}
+
+/**
+ * Apaga a resposta visível do aluno para que ele refaça a questão como treino.
+ * Histórico, XP creditado e bookmark permanecem intactos (ADR-0012).
+ */
+export async function pgResetQuestionAnswer(
+  userId: string,
+  questionId: string,
+  viewerRole?: string,
+): Promise<{ ok: true }> {
+  const db = getPgDb();
+  const conditions = [eq(questionsTable.id, questionId)];
+  if (viewerRole !== 'admin' && viewerRole !== 'editor') {
+    conditions.push(eq(questionsTable.status, 'approved'));
+  }
+  const [question] = await db
+    .select({ id: questionsTable.id })
+    .from(questionsTable)
+    .where(and(...conditions))
+    .limit(1);
+  if (!question) throw new Error('Questão não encontrada.');
+
+  await db
+    .update(questionAttemptsTable)
+    .set({ isCurrent: false })
+    .where(
+      and(
+        eq(questionAttemptsTable.userId, userId),
+        eq(questionAttemptsTable.questionId, question.id),
+        eq(questionAttemptsTable.isCurrent, true),
+      ),
+    );
+
+  await db
+    .insert(userQuestionStateTable)
+    .values({
+      userId,
+      questionId: question.id,
+      isCorrect: false,
+      isBookmarked: false,
+      attemptCount: 0,
+      lastSelectedOption: null,
+      isReset: true,
+    })
+    .onConflictDoUpdate({
+      target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
+      set: {
+        isCorrect: false,
+        lastSelectedOption: null,
+        isReset: true,
+        updatedAt: new Date(),
+      },
+    });
+
+  return { ok: true };
 }
 
 /**
@@ -2103,6 +2187,7 @@ export async function pgFindQuestionById(
         and(
           eq(questionAttemptsTable.userId, userId),
           eq(questionAttemptsTable.questionId, questionId),
+          eq(questionAttemptsTable.isCurrent, true),
         ),
       )
       .orderBy(desc(questionAttemptsTable.createdAt))

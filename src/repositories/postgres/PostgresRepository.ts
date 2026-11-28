@@ -259,6 +259,13 @@ export class PostgresQuestionRepository
       }),
     });
   }
+
+  resetAnswer(questionId: string) {
+    return this.request<{ ok: true }>(
+      `/api/v1/questions/${encodeURIComponent(questionId)}/reset-answer`,
+      { method: 'POST' },
+    );
+  }
 }
 
 export class PostgresMockExamRepository
