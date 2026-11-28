@@ -382,6 +382,48 @@ export function createV1Router(): Router {
   );
 
   router.post(
+    '/questions/review/batch',
+    requireAuth,
+    requireRole('admin', 'editor'),
+    async (req: AuthRequest, res) => {
+      try {
+        const { questionIds, decision, note } = req.body || {};
+        if (!Array.isArray(questionIds) || questionIds.length === 0) {
+          res.status(400).json({ error: 'Informe ao menos uma questão.' });
+          return;
+        }
+        if (questionIds.length > 50) {
+          res.status(400).json({ error: 'Máximo de 50 questões por lote.' });
+          return;
+        }
+        const allowed = ['approved', 'rejected', 'in_review'];
+        const dec = allowed.includes(String(decision))
+          ? (String(decision) as 'approved' | 'rejected' | 'in_review')
+          : 'approved';
+        const results: Array<
+          { id: string; status: string; version: number } | { id: string; error: string }
+        > = [];
+        for (const id of questionIds) {
+          try {
+            const result = await pgDecideQuestionReview(
+              String(id),
+              req.user!.uid,
+              dec,
+              note ? String(note) : undefined,
+            );
+            results.push({ id, status: result.status, version: result.version });
+          } catch (err: any) {
+            results.push({ id, error: err?.message || 'Erro na revisão.' });
+          }
+        }
+        res.json({ results, processed: results.length });
+      } catch (err: any) {
+        res.status(500).json({ error: err?.message || 'Erro na revisão em lote.' });
+      }
+    },
+  );
+
+  router.post(
     '/questions',
     requireAuth,
     requireRole('admin', 'editor'),
