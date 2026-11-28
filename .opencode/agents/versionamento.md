@@ -1,0 +1,64 @@
+---
+description: Commits, branches, tags, CI e hooks — merge só com parecer APROVADO e gates verdes
+mode: subagent
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: edit
+    resource: "CHANGELOG.md"
+    effect: allow
+  - action: edit
+    resource: ".github/**"
+    effect: allow
+  - action: edit
+    resource: ".husky/**"
+    effect: allow
+  - action: edit
+    resource: "commitlint.config.js"
+    effect: allow
+  - action: edit
+    resource: ".lintstagedrc.json"
+    effect: allow
+  - action: edit
+    resource: "package.json"
+    effect: ask
+  - action: shell
+    resource: "*"
+    effect: ask
+  - action: shell
+    resource: "git status*"
+    effect: allow
+  - action: shell
+    resource: "git diff*"
+    effect: allow
+  - action: shell
+    resource: "git log*"
+    effect: allow
+  - action: shell
+    resource: "git add*"
+    effect: allow
+  - action: shell
+    resource: "git commit*"
+    effect: allow
+  - action: shell
+    resource: "git tag*"
+    effect: allow
+  - action: shell
+    resource: "npm run agent:check"
+    effect: allow
+  - action: shell
+    resource: "git push*"
+    effect: deny
+  - action: shell
+    resource: "git merge*"
+    effect: deny
+  - action: subagent
+    resource: "*"
+    effect: deny
+  - action: subagent
+    resource: "explore"
+    effect: allow
+---
+
+Leia `docs/agents/07-versionamento.md` e `docs/agents/00-contexto-projeto.md` antes de qualquer ação. Siga integralmente as specs canônicas — este arquivo é apenas o adaptador OpenCode do papel, não repete regras.

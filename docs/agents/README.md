@@ -50,40 +50,51 @@ Este diretório contém as especificações **canônicas**, em português e inde
 
 ---
 
-## 4. Protocolo de entrega — manifesto de mudanças
+## 4. Protocolo de entrega — manifesto e parecer
 
-Ao concluir, **todo agente que alterou arquivos** emite o manifesto abaixo. Ele é a entrada obrigatória do revisor, que o compara com o `git diff` real.
+Ao concluir, **todo agente que alterou arquivos** emite `MANIFESTO_<branch>.md`. O revisor independente emite `REVIEW_<branch>.md`, comparando o manifesto com o `git diff` real. Ambos usam frontmatter YAML machine-readable; o restante do arquivo é a explicação em pt-BR. Os dois artefatos do processo ficam fora do inventário de arquivos alterados.
+
+Manifesto:
 
 ```yaml
-agente: developer              # identidade do autor
+---
+agente: developer
 session_id: "<id da sessão>"
-branch: docs/ai-agents-specs   # branch de trabalho — nunca main
+branch: docs/ai-agents-specs
+base: main
 arquivos_alterados:
-  - path: src/server/routes/v1.ts
-    intencao: "Adicionar endpoint de exportação de backup"
-    riscos:
-      - "Rota sensível sem requireRole"
-    testes_relacionados:
-      - src/server/routes/v1.test.ts
-  - path: src/repositories/contracts.ts
-    intencao: "Ampliar IAppRepositories com novo método"
-    riscos:
-      - "Requer contrato, rota /api/v1 e adaptador Postgres alinhados"
+  - src/server/routes/v1.ts
+  - src/repositories/contracts.ts
 verificacoes_executadas:
-  - "npm run typecheck"
-  - "npm run check"
-  - "npm test"
-  - "npm run build"
+  - npm run typecheck
+  - npm run check
+  - npm test
+  - npm run agent:check
 backend_afetado: postgres
 delegado_para_revisao: review
+---
 ```
 
-**Validação pelo revisor:**
+Parecer:
 
-- `git status --short`, `git diff <base>..HEAD --name-only`, `git diff <base>..HEAD --stat`, `git log --oneline <base>..HEAD` e, se aplicável, `git diff --cached` (com `<base>` = `main`).
-- Todo arquivo listado no manifesto existe no diff `main..HEAD` da branch; todo arquivo nesse diff está no manifesto.
-- Divergência → **rejeição da entrega**, não revisão parcial.
-- Arquivos untracked relevantes (ex.: novo teste, novo workflow de CI) também entram no inventário.
+```yaml
+---
+revisor: review
+autor: developer
+branch: docs/ai-agents-specs
+resultado: APROVADO
+veredito_por_arquivo:
+  - "src/server/routes/v1.ts: APROVADO"
+  - "src/repositories/contracts.ts: APROVADO"
+---
+```
+
+**Validação pelo gate (`npm run agent:check`):**
+
+- `git status --short`, `git diff <base>..HEAD --name-only`, `git diff <base>..HEAD --stat` e `git log --oneline <base>..HEAD`. Por padrão `<base>` é `main`; se a branch foi cortada de outra branch ainda não integrada, declare `base: <ref>` no frontmatter (o gate valida que o ref existe) para não atribuir a esta entrega arquivos de outra. Depois do merge sem `base` declarado, o gate usa o segundo pai do merge commit.
+- Todo arquivo listado no manifesto existe no diff e todo arquivo do diff está no manifesto. Divergência → **rejeição da entrega**, não revisão parcial.
+- Arquivos untracked relevantes (novo teste, novo workflow) também entram no inventário.
+- O parecer exige `resultado: APROVADO`, veredito para **todo** arquivo do manifesto e `revisor` diferente de `autor`.
 
 ---
 
@@ -149,6 +160,30 @@ Isso permite que qualquer ferramenta leia o documento como prompt de sistema sem
 
 ---
 
-## 8. Conversão futura para configuração de ferramenta
+## 8. Conversão para configuração de ferramenta
 
-Os blocos de permissões sugeridas usam apenas conceitos comuns: `leitura`, `escrita`, `shell`, `subagentes`, `web`. Quando quiser transformar uma spec em agente real, mapeie para o formato da ferramenta — por exemplo, em OpenCode V2 um arquivo `.opencode/agents/revisor.md` usaria frontmatter com `description`, `mode: subagent` e regras de `permissions` negando `edit` e demais permissões de escrita, mantendo `shell` apenas para comandos de leitura (`git status/diff/log/show`, `rg`, `cat`, `find`, typecheck, testes), conforme `06-review.md`; em Kilo Code, um modo customizado equivalente. **Nenhum desses arquivos de configuração faz parte desta especificação** — ela permanece tool-agnóstica por decisão.
+Os blocos de permissões sugeridas usam apenas conceitos comuns: `leitura`, `escrita`, `shell`, `subagentes`, `web`. A conversão está implementada de forma enxuta, **sem duplicar regras**:
+
+- `AGENTS.md` na raiz — ponto de entrada automático lido por OpenCode, Codex, Claude Code, Cursor e outros harnesses; aponta para as specs.
+- `CLAUDE.md` — ponte para harnesses que leem apenas esse nome.
+- `opencode.jsonc` — carrega `00-contexto-projeto.md` como instrução adicional no OpenCode.
+- `.opencode/agents/*.md` — papéis 01–07 como subagentes reais; o revisor nega `edit`/`write`/`patch` e limita `shell` a comandos de leitura.
+- `.claude/agents/` — adaptadores equivalentes para Claude Code.
+
+Nenhum adaptador repete o conteúdo das specs: ele apenas manda o agente ler `docs/agents/NN-*.md`. Se uma regra mudar, muda na spec — nunca no adaptador.
+
+---
+
+## 9. Gates de engenharia agentic
+
+`scripts/agentic-gate.mjs` transforma as regras acima em verificações executáveis:
+
+| Gate | Comando | O que bloqueia |
+|---|---|---|
+| Branch | `node scripts/agentic-gate.mjs branch` | Commit direto na `main` |
+| Invariantes | `node scripts/agentic-gate.mjs invariants` | Specs ausentes, versão do `package.json` divergente, ADR não indexado, SQL órfão no Drizzle |
+| Manifesto | `node scripts/agentic-gate.mjs manifesto` | Divergência entre `arquivos_alterados` e o `git diff` |
+| Parecer | `node scripts/agentic-gate.mjs review` | Auto-revisão, resultado diferente de `APROVADO`, arquivo sem veredito |
+| Tudo | `npm run agent:check` | Qualquer item acima |
+
+Os gates rodam no `pre-commit`, no `pre-push` e no CI. **Instrução é descoberta; gate é garantia**: um harness que ignore as specs não consegue burlar o merge.

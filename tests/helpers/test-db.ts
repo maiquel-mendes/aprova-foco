@@ -4,14 +4,17 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../../src/server/db/schema.ts';
 
-const migrationPaths = [
-  '0000_init.sql',
-  '0001_ai_providers.sql',
-  '0002_provider_key_ciphertext.sql',
-  '0003_question_scale.sql',
-  '0004_practice_retake.sql',
-  '0005_ai_provider_preset_and_apps.sql',
-].map((file) => fileURLToPath(new URL(`../../drizzle/${file}`, import.meta.url)));
+interface DrizzleJournal {
+  entries: { tag: string }[];
+}
+
+const journalPath = fileURLToPath(new URL('../../drizzle/meta/_journal.json', import.meta.url));
+const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as DrizzleJournal;
+
+/** Migrações na ordem do journal: trocar o nome de um SQL não pode quebrar os testes. */
+const migrationPaths = journal.entries.map((entry) =>
+  fileURLToPath(new URL(`../../drizzle/${entry.tag}.sql`, import.meta.url)),
+);
 
 /**
  * Banco Postgres em memória para testes: motor real, sem servidor, rede ou secrets.

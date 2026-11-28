@@ -1,0 +1,43 @@
+---
+description: Padrão de UI/UX e acessibilidade — pt-BR, Tailwind 4, dark mode, estados explícitos
+mode: subagent
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: edit
+    resource: "src/components/**"
+    effect: allow
+  - action: edit
+    resource: "src/index.css"
+    effect: allow
+  - action: edit
+    resource: "src/App.tsx"
+    effect: allow
+  - action: edit
+    resource: "public/**"
+    effect: allow
+  - action: edit
+    resource: "index.html"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: ask
+  - action: shell
+    resource: "npm run typecheck"
+    effect: allow
+  - action: shell
+    resource: "npm run check"
+    effect: allow
+  - action: shell
+    resource: "npm run build"
+    effect: allow
+  - action: subagent
+    resource: "*"
+    effect: deny
+  - action: subagent
+    resource: "explore"
+    effect: allow
+---
+
+Leia `docs/agents/02-design.md` e `docs/agents/00-contexto-projeto.md` antes de qualquer ação. Siga integralmente as specs canônicas — este arquivo é apenas o adaptador OpenCode do papel, não repete regras.
