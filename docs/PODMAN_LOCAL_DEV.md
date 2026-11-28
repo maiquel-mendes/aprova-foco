@@ -58,10 +58,10 @@ GOOGLE_CLIENT_SECRET=""
 # para provedores cadastrados no painel (suas chaves ficam cifradas no Postgres)
 GEMINI_API_KEY=""
 
-# Opcional: URLs exatas de loopback aceitas no painel de provedores (ADR-0006).
-# Necessário para Omniroute ou outro serviço local em porta diferente do preset
-# Ollama. Somente localhost/127.0.0.1/::1, sem curinga; reinicie o servidor
-# depois de alterar esta variável (o cadastro de provedores, não, não exige restart).
+# Opcional: lista exata de URLs de loopback exibidas como dica no painel (ADR-0013).
+# Omniroute e outros serviços locais já são aceitos com caminho /v1, /api/v1,
+# /api ou /openai/v1, sem precisar desta variável nem reiniciar. Somente
+# localhost/127.0.0.1/::1, sem curinga; edições do .env exigem reinício para releitura.
 AI_PROVIDER_LOCAL_BASE_URLS="http://127.0.0.1:8080/v1"
 ```
 
@@ -105,7 +105,7 @@ Acesse `http://localhost:3000`.
 - No painel `Administração > Providers`, cole a chave no formulário: ela é cifrada no servidor (AES-256-GCM) e nunca volta na API. A API devolve apenas `configured` e `keyHint`. A descoberta de modelos usa a chave do request; quando encontra modelos, o campo **Modelo** é preenchido com o primeiro e aparece uma lista selecionável acima do campo (o `<datalist>` sozinho não atualiza o popup em alguns navegadores). Se falhar, digite o modelo manualmente.
 - O botão **Testar** faz uma sonda mínima (sem JSON schema, `response_format` ou limite artificial de tokens): verifica apenas se a chave/modelo respondem com texto. Falhas com `HTTP 400/401` incluem um trecho curto e redacionado da resposta do provedor para diagnóstico; nenhuma chave é devolvida.
 - Cadastrar ou atualizar provedores/chaves não exige reiniciar o servidor (o cache de 15 s é invalidado nas escritas); reinicie ao trocar `AI_PROVIDER_ENCRYPTION_SECRET` (e recole as chaves) ou ao alterar `AI_PROVIDER_LOCAL_BASE_URLS`.
-- **Omniroute/serviço local rejeitado com `URL base não autorizada`:** cadastre a URL exata em `AI_PROVIDER_LOCAL_BASE_URLS` (ex.: `http://127.0.0.1:8080/v1`), reinicie o servidor e tente novamente. O painel mostra as URLs locais liberadas abaixo do campo; se o app roda em container, o `localhost` é o próprio container — use rede host ou um endereço de loopback dentro dele.
+- **Omniroute/serviço local rejeitado com `URL base não autorizada`:** use uma URL de loopback com caminho `/v1`, `/api/v1`, `/api` ou `/openai/v1` (ex.: `http://127.0.0.1:8080/v1`); não é preciso reiniciar. `AI_PROVIDER_LOCAL_BASE_URLS` é opcional e apenas fixa/exibe URLs locais conhecidas como dica no formulário. Se o app roda em container, o `localhost` é o próprio container — use rede host ou um endereço de loopback dentro dele.
 - **`Failed query: select count(*)::int from "ai_providers"` ao criar provedor:** a tabela `ai_providers` não existe no banco apontado por `DATABASE_URL`. Aplique as migrações versionadas com `npx drizzle-kit migrate` usando o mesmo `.env` do `npm run dev` (a migração `0001` cria a tabela e a `0002`, as colunas de chave cifrada). Se o banco foi criado só com `drizzle-kit push`, o histórico em `drizzle.__drizzle_migrations` pode estar incompleto — confirme com `select id from drizzle.__drizzle_migrations`.
 - **`lastTestError: "Unexpected end of JSON input"`:** era o teste antigo tentando `JSON.parse` de uma resposta vazia com limite de 16 tokens. Atualize para a versão atual; se persistir, o erro agora diz explicitamente que o provedor respondeu sem texto — troque o modelo para um que aceite saída simples.
 - **`lastTestError: "Provedor respondeu HTTP 400."` em agregador local:** o detalhe da resposta (redacionado) passa a aparecer na mensagem. Causa confirmada com Omniroute: `openrouter/auto` não está no catálogo ativo (`Model 'auto' is not available...`). Use **Buscar modelos** e escolha um ID listado (ex.: `auto/best-chat`, `auto/best-coding`).
@@ -145,7 +145,7 @@ Se preferir rodar tanto o servidor Node quanto o Postgres dentro do Podman:
 podman compose --profile full up --build -d
 ```
 
-Nesse perfil, `AUTH_SECRET` do `.env` **não** é reaproveitado automaticamente: defina `COMPOSE_AUTH_SECRET` com o mesmo valor. O mesmo vale para o secret do painel de provedores: defina `COMPOSE_AI_PROVIDER_ENCRYPTION_SECRET` com o valor de `AI_PROVIDER_ENCRYPTION_SECRET` (sem valor fixo no compose; obrigatório para salvar chaves) e, se usar provedor local, `COMPOSE_AI_PROVIDER_LOCAL_BASE_URLS` com as URLs de loopback autorizadas. `COMPOSE_APP_URL`, `COMPOSE_CORS_ORIGIN`, `COMPOSE_BOOTSTRAP_ADMIN_EMAIL`, `COMPOSE_GOOGLE_CLIENT_ID`, `COMPOSE_GOOGLE_CLIENT_SECRET` e `COMPOSE_GEMINI_API_KEY` (fallback legado `gemini-env`) são opcionais e equivalem às variáveis de mesmo nome sem o prefixo. A `DATABASE_URL` do app é montada pelo compose com o host `db` e as variáveis `COMPOSE_DB_*`.
+Nesse perfil, `AUTH_SECRET` do `.env` **não** é reaproveitado automaticamente: defina `COMPOSE_AUTH_SECRET` com o mesmo valor. O mesmo vale para o secret do painel de provedores: defina `COMPOSE_AI_PROVIDER_ENCRYPTION_SECRET` com o valor de `AI_PROVIDER_ENCRYPTION_SECRET` (sem valor fixo no compose; obrigatório para salvar chaves) e, opcionalmente, `COMPOSE_AI_PROVIDER_LOCAL_BASE_URLS` com URLs de loopback conhecidas para exibi-las como dica no painel (não é pré-requisito para provedores locais). `COMPOSE_APP_URL`, `COMPOSE_CORS_ORIGIN`, `COMPOSE_BOOTSTRAP_ADMIN_EMAIL`, `COMPOSE_GOOGLE_CLIENT_ID`, `COMPOSE_GOOGLE_CLIENT_SECRET` e `COMPOSE_GEMINI_API_KEY` (fallback legado `gemini-env`) são opcionais e equivalem às variáveis de mesmo nome sem o prefixo. A `DATABASE_URL` do app é montada pelo compose com o host `db` e as variáveis `COMPOSE_DB_*`.
 
 ---
 
