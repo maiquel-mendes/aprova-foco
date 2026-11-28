@@ -106,7 +106,8 @@ src/
 server.ts                                     # entrypoint: bootstrap, Vite/estático e listen
 drizzle/                                      # migrações SQL + journal e snapshots
 tests/                                        # Vitest (PGlite quando precisa de banco)
-docs/                                         # ADRs, specs de agentes, API e runbooks
+docs/                                         # ADRs, specs de agentes, entregas, API e runbooks
+docs/deliveries/                              # manifesto e parecer de cada entrega, por branch
 scripts/                                      # dev-server e gate agentic
 ```
 
@@ -118,7 +119,7 @@ Regra de ouro: toda feature de domínio passa por `src/repositories/contracts.ts
 
 - [`docs/agents/00-contexto-projeto.md`](docs/agents/00-contexto-projeto.md) — fonte de verdade sobre stack, contratos, comandos e invariantes.
 - [`docs/agents/README.md`](docs/agents/README.md) — princípios e fluxo de orquestração dos agentes.
-- [`docs/adr/`](docs/adr/) — decisões arquiteturais (ADR-0001 a 0013).
+- [`docs/adr/`](docs/adr/) — decisões arquiteturais (ADR-0001 a 0014).
 - [`docs/data-model.md`](docs/data-model.md), [`docs/api/questions.md`](docs/api/questions.md), [`docs/question-curation.md`](docs/question-curation.md), [`docs/search-and-indexing.md`](docs/search-and-indexing.md).
 - [`docs/runbooks/question-scale.md`](docs/runbooks/question-scale.md) — operação em escala.
 - [`AGENTS.md`](AGENTS.md) e [`CLAUDE.md`](CLAUDE.md) — instruções para agentes de IA.
@@ -129,7 +130,7 @@ Regra de ouro: toda feature de domínio passa por `src/repositories/contracts.ts
 
 - Toda alteração entra por branch e merge `--no-ff` na `main`; nunca commit direto na `main`.
 - Antes do merge: CI verde **e** parecer `APROVADO` de um revisor independente (read-only) cobrindo 100% do diff.
-- Cada entrega traz `MANIFESTO_<branch>.md` e `REVIEW_<branch>.md`; `npm run agent:check` valida os dois.
+- Cada entrega traz `docs/deliveries/<branch-com-hifens>/MANIFESTO.md` e `docs/deliveries/<branch-com-hifens>/REVIEW.md`; `npm run agent:check` valida os dois.
 - Commits em inglês no assunto (Conventional Commits); UI e documentação em pt-BR.
 - Push apenas com autorização explícita do operador.
 
