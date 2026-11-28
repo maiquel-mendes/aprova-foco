@@ -625,10 +625,9 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
       });
 
       if (scraped.mode === 'multiple' && scraped.results) {
-        let total = 0;
+        let totalInserted = 0;
         for (const result of scraped.results) {
-          total += result.questions.length;
-          await repos.scraper.saveScraped(user.uid, {
+          const saved = await repos.scraper.saveScraped(user.uid, {
             sourceName: result.sourceName,
             sourceUrl: result.sourceUrl,
             board: result.board,
@@ -636,10 +635,11 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
             summary: result.summary,
             questions: result.questions,
           });
+          totalInserted += saved.insertedCount;
         }
         setScrapedPreview([]);
         setStatusMsg(
-          `Coleta múltipla finalizada: ${scraped.totalQuestions ?? total} questões incorporadas de ${scraped.results.length} fontes.`,
+          `Coleta múltipla finalizada: ${totalInserted} questões incorporadas de ${scraped.results.length} fontes.`,
         );
         onQuestionsAdded();
         await loadMetadata();

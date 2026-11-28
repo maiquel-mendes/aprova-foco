@@ -1605,7 +1605,7 @@ export async function pgSaveScrapedQuestions(
       sourceUrl: clampStr(payload.sourceUrl, 'https://www.cebraspe.org.br', 8, 500),
       board: cleanBoard,
       career: cleanCareer,
-      questionsImported: items.length,
+      questionsImported: insertedQuestions.length,
       status: 'completed',
       summary: clampStr(payload.summary, 'Coleta concluída.', 0, 600),
     })
