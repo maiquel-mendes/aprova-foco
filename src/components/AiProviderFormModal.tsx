@@ -16,6 +16,8 @@ interface AiProviderFormModalProps {
   open: boolean;
   initial: AiProviderItem | null;
   initialRole?: AiProviderQueueRole;
+  /** Abre o formulário já com um preset autoconfigurável selecionado. */
+  initialPreset?: string | null;
   presets: AiProviderPresets | null;
   busy?: boolean;
   onSave: (payload: AiProviderMutation, role: AiProviderQueueRole) => void;
@@ -96,6 +98,7 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
   open,
   initial,
   initialRole = 'backup',
+  initialPreset = null,
   presets,
   busy = false,
   onSave,
@@ -279,9 +282,26 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
         maxOutputTokens: initial.maxOutputTokens,
       });
     } else {
-      setForm({ ...EMPTY_FORM, role: initialRole });
+      const preset = initialPreset
+        ? (presetList.find((item) => item.id === initialPreset) ?? null)
+        : null;
+      setForm(
+        preset
+          ? {
+              ...EMPTY_FORM,
+              role: initialRole,
+              displayName: preset.label,
+              presetId: preset.id,
+              kind: preset.kind,
+              baseUrl: preset.baseUrl ?? '',
+              model: preset.models[0] ?? '',
+              isRouter: preset.router,
+              applicationsText: preset.suggestedApplications.join(', '),
+            }
+          : { ...EMPTY_FORM, role: initialRole },
+      );
     }
-  }, [open, initial, initialRole, presetList]);
+  }, [open, initial, initialRole, initialPreset, presetList]);
 
   const slug = useMemo(() => slugify(form.displayName), [form.displayName]);
 

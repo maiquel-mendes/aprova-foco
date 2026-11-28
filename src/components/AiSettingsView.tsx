@@ -23,6 +23,8 @@ interface ModalState {
   open: boolean;
   initial: AiProviderItem | null;
   role: AiProviderQueueRole;
+  /** Preset autoconfigurável escolhido na lista de provedores prontos. */
+  presetId: string | null;
 }
 
 interface PendingSave {
@@ -69,7 +71,12 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
-  const [modal, setModal] = useState<ModalState>({ open: false, initial: null, role: 'backup' });
+  const [modal, setModal] = useState<ModalState>({
+    open: false,
+    initial: null,
+    role: 'backup',
+    presetId: null,
+  });
   const [pendingSave, setPendingSave] = useState<PendingSave | null>(null);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
   const [confirmTarget, setConfirmTarget] = useState<AiProviderItem | null>(null);
@@ -117,6 +124,9 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
       .map((provider) => ({ provider, position: positions.get(provider.id) ?? null }));
   }, [ordered, eligible, principal]);
 
+  // Todos os presets são autoconfiguráveis: URL base e modelos já vêm do servidor.
+  const readyPresets = useMemo(() => presets?.presets ?? [], [presets]);
+
   const commitSave = async (
     payload: AiProviderMutation,
     role: AiProviderQueueRole,
@@ -128,7 +138,7 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
       const saved = initial
         ? await repos.aiProviders.update(initial.id, payload)
         : await repos.aiProviders.create(payload);
-      setModal({ open: false, initial: null, role: 'backup' });
+      setModal({ open: false, initial: null, role: 'backup', presetId: null });
       setPendingSave(null);
 
       const base = initial
@@ -165,7 +175,7 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
     const initial = modal.initial;
     if (role === 'principal' && principal?.id !== initial?.id) {
       setPendingSave({ payload, role, initial });
-      setModal({ open: false, initial: null, role: 'backup' });
+      setModal({ open: false, initial: null, role: 'backup', presetId: null });
       return;
     }
     void commitSave(payload, role, initial);
@@ -180,13 +190,18 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
 
   const openCreate = (role: AiProviderQueueRole) => {
     setFeedback(null);
-    setModal({ open: true, initial: null, role });
+    setModal({ open: true, initial: null, role, presetId: null });
+  };
+
+  const openCreateFromPreset = (presetId: string) => {
+    setFeedback(null);
+    setModal({ open: true, initial: null, role: 'backup', presetId });
   };
 
   const openEdit = (provider: AiProviderItem) => {
     setFeedback(null);
     const role: AiProviderQueueRole = principal?.id === provider.id ? 'principal' : 'backup';
-    setModal({ open: true, initial: provider, role });
+    setModal({ open: true, initial: provider, role, presetId: null });
   };
 
   const handleMove = async (id: string, direction: -1 | 1) => {
@@ -444,6 +459,45 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
         </div>
       )}
 
+      {!loading && readyPresets.length > 0 && (
+        <section
+          aria-labelledby="ready-presets-title"
+          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"
+        >
+          <div className="mb-3">
+            <h2
+              id="ready-presets-title"
+              className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+            >
+              Provedores prontos
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Configuração automática: escolha um provedor conhecido e cole só a chave (ou nenhuma,
+              nos provedores locais).
+            </p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {readyPresets.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                disabled={busy}
+                onClick={() => openCreateFromPreset(preset.id)}
+                className="flex flex-col items-start gap-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-left hover:border-blue-400 dark:hover:border-blue-500 disabled:opacity-50 cursor-pointer"
+              >
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  {preset.label}
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {preset.requiresApiKey ? 'Colar chave de API' : 'Sem chave'}
+                  {preset.router ? ' · agregador' : ''}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       <AiProviderCard
         provider={principal}
         loading={loading}
@@ -493,11 +547,12 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
         open={modal.open}
         initial={modal.initial}
         initialRole={modal.role}
+        initialPreset={modal.presetId}
         presets={presets}
         busy={busy}
         onSave={handleSave}
         onDiscoverModels={handleDiscoverModels}
-        onClose={() => setModal({ open: false, initial: null, role: 'backup' })}
+        onClose={() => setModal({ open: false, initial: null, role: 'backup', presetId: null })}
       />
 
       <ConfirmDialog

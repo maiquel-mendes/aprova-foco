@@ -39,6 +39,8 @@ O produto solicitou uma área dedicada inspirada no OpenBot (principal + backups
 
 9. **A gestão de providers sai de `PdfAndScraperView.tsx`**, que mantém apenas um atalho "Configurar IA" para admins. Nenhum dado migrado; a tabela `ai_providers` continua a fonte única.
 
+10. **Presets autoconfiguráveis ampliados.** A lista de "Provedores prontos" passa a cobrir todos os provedores/gateways que o OpenCode conecta com uma única credencial (OpenCode Zen, OpenRouter, xAI, Together, Fireworks, Moonshot, DashScope, NVIDIA NIM, Hugging Face) e os servidores locais sem chave (Ollama, Omniroute, LM Studio, vLLM). Critério: `baseUrl` e modelos conhecidos, protocolo Chat Completions ou Gemini já suportado pelo roteador, URL base na allowlist anti-SSRF. A UI mostra a lista e abre o formulário já pré-preenchido pelo preset; a chave continua write-only e os modelos podem ser descobertos pelo endpoint existente. Nenhum campo novo de schema, nenhum endpoint novo e nenhuma credencial é presumida ou armazenada automaticamente.
+
 ---
 
 ## Alternativas consideradas

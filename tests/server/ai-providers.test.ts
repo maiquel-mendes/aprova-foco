@@ -50,6 +50,8 @@ const {
   getConfiguredLocalBaseUrls,
   invalidateProviderCache,
   isAllowedBaseUrl,
+  isAllowedProviderBaseUrl,
+  listProviderPresets,
   normalizeProviderInput,
   redactSecrets,
   slugifyProviderName,
@@ -128,6 +130,43 @@ describe('configuração de provedores', () => {
     expect(isAllowedBaseUrl('http://127.0.0.1:8080/chat')).toBe(false);
     expect(isAllowedBaseUrl('https://api.exemplo.com/v1?key=abc')).toBe(false);
     expect(isAllowedBaseUrl('https://openrouter.ai/api/v1/../../evil')).toBe(false);
+  });
+
+  it('oferece os provedores autoconfiguráveis com URL base permitida e modelos sugeridos', () => {
+    const presets = listProviderPresets();
+    const expectedIds = [
+      'openrouter',
+      'groq',
+      'cerebras',
+      'openai',
+      'anthropic',
+      'mistral',
+      'deepseek',
+      'gemini',
+      'ollama',
+      'omniroute',
+      'opencode',
+      'xai',
+      'together',
+      'fireworks',
+      'moonshot',
+      'dashscope',
+      'nvidia',
+      'huggingface',
+      'lmstudio',
+      'vllm',
+    ];
+    expect(presets.map((preset) => preset.id)).toEqual(expectedIds);
+
+    for (const preset of presets) {
+      expect(preset.label.length).toBeGreaterThan(1);
+      if (preset.baseUrl) expect(isAllowedProviderBaseUrl(preset.baseUrl)).toBe(true);
+      if (preset.requiresApiKey) expect(preset.models.length).toBeGreaterThan(0);
+    }
+    for (const id of ['ollama', 'omniroute', 'lmstudio', 'vllm']) {
+      expect(presets.find((preset) => preset.id === id)?.requiresApiKey).toBe(false);
+    }
+    expect(presets.find((preset) => preset.id === 'opencode')?.router).toBe(true);
   });
 
   it('filtra a allowlist do ambiente e aceita loopback com caminho de API seguro', () => {
