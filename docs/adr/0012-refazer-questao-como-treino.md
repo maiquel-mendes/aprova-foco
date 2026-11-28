@@ -11,7 +11,7 @@ O aluno podia reenviar uma questão já respondida pelo botão “Responder Nova
 ## Decisão
 
 1. `question_attempts` continua append-only. Cada linha passa a registrar `xp_earned`, `is_practice` e `is_current`; a migração 0004 faz backfill de `xp_earned` para tentativas que já creditaram XP sob a regra antiga.
-2. `pgSubmitAttempt` credita XP **no máximo uma vez por `(user_id, question_id)`**: se já existe tentativa com `xp_earned > 0`, a nova tentativa tem `scored=false`, `xpEarned=0` e `is_practice=true`. A conquista `first_question` segue a mesma condição.
+2. `pgSubmitAttempt` credita XP **no máximo uma vez por `(user_id, question_id)`**: qualquer resposta anterior ou estado `is_reset=true` torna a nova tentativa treino (`scored=false`, `xpEarned=0`, `is_practice=true`), mesmo que a resposta anterior não tenha pontuado e o gabarito tenha sido aprovado depois. A conquista `first_question` segue a mesma condição. A checagem, o insert, o upsert e o crédito de XP ocorrem em uma transação com lock advisory por questão e por usuário.
 3. `POST /questions/:id/reset-answer` faz reset **lógico**: marca as tentativas anteriores como `is_current=false` e o estado consolidado como `is_reset=true`, preservando `is_bookmarked` e `attempt_count`. A questão volta a aparecer em `status=unanswered` e `userAttempt` passa a `null`.
 4. Filtros `correct`/`wrong` ignoram estados resetados; as estatísticas do workspace ignoram tentativas de treino, mantendo a taxa de acerto ancorada nas respostas originais.
 5. O botão “Refazer como treino” só aparece para questões respondidas, exige confirmação e está disponível apenas online. A fila offline não ganha uma nova operação nesta versão.

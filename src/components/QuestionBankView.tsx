@@ -369,7 +369,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
       });
       setEliminatedMap((prev) => {
         const next = { ...prev };
-        delete next[questionId];
+        const prefix = `${questionId}:`;
+        for (const key of Object.keys(next)) {
+          if (key.startsWith(prefix)) delete next[key];
+        }
         return next;
       });
       questionStartRef.current[questionId] = Date.now();

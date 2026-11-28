@@ -111,6 +111,58 @@ describe('refazer questão como treino (ADR-0012)', () => {
     expect(attempts.map((attempt) => attempt.isPractice)).toEqual([false, true]);
   });
 
+  it('reset não permite XP mesmo se a resposta anterior não pontuou', async () => {
+    const [question] = await testDb.db
+      .insert(schema.questionsTable)
+      .values({
+        code: 'Q-IA',
+        board: 'FGV',
+        career: 'Direito',
+        subject: 'Direito Constitucional',
+        topic: 'Direitos fundamentais',
+        organ: 'FGV',
+        year: 2025,
+        difficulty: 'Média',
+        statement: 'Questão com resposta inferida ainda não aprovada.',
+        optionsJson: [
+          { key: 'A', text: 'Correta' },
+          { key: 'B', text: 'Incorreta' },
+        ],
+        correctOption: 'A',
+        commentary: 'Comentário.',
+        status: 'approved',
+        answerOrigin: 'ai_inferred',
+        answerApprovedBy: null,
+      })
+      .returning();
+
+    const first = await pgSubmitAttempt(
+      USER_ID,
+      { questionId: question.id, selectedOption: 'A', timeSpentSec: 20 },
+      'editor',
+    );
+    expect(first.scored).toBe(false);
+    expect((await getUser()).xp).toBe(0);
+
+    await pgResetQuestionAnswer(USER_ID, question.id, 'editor');
+    await testDb.db
+      .update(schema.questionsTable)
+      .set({ answerApprovedBy: USER_ID })
+      .where(eq(schema.questionsTable.id, question.id));
+
+    const retake = await pgSubmitAttempt(
+      USER_ID,
+      { questionId: question.id, selectedOption: 'A', timeSpentSec: 20 },
+      'editor',
+    );
+    expect(retake.scored).toBe(false);
+    expect(retake.xpEarned).toBe(0);
+    expect((await getUser()).xp).toBe(0);
+
+    const attempts = await getAttempts(question.id);
+    expect(attempts.map((attempt) => attempt.isPractice)).toEqual([false, true]);
+  });
+
   it('reset devolve a questão para não respondida e preserva histórico e bookmark', async () => {
     const question = await seedQuestion('Q-RESET');
     await submit(question.id, 'B', true);

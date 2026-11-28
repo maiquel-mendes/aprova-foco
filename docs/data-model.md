@@ -1,6 +1,6 @@
 # Modelo de dados de questões
 
-Este documento descreve o estado alvo após a migração `drizzle/0003_question_scale.sql`. A fonte da verdade para colunas e índices é `src/server/db/schema.ts` + o SQL da migração; este texto é o guia de manutenção.
+Este documento descreve o estado alvo após a migração `drizzle/0004_practice_retake.sql`. A fonte da verdade para colunas e índices é `src/server/db/schema.ts` + o SQL da migração; este texto é o guia de manutenção.
 
 ## Visão geral
 

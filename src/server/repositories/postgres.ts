@@ -6,7 +6,6 @@ import {
   eq,
   exists,
   getTableColumns,
-  gt,
   inArray,
   isNotNull,
   isNull,
@@ -160,14 +159,17 @@ function mapQuestion(
   };
 }
 
+/** Contrato mínimo compartilhado por `db` e pela transação do Drizzle. */
+type QueryExecutor = Pick<ReturnType<typeof getPgDb>, 'select' | 'insert' | 'update' | 'execute'>;
+
 async function awardAchievementIfMissing(
   userId: string,
   badgeKey: string,
   title: string,
   description: string,
+  executor: QueryExecutor = getPgDb(),
 ) {
-  const db = getPgDb();
-  await db
+  await executor
     .insert(achievementsTable)
     .values({
       userId,
@@ -180,9 +182,16 @@ async function awardAchievementIfMissing(
     });
 }
 
-async function addXpAndCheckStreak(userId: string, xpDelta: number): Promise<UserProfile | null> {
-  const db = getPgDb();
-  const [current] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+async function addXpAndCheckStreak(
+  userId: string,
+  xpDelta: number,
+  executor: QueryExecutor = getPgDb(),
+): Promise<UserProfile | null> {
+  const [current] = await executor
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.id, userId))
+    .limit(1);
   if (!current) return null;
 
   const today = new Date().toISOString().slice(0, 10);
@@ -198,7 +207,7 @@ async function addXpAndCheckStreak(userId: string, xpDelta: number): Promise<Use
   const nextXp = (current.xp || 0) + xpDelta;
   const nextLevel = Math.floor(nextXp / 250) + 1;
 
-  const [updated] = await db
+  const [updated] = await executor
     .update(usersTable)
     .set({
       xp: nextXp,
@@ -216,6 +225,7 @@ async function addXpAndCheckStreak(userId: string, xpDelta: number): Promise<Use
       'streak_3',
       'Constância Inabalável',
       'Manteve 3 dias consecutivos de prática no edital.',
+      executor,
     );
   }
 
@@ -999,101 +1009,122 @@ export async function pgSubmitAttempt(
   user: UserProfile | null;
 }> {
   const db = getPgDb();
-  const conditions = [eq(questionsTable.id, payload.questionId)];
-  // Gabarito/comentário de itens em curadoria não podem vazar por UUID.
-  if (viewerRole !== 'admin' && viewerRole !== 'editor') {
-    conditions.push(eq(questionsTable.status, 'approved'));
-  }
-  const [question] = await db
-    .select()
-    .from(questionsTable)
-    .where(and(...conditions))
-    .limit(1);
-  if (!question) throw new Error('Questão não encontrada.');
+  let question!: typeof questionsTable.$inferSelect;
+  let cleanOption = '';
+  let isCorrect = false;
+  let effectiveBookmark = false;
+  let scored = false;
+  let isPractice = false;
+  let xpEarned = 0;
 
-  // XP é creditado no máximo uma vez por questão: o histórico de tentativas
-  // sobrevive ao reset, então um treino posterior nunca volta a pontuar.
-  const [priorAward] = await db
-    .select({ id: questionAttemptsTable.id })
-    .from(questionAttemptsTable)
-    .where(
-      and(
-        eq(questionAttemptsTable.userId, userId),
-        eq(questionAttemptsTable.questionId, question.id),
-        gt(questionAttemptsTable.xpEarned, 0),
-      ),
-    )
-    .limit(1);
+  await db.transaction(async (tx) => {
+    // Serializa por questão e por usuário: duas abas não podem creditar XP duas vezes.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${userId}), hashtext(${payload.questionId}))`,
+    );
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
 
-  const cleanOption = clampStr(payload.selectedOption.toUpperCase(), 'A', 1, 5);
-  const isCorrect = cleanOption === question.correctOption.trim().toUpperCase();
-  // Quando o cliente informa o bookmark, ele é a intenção atual (marcar OU
-  // desmarcar). Sem o campo, preserva-se o estado já consolidado.
-  const bookmarkProvided = typeof payload.isBookmarked === 'boolean';
-  const [priorState] = await db
-    .select({ isBookmarked: userQuestionStateTable.isBookmarked })
-    .from(userQuestionStateTable)
-    .where(
-      and(
-        eq(userQuestionStateTable.userId, userId),
-        eq(userQuestionStateTable.questionId, question.id),
-      ),
-    )
-    .limit(1);
-  const effectiveBookmark = bookmarkProvided
-    ? payload.isBookmarked!
-    : Boolean(priorState?.isBookmarked);
-  const scored = canScoreQuestion(question) && !priorAward;
-  const xpEarned = scored ? (isCorrect ? 25 : 10) : 0;
+    const conditions = [eq(questionsTable.id, payload.questionId)];
+    // Gabarito/comentário de itens em curadoria não podem vazar por UUID.
+    if (viewerRole !== 'admin' && viewerRole !== 'editor') {
+      conditions.push(eq(questionsTable.status, 'approved'));
+    }
+    const [found] = await tx
+      .select()
+      .from(questionsTable)
+      .where(and(...conditions))
+      .limit(1);
+    if (!found) throw new Error('Questão não encontrada.');
+    question = found;
 
-  await db.insert(questionAttemptsTable).values({
-    userId,
-    questionId: question.id,
-    profileId: payload.profileId || null,
-    subject: question.subject,
-    topic: question.topic,
-    board: question.board,
-    selectedOption: cleanOption,
-    isCorrect,
-    timeSpentSec: Math.max(1, Math.min(3600, Math.round(Number(payload.timeSpentSec) || 45))),
-    isBookmarked: effectiveBookmark,
-    xpEarned,
-    isPractice: Boolean(priorAward),
-  });
+    const priorAttempts = await tx
+      .select({ xpEarned: questionAttemptsTable.xpEarned })
+      .from(questionAttemptsTable)
+      .where(
+        and(
+          eq(questionAttemptsTable.userId, userId),
+          eq(questionAttemptsTable.questionId, found.id),
+        ),
+      );
+    const [priorState] = await tx
+      .select({
+        isBookmarked: userQuestionStateTable.isBookmarked,
+        isReset: userQuestionStateTable.isReset,
+      })
+      .from(userQuestionStateTable)
+      .where(
+        and(
+          eq(userQuestionStateTable.userId, userId),
+          eq(userQuestionStateTable.questionId, found.id),
+        ),
+      )
+      .limit(1);
 
-  await db
-    .insert(userQuestionStateTable)
-    .values({
+    cleanOption = clampStr(payload.selectedOption.toUpperCase(), 'A', 1, 5);
+    isCorrect = cleanOption === found.correctOption.trim().toUpperCase();
+    // Quando o cliente informa o bookmark, ele é a intenção atual (marcar OU
+    // desmarcar). Sem o campo, preserva-se o estado já consolidado.
+    effectiveBookmark =
+      typeof payload.isBookmarked === 'boolean'
+        ? payload.isBookmarked
+        : Boolean(priorState?.isBookmarked);
+
+    // Qualquer resposta anterior — inclusive reset sem crédito de XP — transforma
+    // a próxima em treino. A decisão vem do banco, nunca do cliente (ADR-0012).
+    isPractice = priorAttempts.length > 0 || Boolean(priorState?.isReset);
+    scored = canScoreQuestion(found) && !isPractice;
+    xpEarned = scored ? (isCorrect ? 25 : 10) : 0;
+
+    await tx.insert(questionAttemptsTable).values({
       userId,
-      questionId: question.id,
+      questionId: found.id,
+      profileId: payload.profileId || null,
+      subject: found.subject,
+      topic: found.topic,
+      board: found.board,
+      selectedOption: cleanOption,
       isCorrect,
+      timeSpentSec: Math.max(1, Math.min(3600, Math.round(Number(payload.timeSpentSec) || 45))),
       isBookmarked: effectiveBookmark,
-      attemptCount: 1,
-      lastSelectedOption: cleanOption,
-    })
-    .onConflictDoUpdate({
-      target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
-      set: {
-        isCorrect,
-        isBookmarked: sql.raw('excluded."is_bookmarked"'),
-        attemptCount: sql`${userQuestionStateTable.attemptCount} + 1`,
-        lastSelectedOption: cleanOption,
-        isReset: false,
-        updatedAt: new Date(),
-      },
+      xpEarned,
+      isPractice,
     });
 
-  const updatedUser = scored
-    ? await addXpAndCheckStreak(userId, xpEarned)
-    : await pgFindUserById(userId);
-  if (scored) {
-    await awardAchievementIfMissing(
-      userId,
-      'first_question',
-      'Primeira Questão Resolvida',
-      'Iniciou sua jornada prática no banco de questões comentadas.',
-    );
-  }
+    await tx
+      .insert(userQuestionStateTable)
+      .values({
+        userId,
+        questionId: found.id,
+        isCorrect,
+        isBookmarked: effectiveBookmark,
+        attemptCount: 1,
+        lastSelectedOption: cleanOption,
+      })
+      .onConflictDoUpdate({
+        target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
+        set: {
+          isCorrect,
+          isBookmarked: sql.raw('excluded."is_bookmarked"'),
+          attemptCount: sql`${userQuestionStateTable.attemptCount} + 1`,
+          lastSelectedOption: cleanOption,
+          isReset: false,
+          updatedAt: new Date(),
+        },
+      });
+
+    if (scored) {
+      await addXpAndCheckStreak(userId, xpEarned, tx);
+      await awardAchievementIfMissing(
+        userId,
+        'first_question',
+        'Primeira Questão Resolvida',
+        'Iniciou sua jornada prática no banco de questões comentadas.',
+        tx,
+      );
+    }
+  });
+
+  const updatedUser = await pgFindUserById(userId);
 
   return {
     isCorrect,

@@ -52,7 +52,7 @@ Resposta inclui `isCorrect`, `correctOption`, `commentary`, `xpEarned`, `scored`
 
 ## `POST /questions/:id/reset-answer`
 
-Apaga a resposta visível do aluno para refazer a questão como treino. Resposta: `{ "ok": true }`. O histórico de tentativas, o XP já creditado e o bookmark são preservados; o estado consolidado passa a `is_reset=true`, a questão volta a `status=unanswered` e `userAttempt` vira `null`. A nova resposta vira `is_practice=true` e `scored=false`. Idempotente: repetir o reset não altera o histórico. Alunos só podem resetar itens `approved`; `admin`/`editor` também podem operar em itens em curadoria.
+Apaga a resposta visível do aluno para refazer a questão como treino. Resposta: `{ "ok": true }`. O histórico de tentativas, o XP já creditado e o bookmark são preservados; o estado consolidado passa a `is_reset=true`, a questão volta a `status=unanswered` e `userAttempt` vira `null`. Toda resposta posterior a uma tentativa anterior ou a um reset vira `is_practice=true` e `scored=false`, mesmo se a resposta anterior não tiver pontuado. Idempotente: repetir o reset não altera o histórico. Alunos só podem resetar itens `approved`; `admin`/`editor` também podem operar em itens em curadoria.
 
 ## `GET /questions/offline-pack`
 
