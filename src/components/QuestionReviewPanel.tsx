@@ -66,6 +66,14 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({ onRevi
 
   const isSelected = (id: string) => selectedIds.has(id);
 
+  const toggleSelectAll = () => {
+    if (selectedIds.size === items.length && items.length > 0) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(items.map((i) => i.id)));
+    }
+  };
+
   const decide = async (item: ReviewItem, action: 'answer' | 'approved' | 'rejected') => {
     if (busyId || batchBusy) return;
     setBusyId(item.id);
@@ -138,6 +146,24 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({ onRevi
         >
           <RefreshCw className="w-4 h-4" /> Atualizar
         </button>
+        {items.length > 0 && (
+          <button
+            type="button"
+            onClick={() => void toggleSelectAll()}
+            disabled={loading || batchBusy}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+          >
+            {selectedIds.size === items.length ? (
+              <>
+                <X className="w-3 h-3" /> Desmarcar Todas
+              </>
+            ) : (
+              <>
+                <Check className="w-3 h-3" /> Selecionar Todas
+              </>
+            )}
+          </button>
+        )}
       </header>
 
       {message && (
