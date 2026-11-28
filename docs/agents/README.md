@@ -184,6 +184,8 @@ Nenhum adaptador repete o conteúdo das specs: ele apenas manda o agente ler `do
 | Invariantes | `node scripts/agentic-gate.mjs invariants` | Specs ausentes, versão do `package.json` divergente, ADR não indexado, SQL órfão no Drizzle |
 | Manifesto | `node scripts/agentic-gate.mjs manifesto` | Divergência entre `arquivos_alterados` e o `git diff` |
 | Parecer | `node scripts/agentic-gate.mjs review` | Auto-revisão, resultado diferente de `APROVADO`, arquivo sem veredito |
-| Tudo | `npm run agent:check` | Qualquer item acima |
+| Tudo | `npm run agent:check` | Invariantes, manifesto e parecer (branch gate roda no `pre-commit`) |
 
 Os gates rodam no `pre-commit`, no `pre-push` e no CI. **Instrução é descoberta; gate é garantia**: um harness que ignore as specs não consegue burlar o merge.
+
+No CI, o alvo dos artefatos vem de `GITHUB_HEAD_REF` em pull requests e de `GITHUB_REF_NAME` em pushes (o checkout de PR deixa `HEAD` destacado). A exempção de manifesto/parecer vale **somente em push na `main`** (`GITHUB_EVENT_NAME=push`, sem `GITHUB_HEAD_REF`): exige-se que `HEAD` seja merge commit (`HEAD^2` existe), pois os artefatos pertencem à branch mesclada e foram validados no CI do PR. PR de fork com branch de origem chamada `main` continua exigindo artefatos — falha fechado. O guardião de commit direto (`gate branch`) usa sempre o branch local do git, nunca variáveis de CI. O checkout usa `fetch-depth: 0` para que o `base` declarado no manifesto esteja disponível no histórico.

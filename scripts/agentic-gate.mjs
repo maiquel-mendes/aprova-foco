@@ -52,8 +52,21 @@ function parseFrontmatter(text) {
   return out;
 }
 
-function currentBranch() {
+function localBranch() {
   return git(['rev-parse', '--abbrev-ref', 'HEAD']);
+}
+
+/** No CI o checkout de PR deixa HEAD destacado; o alvo dos artefatos vem do ambiente. */
+function artifactBranch() {
+  return process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME || localBranch();
+}
+
+/** Só isenta artefatos em push na main; PR de fork com head `main` falha fechado. */
+function isPushToMain(branch) {
+  const event = process.env.GITHUB_EVENT_NAME;
+  if (event === 'pull_request' || event === 'pull_request_target') return false;
+  if (process.env.GITHUB_HEAD_REF) return false;
+  return branch === 'main';
 }
 
 function resolveBase(declared) {
@@ -63,10 +76,10 @@ function resolveBase(declared) {
       return declared;
     } catch {
       errors.push(`base declarada no manifesto não existe: ${declared}`);
-      return declared;
+      return null;
     }
   }
-  const branch = currentBranch();
+  const branch = localBranch();
   if (branch !== 'main') return 'main';
   try {
     return git(['rev-parse', 'HEAD^2']);
@@ -176,10 +189,26 @@ function checkInvariants() {
 }
 
 function checkBranch() {
-  check(
-    currentBranch() !== 'main',
-    'commit direto na main é proibido; crie uma branch de trabalho',
-  );
+  check(localBranch() !== 'main', 'commit direto na main é proibido; crie uma branch de trabalho');
+}
+
+function isMergeCommit() {
+  try {
+    git(['rev-parse', '--verify', 'HEAD^2']);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function checkDeliveryArtifacts(branch) {
+  if (isPushToMain(branch)) {
+    // Manifesto e parecer pertencem à branch mesclada, não ao merge commit.
+    check(isMergeCommit(), 'main só recebe merge --no-ff; commit direto não é permitido');
+    return;
+  }
+  checkManifesto(branch);
+  checkReview(branch);
 }
 
 function checkManifesto(branch) {
@@ -201,7 +230,9 @@ function checkManifesto(branch) {
   check(Boolean(fm.delegado_para_revisao), 'manifesto sem delegado_para_revisao');
   if (!Array.isArray(fm.arquivos_alterados)) return;
 
-  const changed = changedFiles(resolveBase(fm.base));
+  const base = resolveBase(fm.base);
+  if (!base) return;
+  const changed = changedFiles(base);
   const declared = fm.arquivos_alterados;
   const missing = changed.filter((file) => !declared.includes(file));
   const stale = declared.filter((file) => !changed.includes(file));
@@ -242,7 +273,7 @@ function checkReview(branch) {
 }
 
 const mode = process.argv[2] ?? 'all';
-const target = process.argv[3] ?? currentBranch();
+const target = process.argv[3] ?? artifactBranch();
 
 if (mode === 'branch') checkBranch();
 else if (mode === 'invariants') checkInvariants();
@@ -250,8 +281,7 @@ else if (mode === 'manifesto') checkManifesto(target);
 else if (mode === 'review') checkReview(target);
 else if (mode === 'all') {
   checkInvariants();
-  checkManifesto(target);
-  checkReview(target);
+  checkDeliveryArtifacts(target);
 } else {
   errors.push(`modo desconhecido: ${mode}`);
 }
