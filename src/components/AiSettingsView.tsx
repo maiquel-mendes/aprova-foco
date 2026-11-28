@@ -140,8 +140,6 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
       const saved = initial
         ? await repos.aiProviders.update(initial.id, payload)
         : await repos.aiProviders.create(payload);
-      setModal({ open: false, initial: null, role: 'backup', presetId: null });
-      setPendingSave(null);
 
       const base = initial
         ? providers.map((provider) => (provider.id === saved.id ? saved : provider))
@@ -163,11 +161,16 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
         setFeedback({ kind: 'ok', text: `Provedor "${saved.displayName}" salvo.` });
       }
       await load();
+      // Só desmonta o formulário (e a confirmação) depois que tudo deu certo.
+      setModal({ open: false, initial: null, role: 'backup', presetId: null });
+      setPendingSave(null);
     } catch (err) {
       const text = err instanceof Error ? err.message : 'Erro ao salvar o provedor de IA.';
       setFeedback({ kind: 'error', text });
-      // O modal permanece aberto em cima do banner: mostrar a causa dentro dele.
+      // O formulário fica montado até o sucesso; a causa aparece dentro dele.
+      // Fechar a confirmação aqui evita que o overlay cubra o erro e prende o fluxo.
       setModalError(text);
+      setPendingSave(null);
     } finally {
       setBusy(false);
     }
@@ -177,7 +180,8 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
     const initial = modal.initial;
     if (role === 'principal' && principal?.id !== initial?.id) {
       setPendingSave({ payload, role, initial });
-      setModal({ open: false, initial: null, role: 'backup', presetId: null });
+      // Não desmontar o formulário aqui: se o save falhar, o erro precisa de um
+      // container visível quando a confirmação for fechada no catch.
       return;
     }
     void commitSave(payload, role, initial);
@@ -574,7 +578,10 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
           const pending = pendingSave;
           if (pending) void commitSave(pending.payload, pending.role, pending.initial);
         }}
-        onCancel={() => setPendingSave(null)}
+        onCancel={() => {
+          setPendingSave(null);
+          setModalError(null);
+        }}
       />
 
       <ConfirmDialog
