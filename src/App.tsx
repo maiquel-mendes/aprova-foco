@@ -13,7 +13,7 @@ import {
   Timer,
   UserCircle2,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CommunityView } from './components/CommunityView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -55,6 +55,7 @@ function AppShell() {
   });
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const accountTriggerRef = useRef<HTMLButtonElement>(null);
   const [profileFocus, setProfileFocus] = useState<'subscription' | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [linkedForumQuestion, setLinkedForumQuestion] = useState<QuestionItem | null>(null);
@@ -168,10 +169,7 @@ function AppShell() {
     }
   };
 
-  const goToSection = (next: ActiveSection) => {
-    setSection(next);
-    if (next !== 'community') setLinkedForumQuestion(null);
-  };
+  const goToSection = (next: ActiveSection) => setSection(next);
 
   const openProfile = (focus: 'subscription' | null = null) => {
     setProfileFocus(focus);
@@ -186,8 +184,12 @@ function AppShell() {
 
   useEffect(() => {
     if (!userMenuOpen) return;
+    document.querySelector<HTMLElement>('[data-account-menu] [data-account-menuitem]')?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setUserMenuOpen(false);
+      if (event.key === 'Escape') {
+        setUserMenuOpen(false);
+        accountTriggerRef.current?.focus();
+      }
     };
     const handlePointerDown = (event: MouseEvent) => {
       if (!(event.target as HTMLElement).closest('[data-account-menu]')) setUserMenuOpen(false);
@@ -316,10 +318,11 @@ function AppShell() {
 
           <div className="relative shrink-0" data-account-menu>
             <button
+              ref={accountTriggerRef}
               type="button"
               onClick={() => setUserMenuOpen((open) => !open)}
-              aria-haspopup="menu"
               aria-expanded={userMenuOpen}
+              aria-controls="account-menu"
               aria-label="Abrir menu da conta"
               className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
@@ -333,8 +336,7 @@ function AppShell() {
 
             {userMenuOpen && (
               <div
-                role="menu"
-                aria-label="Menu da conta"
+                id="account-menu"
                 className="absolute right-0 top-full z-40 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/5"
               >
                 <div className="border-b border-slate-100 dark:border-slate-800 px-4 py-3">
@@ -348,7 +350,7 @@ function AppShell() {
                 <div className="p-1.5">
                   <button
                     type="button"
-                    role="menuitem"
+                    data-account-menuitem
                     onClick={() => openProfile('subscription')}
                     className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                   >
@@ -356,7 +358,7 @@ function AppShell() {
                   </button>
                   <button
                     type="button"
-                    role="menuitem"
+                    data-account-menuitem
                     onClick={() => openProfile()}
                     className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                   >
@@ -364,7 +366,7 @@ function AppShell() {
                   </button>
                   <button
                     type="button"
-                    role="menuitem"
+                    data-account-menuitem
                     onClick={() => {
                       goToSection('dashboard');
                       setUserMenuOpen(false);
@@ -378,7 +380,7 @@ function AppShell() {
                 <div className="border-t border-slate-100 dark:border-slate-800 p-1.5">
                   <button
                     type="button"
-                    role="menuitem"
+                    data-account-menuitem
                     onClick={() => void handleSignOut()}
                     className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
                   >

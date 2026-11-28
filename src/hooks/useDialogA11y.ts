@@ -23,6 +23,24 @@ export function useDialogA11y<T extends HTMLElement>(open: boolean, onClose: () 
       if (event.key === 'Escape') {
         event.stopPropagation();
         onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab' || !container) return;
+      const focusable = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (element) => element.getClientRects().length > 0,
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!container.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener('keydown', handleKeyDown);

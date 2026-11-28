@@ -40,6 +40,8 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
   const [flagged, setFlagged] = useState<Record<string, boolean>>({});
   const [secondsLeft, setSecondsLeft] = useState(0);
   const deadlineRef = useRef(0);
+  const submittingRef = useRef(false);
+  const autoFinishRef = useRef(false);
   const [starting, setStarting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -67,7 +69,8 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
   }, [loadLeaderboard, rankingRefreshSignal]);
 
   const handleFinishExam = useCallback(async () => {
-    if (submitting || examQuestions.length === 0) return;
+    if (submittingRef.current || examQuestions.length === 0) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -95,10 +98,10 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
     } catch (err: any) {
       setError(err?.message || 'Erro ao corrigir simulado.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }, [
-    submitting,
     examQuestions,
     durationMinutes,
     repos,
@@ -122,10 +125,10 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
   }, [phase]);
 
   useEffect(() => {
-    if (phase === 'running' && secondsLeft === 0 && !submitting) {
-      handleFinishExam();
-    }
-  }, [phase, secondsLeft, submitting, handleFinishExam]);
+    if (phase !== 'running' || secondsLeft !== 0 || autoFinishRef.current) return;
+    autoFinishRef.current = true;
+    void handleFinishExam();
+  }, [phase, secondsLeft, handleFinishExam]);
 
   const handleStartExam = async () => {
     setStarting(true);
@@ -144,6 +147,7 @@ export const MockExamsView: React.FC<MockExamsViewProps> = ({
       setAnswers({});
       setFlagged({});
       setCurrentIdx(0);
+      autoFinishRef.current = false;
       deadlineRef.current = Date.now() + durationMinutes * 60_000;
       setSecondsLeft(durationMinutes * 60);
       setPhase('running');

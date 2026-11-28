@@ -117,7 +117,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         });
         setQuestions(filtered);
         setTotal(filtered.length);
-        questionStartRef.current = Object.fromEntries(filtered.map((q) => [q.id, Date.now()]));
+        for (const q of filtered) {
+          if (questionStartRef.current[q.id] === undefined)
+            questionStartRef.current[q.id] = Date.now();
+        }
         return;
       }
 
@@ -133,7 +136,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
       });
       setQuestions(data.questions);
       setTotal(data.total);
-      questionStartRef.current = Object.fromEntries(data.questions.map((q) => [q.id, Date.now()]));
+      for (const q of data.questions) {
+        if (questionStartRef.current[q.id] === undefined)
+          questionStartRef.current[q.id] = Date.now();
+      }
       await saveOfflineQuestions(data.questions).catch(() => {});
     } catch (err: any) {
       setError(err?.message || 'Erro ao carregar questões.');
@@ -206,7 +212,6 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
     const startedAt = questionStartRef.current[q.id] ?? Date.now();
     const timeSpentSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-    delete questionStartRef.current[q.id];
     setSubmittingId(q.id);
     try {
       const bookmarked = currentBookmark(q);
@@ -220,6 +225,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
           profileId: activeProfileId,
           isBookmarked: bookmarked,
         });
+        delete questionStartRef.current[q.id];
         onPendingOfflineChange();
         setQuestions((prev) =>
           prev.map((item) =>
@@ -246,6 +252,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         isBookmarked: bookmarked,
       });
 
+      delete questionStartRef.current[q.id];
       if (res.user) {
         onUserUpdated(res.user);
       }

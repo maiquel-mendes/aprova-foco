@@ -955,7 +955,7 @@ export async function pgUpdateQuestion(
 
 /**
  * Exclusão lógica: histórico, tentativas e auditoria permanecem consultáveis.
- * Com revisor autenticado, vale a mesma regra de independência da curadoria.
+ * Com revisor autenticado, a decisão é auditada como nas demais ações editoriais (ADR-0011).
  */
 export async function pgDeleteQuestion(questionId: string, reviewerId?: string): Promise<void> {
   if (reviewerId) {

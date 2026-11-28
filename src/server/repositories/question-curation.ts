@@ -309,7 +309,7 @@ export async function pgApproveQuestionAnswer(
   });
 }
 
-/** Aprova ou rejeita o item inteiro. Revisores diferentes do autor. */
+/** Aprova ou rejeita o item inteiro; revisor vem da sessão autenticada (ADR-0011). */
 export async function pgDecideQuestionReview(
   questionId: string,
   reviewerId: string,

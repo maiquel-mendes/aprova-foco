@@ -163,7 +163,7 @@ describe('rotas de curadoria de questões', () => {
     await closeServer();
   });
 
-  it('aprova resposta com revisor independente e grava auditoria', async () => {
+  it('aprova resposta com revisor autenticado e grava auditoria', async () => {
     const question = await seedQuestion(AUTHOR_ID);
     await setSession(REVIEWER_ID);
 

@@ -76,4 +76,4 @@ npx vitest run tests/server/question-curation.test.ts \
   tests/server/curation-routes.test.ts
 ```
 
-Casos cobertos: normalização/dedupe, rótulos, regras de pontuação, divergência de gabarito, independência do revisor, unicidade em banco, FTS e RBAC das rotas.
+Casos cobertos: normalização/dedupe, rótulos, regras de pontuação, divergência de gabarito, permissões de curadoria por papel (ADR-0011), unicidade em banco, FTS e RBAC das rotas.
