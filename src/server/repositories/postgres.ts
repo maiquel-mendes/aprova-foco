@@ -162,6 +162,11 @@ function mapQuestion(
 /** Contrato mínimo compartilhado por `db` e pela transação do Drizzle. */
 type QueryExecutor = Pick<ReturnType<typeof getPgDb>, 'select' | 'insert' | 'update' | 'execute'>;
 
+/** Remove variações textuais que o Postgres aceita para o mesmo UUID. */
+function canonicalId(value: string): string {
+  return String(value).trim().toLowerCase();
+}
+
 /**
  * Serializa submit e reset da mesma questão. A ordem dos locks é fixa para
  * evitar deadlock entre as duas operações.
@@ -1024,6 +1029,7 @@ export async function pgSubmitAttempt(
   user: UserProfile | null;
 }> {
   const db = getPgDb();
+  const questionId = canonicalId(payload.questionId);
   let question!: typeof questionsTable.$inferSelect;
   let cleanOption = '';
   let isCorrect = false;
@@ -1034,9 +1040,9 @@ export async function pgSubmitAttempt(
 
   await db.transaction(async (tx) => {
     // Serializa por questão e por usuário: duas abas não podem creditar XP duas vezes.
-    await lockPracticePair(tx, userId, payload.questionId);
+    await lockPracticePair(tx, userId, questionId);
 
-    const conditions = [eq(questionsTable.id, payload.questionId)];
+    const conditions = [eq(questionsTable.id, questionId)];
     // Gabarito/comentário de itens em curadoria não podem vazar por UUID.
     if (viewerRole !== 'admin' && viewerRole !== 'editor') {
       conditions.push(eq(questionsTable.status, 'approved'));
@@ -1167,10 +1173,11 @@ export async function pgSubmitAttempt(
  */
 export async function pgResetQuestionAnswer(
   userId: string,
-  questionId: string,
+  rawQuestionId: string,
   viewerRole?: string,
 ): Promise<{ ok: true }> {
   const db = getPgDb();
+  const questionId = canonicalId(rawQuestionId);
   await db.transaction(async (tx) => {
     // Mesmos locks do submit, na mesma ordem: reset e resposta não podem
     // interleavar e deixar uma tentativa corrente após o reset (ADR-0012).
@@ -1766,85 +1773,122 @@ export async function pgSubmitMockExam(
     });
   }
 
-  if (attemptInserts.length > 0) {
-    await db.insert(questionAttemptsTable).values(attemptInserts);
-    await db
-      .insert(userQuestionStateTable)
-      .values(
-        attemptInserts.map((attempt) => ({
-          userId: attempt.userId,
-          questionId: attempt.questionId,
-          isCorrect: attempt.isCorrect,
-          isBookmarked: attempt.isBookmarked,
-          attemptCount: 1,
-          lastSelectedOption: attempt.selectedOption,
-        })),
-      )
-      .onConflictDoUpdate({
-        target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
-        set: {
-          isCorrect: sql.raw('excluded."is_correct"'),
-          // Simulado não altera bookmark; apenas a rota explícita pode mudá-lo.
-          attemptCount: sql`${userQuestionStateTable.attemptCount} + 1`,
-          lastSelectedOption: sql.raw('excluded."last_selected_option"'),
-          updatedAt: new Date(),
-        },
-      });
-  }
-
-  const rawNet = payload.cebraspePenalty ? Math.max(0, correctCount - wrongCount) : correctCount;
-  const netScore =
-    orderedQuestions.length > 0 ? Math.round((rawNet / orderedQuestions.length) * 100) : 0;
-
-  const breakdownJson = Array.from(subjectMap.entries()).map(([subject, val]) => ({
-    subject,
-    total: val.total,
-    correct: val.correct,
-  }));
-
-  const [examRow] = await db
-    .insert(mockExamsTable)
-    .values({
-      userId,
-      title: clampStr(payload.title, 'Simulado Personalizado', 2, 140),
-      board: clampStr(payload.board, 'Todas', 2, 40),
-      career: clampStr(payload.career, 'Todas', 2, 60),
-      durationMinutes: Math.max(
-        1,
-        Math.min(360, Math.round(Number(payload.durationMinutes) || 20)),
-      ),
-      elapsedSeconds: Math.max(0, Math.min(21600, Math.round(Number(payload.elapsedSeconds) || 0))),
-      totalQuestions: orderedQuestions.length,
-      correctCount,
-      wrongCount,
-      blankCount,
-      netScore,
-      status: 'completed',
-      breakdownJson:
-        breakdownJson.length > 0
-          ? breakdownJson
-          : [
-              {
-                subject: 'Geral',
-                total: orderedQuestions.length,
-                correct: correctCount,
-              },
-            ],
-    })
-    .returning();
-
   const scored = orderedQuestions.some((question) => canScoreQuestion(question));
-  const updatedUser = scored
-    ? await addXpAndCheckStreak(userId, 100)
-    : await pgFindUserById(userId);
-  if (scored) {
-    await awardAchievementIfMissing(
-      userId,
-      'simulado_finisher',
-      'Maratonista de Simulado',
-      'Concluiu um simulado cronometrado completo com diagnóstico.',
-    );
-  }
+  const lockedIds = [
+    ...new Set(attemptInserts.map((attempt) => canonicalId(attempt.questionId))),
+  ].sort();
+  let examRow!: typeof mockExamsTable.$inferSelect;
+
+  await db.transaction(async (tx) => {
+    // Lock de par para todas as questões em ordem determinística e só depois o
+    // lock de usuário: mesma ordem de submit/reset, sem inverter a aquisição.
+    for (const id of lockedIds) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}), hashtext(${id}))`);
+    }
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+
+    if (attemptInserts.length > 0) {
+      await tx
+        .update(questionAttemptsTable)
+        .set({ isCurrent: false })
+        .where(
+          and(
+            eq(questionAttemptsTable.userId, userId),
+            inArray(questionAttemptsTable.questionId, lockedIds),
+            eq(questionAttemptsTable.isCurrent, true),
+          ),
+        );
+      await tx.insert(questionAttemptsTable).values(
+        attemptInserts.map((attempt) => ({
+          ...attempt,
+          xpEarned: 0,
+          isPractice: false,
+          isCurrent: true,
+        })),
+      );
+      await tx
+        .insert(userQuestionStateTable)
+        .values(
+          attemptInserts.map((attempt) => ({
+            userId: attempt.userId,
+            questionId: attempt.questionId,
+            isCorrect: attempt.isCorrect,
+            isBookmarked: attempt.isBookmarked,
+            attemptCount: 1,
+            lastSelectedOption: attempt.selectedOption,
+          })),
+        )
+        .onConflictDoUpdate({
+          target: [userQuestionStateTable.userId, userQuestionStateTable.questionId],
+          set: {
+            isCorrect: sql.raw('excluded."is_correct"'),
+            // Simulado não altera bookmark; apenas a rota explícita pode mudá-lo.
+            attemptCount: sql`${userQuestionStateTable.attemptCount} + 1`,
+            lastSelectedOption: sql.raw('excluded."last_selected_option"'),
+            isReset: false,
+            updatedAt: new Date(),
+          },
+        });
+    }
+
+    const rawNet = payload.cebraspePenalty ? Math.max(0, correctCount - wrongCount) : correctCount;
+    const netScore =
+      orderedQuestions.length > 0 ? Math.round((rawNet / orderedQuestions.length) * 100) : 0;
+
+    const breakdownJson = Array.from(subjectMap.entries()).map(([subject, val]) => ({
+      subject,
+      total: val.total,
+      correct: val.correct,
+    }));
+
+    const [row] = await tx
+      .insert(mockExamsTable)
+      .values({
+        userId,
+        title: clampStr(payload.title, 'Simulado Personalizado', 2, 140),
+        board: clampStr(payload.board, 'Todas', 2, 40),
+        career: clampStr(payload.career, 'Todas', 2, 60),
+        durationMinutes: Math.max(
+          1,
+          Math.min(360, Math.round(Number(payload.durationMinutes) || 20)),
+        ),
+        elapsedSeconds: Math.max(
+          0,
+          Math.min(21600, Math.round(Number(payload.elapsedSeconds) || 0)),
+        ),
+        totalQuestions: orderedQuestions.length,
+        correctCount,
+        wrongCount,
+        blankCount,
+        netScore,
+        status: 'completed',
+        breakdownJson:
+          breakdownJson.length > 0
+            ? breakdownJson
+            : [
+                {
+                  subject: 'Geral',
+                  total: orderedQuestions.length,
+                  correct: correctCount,
+                },
+              ],
+      })
+      .returning();
+    examRow = row;
+
+    if (scored) {
+      await addXpAndCheckStreak(userId, 100, tx);
+      await awardAchievementIfMissing(
+        userId,
+        'simulado_finisher',
+        'Maratonista de Simulado',
+        'Concluiu um simulado cronometrado completo com diagnóstico.',
+        tx,
+      );
+    }
+  });
+
+  const updatedUser = await pgFindUserById(userId);
 
   return {
     exam: {

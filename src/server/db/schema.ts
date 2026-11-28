@@ -229,7 +229,7 @@ export const questionAttemptsTable = pgTable(
     isCorrect: boolean('is_correct').notNull(),
     timeSpentSec: integer('time_spent_sec').notNull().default(45),
     isBookmarked: boolean('is_bookmarked').notNull().default(false),
-    /** XP creditado nesta tentativa; usado para garantir no máximo um crédito por questão. */
+    /** XP que seria creditado sob a regra vigente; decisão de crédito usa a existência de tentativa anterior, não este valor. */
     xpEarned: integer('xp_earned').notNull().default(0),
     /** Tentativa feita após um reset (treino), sem crédito de XP. */
     isPractice: boolean('is_practice').notNull().default(false),

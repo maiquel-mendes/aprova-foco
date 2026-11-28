@@ -31,7 +31,7 @@ O aluno podia reenviar uma questão já respondida pelo botão “Responder Nova
 - Questões já respondidas deixam de creditar XP em qualquer reenvio, inclusive sem reset prévio.
 - Reset não estorna XP: o crédito original permanece, mas os filtros de estado voltam a tratar a questão como não respondida.
 - Tentativas de treino entram no histórico com `is_practice=true` e não alteram `summary.totalAttempts`/`correctAttempts`.
-- Simulados continuam creditando +100 por prova; a migração marca as tentativas de itens pontuáveis como já creditadas, então refazer uma dessas questões no banco não gera XP extra.
+- Simulados continuam creditando +100 por prova. Suas tentativas também passam a ser a única corrente do par, com `xp_earned=0`, `is_practice=false` e `is_reset=false` no estado; elas participam dos mesmos locks de submit/reset e tornam treino qualquer resposta posterior no banco. Backfill marca tentativas legadas de itens pontuáveis como já creditadas (pelo estado editorial atual, de forma conservadora).
 - A migração 0004 e as mudanças no servidor exigem `npx drizzle-kit migrate` e reinício do processo de desenvolvimento.
 
 ## Verificação de aceite

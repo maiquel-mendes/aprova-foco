@@ -17,8 +17,13 @@ vi.mock('../../src/server/db/seed.ts', () => ({
 const testDb = await import('../helpers/test-db.ts').then((helper) => helper.createTestDb());
 state.db = testDb.db;
 const schema = await import('../../src/server/db/schema.ts');
-const { pgFindQuestionById, pgQueryQuestions, pgResetQuestionAnswer, pgSubmitAttempt } =
-  await import('../../src/server/repositories/postgres.ts');
+const {
+  pgFindQuestionById,
+  pgQueryQuestions,
+  pgResetQuestionAnswer,
+  pgSubmitAttempt,
+  pgSubmitMockExam,
+} = await import('../../src/server/repositories/postgres.ts');
 
 const USER_ID = '44444444-4444-4444-8444-444444444444';
 
@@ -242,5 +247,56 @@ describe('refazer questão como treino (ADR-0012)', () => {
       .returning();
 
     await expect(pgResetQuestionAnswer(USER_ID, question.id)).rejects.toThrow(/não encontrada/);
+  });
+
+  it('simulado após reset limpa is_reset e mantém uma única tentativa corrente', async () => {
+    const question = await seedQuestion('Q-SIM');
+    await submit(question.id, 'B');
+    await pgResetQuestionAnswer(USER_ID, question.id);
+
+    const detailAfterReset = await pgFindQuestionById(question.id, USER_ID);
+    expect(detailAfterReset?.userAttempt).toBeNull();
+
+    const runExam = (selectedOption: string) =>
+      pgSubmitMockExam(USER_ID, {
+        title: 'Simulado de treino',
+        board: 'FGV',
+        career: 'Direito',
+        durationMinutes: 20,
+        elapsedSeconds: 60,
+        cebraspePenalty: false,
+        questionIds: [question.id],
+        answers: { [question.id]: selectedOption },
+      });
+
+    await runExam('A');
+
+    const detailAfterExam = await pgFindQuestionById(question.id, USER_ID);
+    expect(detailAfterExam?.userAttempt?.selectedOption).toBe('A');
+    expect(
+      (await pgQueryQuestions(USER_ID, { status: 'unanswered' })).questions,
+    ).not.toContainEqual(expect.objectContaining({ code: 'Q-SIM' }));
+
+    await runExam('B');
+
+    const attempts = await getAttempts(question.id);
+    expect(attempts).toHaveLength(3);
+    expect(attempts.filter((attempt) => attempt.isCurrent)).toHaveLength(1);
+    expect(attempts[2].isCurrent).toBe(true);
+    expect(
+      attempts.slice(1).every((attempt) => !attempt.isPractice && attempt.xpEarned === 0),
+    ).toBe(true);
+
+    const [stateRow] = await testDb.db
+      .select()
+      .from(schema.userQuestionStateTable)
+      .where(
+        and(
+          eq(schema.userQuestionStateTable.userId, USER_ID),
+          eq(schema.userQuestionStateTable.questionId, question.id),
+        ),
+      );
+    expect(stateRow.isReset).toBe(false);
+    expect((await getUser()).xp).toBe(210);
   });
 });

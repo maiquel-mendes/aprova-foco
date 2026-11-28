@@ -14,7 +14,7 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), e o pr
 ### Changed
 
 - XP passa a ser creditado no máximo uma vez por questão, inclusive em reenvios sem reset; o banner de feedback distingue treino de resposta pontuada.
-- Submit e reset usam transação com locks advisory e mantêm uma única tentativa corrente por questão; a migração 0004 normaliza o histórico legado.
+- Submit, reset e simulado usam transação com locks advisory e mantêm uma única tentativa corrente por questão; simulado após reset volta a exibir a resposta, e a migração 0004 normaliza o histórico legado.
 
 ## [0.2.1] - 2026-11-27
 
