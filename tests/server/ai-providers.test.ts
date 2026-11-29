@@ -677,4 +677,129 @@ describe('descoberta de modelos', () => {
     expect(String(error)).toContain('HTTP 401');
     expect(String(error)).not.toContain('groq-secret-xyz');
   });
+
+  it('na edição usa a chave cifrada salva e ignora chave/URL enviadas pelo cliente', async () => {
+    state.providers = [
+      provider({
+        id: 'salvo',
+        kind: 'openai_compatible',
+        preset: 'groq',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        apiKeyCiphertext: encryptProviderKey('groq-secret-xyz'),
+      }),
+    ];
+    state.fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ data: [{ id: 'llama-3.3-70b-versatile' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    const result = await discoverProviderModels({
+      kind: 'openai_compatible',
+      baseUrl: 'https://exemplo.atacante.test/v1',
+      preset: 'groq',
+      apiKey: '',
+      providerId: 'salvo',
+    });
+
+    expect(result.models).toEqual(['llama-3.3-70b-versatile']);
+    const [url, options] = state.fetchMock.mock.calls[0]!;
+    expect(url).toBe('https://api.groq.com/openai/v1/models');
+    expect(options.headers.Authorization).toBe('Bearer groq-secret-xyz');
+    expect(JSON.stringify(result)).not.toContain('groq-secret-xyz');
+  });
+
+  it('herda a URL do preset quando o provedor salvo não tem URL gravada', async () => {
+    state.providers = [
+      provider({
+        id: 'sem-url',
+        kind: 'openai_compatible',
+        preset: 'groq',
+        baseUrl: null,
+        apiKeyCiphertext: encryptProviderKey('groq-secret-xyz'),
+      }),
+    ];
+    state.fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ data: [{ id: 'llama-3.3-70b-versatile' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    const result = await discoverProviderModels({
+      kind: 'gemini',
+      baseUrl: 'https://exemplo.atacante.test/v1',
+      preset: 'openrouter',
+      apiKey: '',
+      providerId: 'sem-url',
+    });
+
+    expect(result.models).toEqual(['llama-3.3-70b-versatile']);
+    expect(state.fetchMock.mock.calls[0]![0]).toBe('https://api.groq.com/openai/v1/models');
+    expect(state.fetchMock.mock.calls[0]![1].headers.Authorization).toBe('Bearer groq-secret-xyz');
+  });
+
+  it('rejeita chave do cliente quando o provedor salvo é informado', async () => {
+    state.providers = [provider({ id: 'salvo', kind: 'gemini', preset: 'gemini' })];
+
+    await expect(
+      discoverProviderModels({
+        kind: 'gemini',
+        preset: 'gemini',
+        apiKey: 'chave-do-cliente',
+        providerId: 'salvo',
+      }),
+    ).rejects.toThrow(/Salve a nova chave antes de testá-la/);
+    expect(state.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('explica que secretRef legado não substitui a chave cifrada na descoberta', async () => {
+    state.providers = [
+      provider({
+        id: 'legado',
+        kind: 'gemini',
+        preset: 'gemini',
+        configured: false,
+        secretRef: 'GEMINI_API_KEY',
+        apiKeyCiphertext: null,
+      }),
+    ];
+
+    await expect(
+      discoverProviderModels({
+        kind: 'gemini',
+        preset: 'gemini',
+        apiKey: '',
+        providerId: 'legado',
+      }),
+    ).rejects.toThrow(/não tem chave cifrada salva/);
+    expect(state.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('redata a chave salva se a API a devolver em uma mensagem de erro', async () => {
+    state.providers = [
+      provider({
+        id: 'erro-salvo',
+        kind: 'gemini',
+        preset: 'gemini',
+        apiKeyCiphertext: encryptProviderKey('gemini-secret-abcdefgh'),
+      }),
+    ];
+    state.fetchMock.mockResolvedValue(
+      new Response('chave gemini-secret-abcdefgh rejeitada', {
+        status: 401,
+        headers: { 'content-type': 'text/plain' },
+      }),
+    );
+
+    const error = await discoverProviderModels({
+      kind: 'gemini',
+      preset: 'gemini',
+      apiKey: '',
+      providerId: 'erro-salvo',
+    }).catch((err: unknown) => err);
+    expect(String(error)).toContain('HTTP 401');
+    expect(String(error)).not.toContain('gemini-secret-abcdefgh');
+  });
 });

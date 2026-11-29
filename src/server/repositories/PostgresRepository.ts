@@ -397,7 +397,9 @@ class PostgresAiProviderRepository implements IAiProvidersRepository {
   async discoverModels(input: {
     kind: AiProviderKind;
     baseUrl?: string | null;
+    preset?: string | null;
     apiKey: string;
+    providerId?: string | null;
   }): Promise<AiProviderModelsResult> {
     const { discoverProviderModels } = await import('../ai/router.ts');
     return discoverProviderModels(input);

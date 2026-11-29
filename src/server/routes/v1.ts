@@ -162,6 +162,8 @@ export function createV1Router(): Router {
     requireAuth,
     requireRole('admin'),
     async (req, res) => {
+      // Sem nova rota: `providerId` é um parâmetro opcional do corpo. Com ele,
+      // a chave cifrada é resolvida no servidor e nada do cliente a substitui.
       try {
         res.json(await discoverProviderModels(req.body || {}));
       } catch (err: any) {

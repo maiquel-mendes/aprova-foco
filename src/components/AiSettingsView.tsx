@@ -192,6 +192,7 @@ export const AiSettingsView: React.FC<AiSettingsViewProps> = ({ user }) => {
     baseUrl?: string | null;
     preset?: string | null;
     apiKey: string;
+    providerId?: string | null;
   }) => repos.aiProviders.discoverModels(input);
 
   const openCreate = (role: AiProviderQueueRole) => {

@@ -28,6 +28,7 @@ interface AiProviderFormModalProps {
     baseUrl?: string | null;
     preset?: string | null;
     apiKey: string;
+    providerId?: string | null;
   }) => Promise<AiProviderModelsResult>;
   onClose: () => void;
 }
@@ -98,15 +99,17 @@ function parseApplications(value: string): string[] {
 
 /**
  * Assinatura do cache de descoberta: a chave nunca vira índice de Map. O digest
- * é local, temporário e não é gravado, logado nem devolvido.
+ * é local, temporário e não é gravado, logado nem devolvido. O providerId
+ * separa a busca com chave salva da busca com chave recém-digitada.
  */
 async function discoverySignature(input: {
   kind: AiProviderKind;
   baseUrl: string;
   preset: string | null;
   apiKey: string;
+  providerId: string | null;
 }): Promise<string> {
-  const raw = `${input.kind}|${input.baseUrl}|${input.preset ?? ''}|${input.apiKey}`;
+  const raw = `${input.kind}|${input.baseUrl}|${input.preset ?? ''}|${input.apiKey}|${input.providerId ?? ''}`;
   try {
     if (globalThis.crypto?.subtle) {
       const digest = await globalThis.crypto.subtle.digest(
@@ -172,19 +175,28 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
     () => [...new Set([...discoveredModels, ...presetModelOptions])],
     [discoveredModels, presetModelOptions],
   );
+  const modelListId = useId();
+  const modelListVisible = !discovering && allModelOptions.length > 0;
 
   const loadModels = useCallback(
     async (apiKey: string) => {
-      const key = apiKey.trim();
+      const typedKey = apiKey.trim();
+      // Na edição, sem chave digitada, o servidor usa a credencial cifrada salva.
+      const providerId = initial && !typedKey ? initial.id : null;
+      const effectiveBaseUrl =
+        form.kind === 'openai_compatible'
+          ? form.baseUrl.trim() || activePreset?.baseUrl || null
+          : null;
       if (!hasConnection) {
         setError('Escolha um provedor comum ou informe a URL base da API antes de buscar modelos.');
         return;
       }
       const signature = await discoverySignature({
         kind: form.kind,
-        baseUrl: form.baseUrl.trim(),
+        baseUrl: effectiveBaseUrl ?? '',
         preset: form.presetId,
-        apiKey: key,
+        apiKey: typedKey,
+        providerId,
       });
       const cached = discoveryCache.current.get(signature);
       if (cached) {
@@ -200,9 +212,10 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
       try {
         const result = await onDiscoverModels({
           kind: form.kind,
-          baseUrl: form.kind === 'openai_compatible' ? form.baseUrl.trim() : null,
+          baseUrl: effectiveBaseUrl,
           preset: form.presetId ?? null,
-          apiKey: key,
+          apiKey: typedKey,
+          providerId,
         });
         if (seq !== discoverySeq.current) return;
         discoveryCache.current.set(signature, result.models);
@@ -233,7 +246,16 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
         if (seq === discoverySeq.current) setDiscovering(false);
       }
     },
-    [form.kind, form.baseUrl, form.presetId, hasConnection, presetModelOptions, onDiscoverModels],
+    [
+      form.kind,
+      form.baseUrl,
+      form.presetId,
+      hasConnection,
+      presetModelOptions,
+      activePreset,
+      initial,
+      onDiscoverModels,
+    ],
   );
 
   const handlePresetChange = (id: string) => {
@@ -275,7 +297,10 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
         displayName: form.displayName.trim(),
         kind: form.kind,
         model: form.model.trim(),
-        baseUrl: form.kind === 'openai_compatible' ? form.baseUrl.trim() : null,
+        baseUrl:
+          form.kind === 'openai_compatible'
+            ? form.baseUrl.trim() || activePreset?.baseUrl || null
+            : null,
         preset: form.presetId ?? null,
         applications: parseApplications(form.applicationsText),
         ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
@@ -312,7 +337,7 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
         kind: initial.kind,
         model: initial.model,
         applicationsText: initial.applications.join(', '),
-        baseUrl: initial.baseUrl || '',
+        baseUrl: initial.baseUrl || preset?.baseUrl || '',
         apiKey: '',
         tier: initial.tier,
         priority: initial.priority,
@@ -468,23 +493,75 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
               <input
                 value={form.model}
                 onChange={(e) => setForm((prev) => ({ ...prev, model: e.target.value }))}
-                list="ai-provider-model-options"
+                role="combobox"
+                aria-expanded={modelListVisible}
+                aria-controls={modelListVisible ? modelListId : undefined}
+                aria-autocomplete="list"
                 placeholder="Selecione um modelo descoberto ou digite manualmente"
                 className={INPUT_CLASS}
               />
-              <datalist id="ai-provider-model-options">
-                {allModelOptions.map((model) => (
-                  <option key={model} value={model} />
-                ))}
-              </datalist>
+            </label>
+            <div className="space-y-2 sm:col-span-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className={LABEL_CLASS}>Modelos disponíveis</span>
+                {modelListVisible && (
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {allModelOptions.length} opção(ões)
+                  </span>
+                )}
+              </div>
+              {discovering && (
+                <p
+                  className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400"
+                  aria-live="polite"
+                >
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Buscando modelos…
+                </p>
+              )}
+              {error && (
+                <p className="text-xs text-red-700 dark:text-red-300">
+                  Não foi possível carregar a lista. Você ainda pode digitar o modelo manualmente.
+                </p>
+              )}
+              {modelListVisible && (
+                <div
+                  id={modelListId}
+                  role="listbox"
+                  aria-label="Modelos descobertos e sugeridos"
+                  className="max-h-40 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-1"
+                >
+                  {allModelOptions.map((model) => (
+                    <button
+                      key={model}
+                      type="button"
+                      role="option"
+                      aria-selected={form.model === model}
+                      onClick={() => setForm((prev) => ({ ...prev, model }))}
+                      className={`block w-full cursor-pointer rounded-md px-2 py-1.5 text-left font-mono-num text-xs ${
+                        form.model === model
+                          ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                          : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {model}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!discovering && allModelOptions.length === 0 && !error && (
+                <p className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
+                  Nenhum modelo carregado. Use “Buscar modelos” para preencher a lista ou digite o
+                  identificador manualmente.
+                </p>
+              )}
               <span className={HELP_CLASS}>
                 {discoveredModels.length > 0
-                  ? `${discoveredModels.length} modelos em ${discoverySource || 'esta API'}. Escolha acima ou digite manualmente.`
+                  ? `${discoveredModels.length} modelo(s) em ${discoverySource || 'esta API'}. Clique em um modelo acima ou digite outro.`
                   : presetModelOptions.length > 0
                     ? 'Modelos sugeridos pelo preset; use “Buscar modelos” para atualizar a lista.'
                     : 'Se a busca falhar, digite o identificador do modelo manualmente.'}
               </span>
-            </label>
+            </div>
             <label className="block space-y-1.5">
               <span className={LABEL_CLASS}>Aplicações atendidas</span>
               <input
@@ -517,7 +594,7 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
         {/* 3. Conexão e limites */}
         <section className={SECTION_CLASS}>
           <h4 className={SECTION_TITLE_CLASS}>3. Conexão e limites</h4>
-          {form.kind === 'openai_compatible' && !activePreset && (
+          {form.kind === 'openai_compatible' && (
             <label className="block space-y-1.5">
               <span className={LABEL_CLASS}>URL base da API</span>
               <input
@@ -529,19 +606,13 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
                 className={`${INPUT_CLASS} font-mono-num`}
               />
               <span className={HELP_CLASS}>
+                {activePreset
+                  ? `Preenchida pelo preset ${activePreset.label}; você pode ajustar a URL antes de salvar. `
+                  : ''}
                 HTTPS público em caminho de API seguro, Ollama local ou loopback com caminho seguro.
-                O servidor revalida a URL antes de salvar e antes de cada chamada.
+                O servidor revalida a origem antes de salvar e antes de cada chamada.
               </span>
             </label>
-          )}
-          {activePreset?.baseUrl && (
-            <div className="space-y-1.5">
-              <span className={LABEL_CLASS}>URL base da API</span>
-              <div className={`${INPUT_CLASS} font-mono-num text-slate-500 dark:text-slate-400`}>
-                {activePreset.baseUrl}
-              </div>
-              <span className={HELP_CLASS}>Vem do preset selecionado.</span>
-            </div>
           )}
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block space-y-1.5">
@@ -617,6 +688,11 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
                 Buscar modelos
               </button>
             </div>
+            <span className={HELP_CLASS}>
+              {initial
+                ? 'Com o campo vazio, “Buscar modelos” usa a chave cifrada salva e a URL já gravada. Para testar outra chave ou URL, salve a alteração antes.'
+                : 'A chave digitada é usada na busca e gravada cifrada quando você salva o provedor.'}
+            </span>
             {initial?.configured && (
               <span className="block text-[11px] text-emerald-700 dark:text-emerald-400">
                 Chave salva{capturedHint(initial)}. Ela não é exibida nem devolvida pela API.
@@ -624,8 +700,9 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
             )}
             {initial?.secretRef && (
               <span className={HELP_CLASS}>
-                Variável legada associada: {initial.secretRef}. Use “Chaves e credenciais” para
-                copiar o nome ou remover a chave cifrada.
+                Variável legada associada: {initial.secretRef}. Ela não é usada como fallback na
+                descoberta; use “Chaves e credenciais” para copiar o nome ou remover a chave
+                cifrada.
               </span>
             )}
           </label>
