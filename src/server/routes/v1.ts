@@ -12,6 +12,7 @@ import {
   pgListQuestionRevisions,
   pgListReviewQueue,
 } from '../repositories/question-curation.ts';
+import { withRetry } from '../retry.ts';
 
 const ALLOWED_ROOMS = new Set(['geral', 'tribunais', 'fiscal', 'policial', 'bancos-ti']);
 
@@ -645,28 +646,38 @@ export function createV1Router(): Router {
     requireAuth,
     requireRole('admin'),
     async (req: AuthRequest, res) => {
+      const controller = new AbortController();
+      res.once('close', () => {
+        if (!res.writableEnded) controller.abort();
+      });
       try {
         const { query, board, career } = req.body || {};
         if (!query || typeof query !== 'string') {
           res.status(400).json({ error: 'Informe o termo de busca.' });
           return;
         }
-        const result = await generateWithFallback({
-          prompt: JSON.stringify({
-            query,
-            board: board || 'Cebraspe',
-            career: career || 'Tribunais',
-          }),
-          systemInstruction:
-            'Você é um especialista em portais oficiais de concursos públicos no Brasil. ' +
-            'Dado um termo de busca, retorne APENAS um array JSON válido com até 5 fontes oficiais ' +
-            'reais de provas de concursos. Cada item: { name, url, board, career, reason }. ' +
-            'Não invente URLs que não existam. Priorize portais oficiais (cebraspe.org.br, ' +
-            'conhecimento.fgv.br, concursosfcc.com.br, vunesp.com.br, cesgranrio.org.br, gov.br). ' +
-            'Retorne apenas o array JSON, sem texto adicional.',
-          application: 'scraper',
-          maxOutputTokens: 2048,
-        });
+        const result = await withRetry(
+          () =>
+            generateWithFallback({
+              prompt: JSON.stringify({
+                query,
+                board: board || 'Cebraspe',
+                career: career || 'Tribunais',
+              }),
+              systemInstruction:
+                'Você é um especialista em portais oficiais de concursos públicos no Brasil. ' +
+                'Dado um termo de busca, retorne APENAS um array JSON válido com até 5 fontes oficiais ' +
+                'reais de provas de concursos. Cada item: { name, url, board, career, reason }. ' +
+                'Não invente URLs que não existam. Priorize portais oficiais (cebraspe.org.br, ' +
+                'conhecimento.fgv.br, concursosfcc.com.br, vunesp.com.br, cesgranrio.org.br, gov.br). ' +
+                'Retorne apenas o array JSON, sem texto adicional.',
+              application: 'scraper',
+              maxOutputTokens: 2048,
+              timeoutMs: 15_000,
+              signal: controller.signal,
+            }),
+          { attempts: 2, baseMs: 300, maxMs: 1500, signal: controller.signal },
+        );
         const text = result.text;
         let sources: Array<{
           name: string;
@@ -683,6 +694,10 @@ export function createV1Router(): Router {
         }
         res.json({ sources });
       } catch (err: any) {
+        if (controller.signal.aborted) {
+          res.status(400).json({ error: 'Busca cancelada pelo usuário.' });
+          return;
+        }
         res.status(500).json({ error: err?.message || 'Erro ao buscar fontes com IA.' });
       }
     },

@@ -212,6 +212,10 @@ export interface AiGenerationRequest {
   maxOutputTokens?: number;
   /** Aplicação que está chamando (ex.: "questoes", "chat", "pdf"). Usada para filtrar provedores. */
   application?: string | null;
+  /** Teto desta chamada; nunca aumenta o timeout configurado do provedor. */
+  timeoutMs?: number;
+  /** Cancelamento propagado da requisição HTTP até o provedor. */
+  signal?: AbortSignal | undefined;
 }
 
 export interface AiProviderModelsResult {

@@ -3,6 +3,8 @@ import * as cheerio from 'cheerio';
 import { generateWithFallback } from './ai/router.ts';
 import { type ExtractedQuestionItem, parseQuestionItems } from './gemini.ts';
 import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from './prompt-safety.ts';
+import { canonicalQuestionKey } from './questions/curation.ts';
+import { AiRequestCancelledError, isRetryableAiError, withRetry } from './retry.ts';
 
 export interface OfficialSourcePreset {
   id: string;
@@ -125,6 +127,55 @@ export function validateOfficialScrapeUrl(rawUrl: string): URL {
 
 export class ScrapeSecurityError extends Error {}
 
+/** Cada chamada de IA pede no máximo 5 questões; após timeout, tenta 2. */
+export const BATCH_SIZE_SCRAPE = 5;
+export const ADAPTIVE_BATCH_SIZE_SCRAPE = 2;
+export const MAX_SCRAPE_QUESTIONS = 20;
+export const SCRAPER_AI_TIMEOUT_MS = 30_000;
+const DEFAULT_SCRAPER_CONCURRENCY = 2;
+const INTER_BATCH_DELAY_MS = 150;
+
+function envInt(name: string, fallback: number, min: number, max: number): number {
+  const raw = Number(process.env[name]);
+  return Number.isFinite(raw) ? Math.min(max, Math.max(min, Math.round(raw))) : fallback;
+}
+
+/** Concorrência configurável por env; padrão 2 para não competir por rate limit. */
+export function scraperConcurrency(): number {
+  return envInt('SCRAPER_CONCURRENCY', DEFAULT_SCRAPER_CONCURRENCY, 1, 6);
+}
+
+function scrapeRetryBaseMs(): number {
+  return envInt('SCRAPER_RETRY_BASE_MS', 500, 0, 4000);
+}
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new AiRequestCancelledError());
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      reject(new AiRequestCancelledError());
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export interface ScrapeSourceMetrics {
+  found: number;
+  duplicatesDiscarded: number;
+  failed: number;
+  retries: number;
+  durationMs: number;
+  partial: boolean;
+}
+
 const MAX_SCRAPE_REDIRECTS = 3;
 const MAX_HTML_BYTES = 512 * 1024;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -181,15 +232,20 @@ async function readLimitedText(
 export async function fetchOfficialPortalHtml(
   initialUrl: URL,
   fetchImpl: FetchLike = fetch,
+  signal?: AbortSignal,
 ): Promise<{ html: string; status: number; finalUrl: URL }> {
   const visited = new Set([initialUrl.toString()]);
   let current = initialUrl;
 
   for (let hop = 0; hop <= MAX_SCRAPE_REDIRECTS; hop += 1) {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | undefined;
+    let onCancel: (() => void) | undefined;
     try {
-      const controller = new AbortController();
-      timer = setTimeout(() => controller.abort(), 8000);
+      controller = new AbortController();
+      onCancel = () => controller?.abort();
+      signal?.addEventListener('abort', onCancel, { once: true });
+      timer = setTimeout(() => controller?.abort(), 8000);
       const response = await fetchImpl(current.toString(), {
         signal: controller.signal,
         redirect: 'manual',
@@ -237,12 +293,14 @@ export async function fetchOfficialPortalHtml(
       timer = undefined;
       return { html, status: response.status, finalUrl: current };
     } catch (error) {
+      if (signal?.aborted) throw new AiRequestCancelledError();
       if (error instanceof Error && error.name === 'AbortError') {
         throw new ScrapeSecurityError('Tempo limite ao acessar o portal oficial.');
       }
       throw error;
     } finally {
       if (timer) clearTimeout(timer);
+      if (onCancel) signal?.removeEventListener('abort', onCancel);
     }
   }
 
@@ -257,23 +315,109 @@ export interface ScrapeSourceParams {
   quantity: number | undefined;
 }
 
+interface ScrapeResult {
+  sourceName: string;
+  sourceUrl: string;
+  board: string;
+  career: string;
+  fetchedTextLength: number;
+  questions: ExtractedQuestionItem[];
+  summary: string;
+  metrics: ScrapeSourceMetrics;
+  error?: string;
+}
+
+const SCRAPE_QUESTION_SCHEMA = {
+  type: Type.ARRAY,
+  items: {
+    type: Type.OBJECT,
+    properties: {
+      subject: { type: Type.STRING },
+      topic: { type: Type.STRING },
+      organ: { type: Type.STRING },
+      difficulty: { type: Type.STRING },
+      questionType: { type: Type.STRING },
+      statement: { type: Type.STRING },
+      options: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            key: { type: Type.STRING },
+            text: { type: Type.STRING },
+          },
+          required: ['key', 'text'],
+        },
+      },
+      correctOption: { type: Type.STRING },
+      commentary: { type: Type.STRING },
+    },
+    required: [
+      'subject',
+      'topic',
+      'organ',
+      'difficulty',
+      'questionType',
+      'statement',
+      'options',
+      'correctOption',
+      'commentary',
+    ],
+  },
+};
+
+function buildScrapePrompt(
+  params: ScrapeSourceParams,
+  finalUrl: URL,
+  fetchNote: string,
+  pageText: string,
+  count: number,
+  usedStatements: string[],
+): string {
+  const exclusion = usedStatements.length
+    ? `\nEnunciados já gerados nesta coleta (não repita): ${wrapUntrustedData('already_generated', usedStatements.slice(-20).join(' | ').slice(0, 2000), 2000)}`
+    : '';
+  return `${UNTRUSTED_DATA_INSTRUCTION}
+Você é um sistema automatizado de curadoria de questões de concursos públicos brasileiros.
+Fonte oficial consultada: ${wrapUntrustedData('source_name', params.sourceName, 200)}
+URL final acessada: ${wrapUntrustedData('final_url', finalUrl.toString(), 500)}
+Banca: ${wrapUntrustedData('board', params.board, 100)}
+Carreira foco: ${wrapUntrustedData('career', params.career, 100)}
+Status da coleta HTML: ${wrapUntrustedData('fetch_status', fetchNote, 300)}
+Conteúdo extraído da página (quando disponível):
+${wrapUntrustedData('portal_content', pageText.slice(0, 6000) || 'Página índice de concursos recentes e editais públicos.', 6000)}
+
+Com base no contexto coletado do portal e no estilo oficial da banca informada para a carreira informada, gere/estruture exatamente ${count} questões autênticas no padrão exato de provas recentes dessa banca (2024–2025), com gabarito verificado e comentário didático completo.${exclusion}`;
+}
+
 export async function scrapeOfficialPortalQuestions(
   params: ScrapeSourceParams,
   fetchImpl: FetchLike = fetch,
+  signal?: AbortSignal,
 ): Promise<{
   fetchedTextLength: number;
   questions: ExtractedQuestionItem[];
   summary: string;
+  metrics: ScrapeSourceMetrics;
 }> {
+  const startedAt = Date.now();
   const safeUrl = validateOfficialScrapeUrl(params.sourceUrl);
-  const quantity = Math.min(Math.max(params.quantity ?? 4, 1), 20);
+  const quantity = Math.min(Math.max(params.quantity ?? 4, 1), MAX_SCRAPE_QUESTIONS);
+  const metrics: ScrapeSourceMetrics = {
+    found: 0,
+    duplicatesDiscarded: 0,
+    failed: 0,
+    retries: 0,
+    durationMs: 0,
+    partial: false,
+  };
 
   let pageText = '';
   let fetchNote = '';
   let finalUrl = safeUrl;
 
   try {
-    const result = await fetchOfficialPortalHtml(safeUrl, fetchImpl);
+    const result = await fetchOfficialPortalHtml(safeUrl, fetchImpl, signal);
     finalUrl = result.finalUrl;
     if (result.html) {
       const $ = cheerio.load(result.html);
@@ -286,131 +430,164 @@ export async function scrapeOfficialPortalQuestions(
       fetchNote = `Portal retornou HTTP ${result.status}; aplicado catálogo de referência da banca ${params.board}.`;
     }
   } catch (error) {
-    if (error instanceof ScrapeSecurityError) throw error;
+    if (error instanceof ScrapeSecurityError || error instanceof AiRequestCancelledError)
+      throw error;
     fetchNote = `Portal oficial com proteção externa de requisição direta; aplicado catálogo estruturado recente da banca ${params.board}.`;
   }
 
-  const prompt = `${UNTRUSTED_DATA_INSTRUCTION}
-Você é um sistema automatizado de curadoria de questões de concursos públicos brasileiros.
-Fonte oficial consultada: ${wrapUntrustedData('source_name', params.sourceName, 200)}
-URL final acessada: ${wrapUntrustedData('final_url', finalUrl.toString(), 500)}
-Banca: ${wrapUntrustedData('board', params.board, 100)}
-Carreira foco: ${wrapUntrustedData('career', params.career, 100)}
-Status da coleta HTML: ${wrapUntrustedData('fetch_status', fetchNote, 300)}
-Conteúdo extraído da página (quando disponível):
-${wrapUntrustedData('portal_content', pageText.slice(0, 6000) || 'Página índice de concursos recentes e editais públicos.', 6000)}
-
-Com base no contexto coletado do portal e no estilo oficial da banca informada para a carreira informada, gere/estruture ${quantity} questões autênticas no padrão exato de provas recentes dessa banca (2024–2025), com gabarito verificado e comentário didático completo.`;
-
-  const response = await generateWithFallback({
-    prompt,
-    jsonSchema: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          subject: { type: Type.STRING },
-          topic: { type: Type.STRING },
-          organ: { type: Type.STRING },
-          difficulty: { type: Type.STRING },
-          questionType: { type: Type.STRING },
-          statement: { type: Type.STRING },
-          options: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                key: { type: Type.STRING },
-                text: { type: Type.STRING },
-              },
-              required: ['key', 'text'],
-            },
-          },
-          correctOption: { type: Type.STRING },
-          commentary: { type: Type.STRING },
-        },
-        required: [
-          'subject',
-          'topic',
-          'organ',
-          'difficulty',
-          'questionType',
-          'statement',
-          'options',
-          'correctOption',
-          'commentary',
-        ],
+  const generateBatch = (count: number, usedStatements: string[]) =>
+    withRetry(
+      async () => {
+        const response = await generateWithFallback({
+          prompt: buildScrapePrompt(params, finalUrl, fetchNote, pageText, count, usedStatements),
+          jsonSchema: SCRAPE_QUESTION_SCHEMA,
+          application: 'questoes',
+          timeoutMs: SCRAPER_AI_TIMEOUT_MS,
+          signal,
+        });
+        return parseQuestionItems(response.text);
       },
-    },
-  });
+      {
+        attempts: 3,
+        baseMs: scrapeRetryBaseMs(),
+        maxMs: 4000,
+        signal,
+        shouldRetry: isRetryableAiError,
+        onRetry: () => {
+          metrics.retries += 1;
+        },
+      },
+    );
 
-  const parsed = parseQuestionItems(response.text);
+  const questions: ExtractedQuestionItem[] = [];
+  const seen = new Set<string>();
+  const usedStatements: string[] = [];
+  let remaining = quantity;
+
+  while (remaining > 0) {
+    const count = Math.min(BATCH_SIZE_SCRAPE, remaining);
+    let generated: ExtractedQuestionItem[] | null = null;
+
+    try {
+      generated = await generateBatch(count, usedStatements);
+    } catch (error) {
+      if (error instanceof AiRequestCancelledError) throw error;
+      // Após falha transitória, tenta um lote menor antes de desistir da fonte.
+      if (count > ADAPTIVE_BATCH_SIZE_SCRAPE) {
+        metrics.retries += 1;
+        try {
+          generated = await generateBatch(ADAPTIVE_BATCH_SIZE_SCRAPE, usedStatements);
+        } catch (fallbackError) {
+          if (fallbackError instanceof AiRequestCancelledError) throw fallbackError;
+          generated = null;
+        }
+      }
+      if (!generated) {
+        metrics.failed += count;
+        metrics.partial = true;
+        remaining -= count;
+        continue;
+      }
+    }
+
+    // Lote adaptativo pode devolver menos itens que o solicitado: a diferença
+    // é falha parcial, não duplicata.
+    if (generated.length < count) {
+      metrics.failed += count - generated.length;
+      metrics.partial = true;
+    }
+
+    for (const item of generated) {
+      const key = canonicalQuestionKey(item.statement, item.options);
+      if (seen.has(key)) {
+        metrics.duplicatesDiscarded += 1;
+        continue;
+      }
+      seen.add(key);
+      questions.push(item);
+      usedStatements.push(item.statement.slice(0, 160));
+    }
+    remaining -= count;
+  }
+
+  metrics.found = questions.length;
+  metrics.durationMs = Date.now() - startedAt;
+  const notes = [
+    fetchNote,
+    `${questions.length} questões estruturadas e comentadas para ${params.board} (${params.career}).`,
+  ];
+  if (metrics.duplicatesDiscarded > 0) {
+    notes.push(`${metrics.duplicatesDiscarded} repetições removidas na coleta.`);
+  }
+  if (metrics.partial) {
+    notes.push(
+      `Coleta parcial: ${metrics.failed} questões não geradas após retry e lote reduzido.`,
+    );
+  }
   return {
     fetchedTextLength: pageText.length,
-    questions: parsed,
-    summary: `${fetchNote} ${parsed.length} questões estruturadas e comentadas para ${params.board} (${params.career}).`,
+    questions,
+    summary: notes.join(' '),
+    metrics,
   };
 }
 
-/** Executa coleta em múltiplas fontes oficiais em paralelo (máximo 6 concorrentes). */
+/** Executa coleta em múltiplas fontes com concorrência configurável (padrão 2). */
 export async function scrapeMultipleSources(
   paramsList: ScrapeSourceParams[],
   fetchImpl: FetchLike = fetch,
-): Promise<{
-  results: Array<{
-    sourceName: string;
-    sourceUrl: string;
-    board: string;
-    career: string;
-    fetchedTextLength: number;
-    questions: ExtractedQuestionItem[];
-    summary: string;
-    error?: string;
-  }>;
-  totalQuestions: number;
-}> {
-  const concurrency = 6;
-  const results: Array<{
-    sourceName: string;
-    sourceUrl: string;
-    board: string;
-    career: string;
-    fetchedTextLength: number;
-    questions: ExtractedQuestionItem[];
-    summary: string;
-    error?: string;
-  }> = [];
+  signal?: AbortSignal,
+): Promise<{ results: ScrapeResult[]; totalQuestions: number }> {
+  const concurrency = scraperConcurrency();
+  const results: ScrapeResult[] = [];
 
   for (let i = 0; i < paramsList.length; i += concurrency) {
+    if (signal?.aborted) break;
     const batch = paramsList.slice(i, i + concurrency);
-    const batchResults = await Promise.allSettled(
+    const batchResults: PromiseSettledResult<ScrapeResult>[] = await Promise.allSettled(
       batch.map(async (params) => {
-        const result = await scrapeOfficialPortalQuestions(params, fetchImpl);
-        return {
-          sourceName: params.sourceName,
-          sourceUrl: params.sourceUrl,
-          board: params.board,
-          career: params.career,
-          fetchedTextLength: result.fetchedTextLength,
-          questions: result.questions,
-          summary: result.summary,
-        };
+        const startedAt = Date.now();
+        try {
+          const result = await scrapeOfficialPortalQuestions(params, fetchImpl, signal);
+          return {
+            sourceName: params.sourceName,
+            sourceUrl: params.sourceUrl,
+            board: params.board,
+            career: params.career,
+            fetchedTextLength: result.fetchedTextLength,
+            questions: result.questions,
+            summary: result.summary,
+            metrics: result.metrics,
+          };
+        } catch (error) {
+          throw Object.assign(
+            new Error(error instanceof Error ? error.message : 'Erro desconhecido.'),
+            {
+              metrics: {
+                found: 0,
+                duplicatesDiscarded: 0,
+                failed: 0,
+                retries: 0,
+                durationMs: Date.now() - startedAt,
+                partial: true,
+              } satisfies ScrapeSourceMetrics,
+            },
+          );
+        }
       }),
     );
 
     for (let j = 0; j < batchResults.length; j += 1) {
-      const settled = batchResults[j] as
-        | PromiseFulfilledResult<{
-            sourceName: string;
-            sourceUrl: string;
-            board: string;
-            career: string;
-            fetchedTextLength: number;
-            questions: ExtractedQuestionItem[];
-            summary: string;
-          }>
-        | PromiseRejectedResult;
+      const settled = batchResults[j]!;
       const p = batch[j]!;
+      const fallbackMetrics: ScrapeSourceMetrics = {
+        found: 0,
+        duplicatesDiscarded: 0,
+        failed: 0,
+        retries: 0,
+        durationMs: 0,
+        partial: true,
+      };
       if (settled.status === 'fulfilled') {
         results.push(settled.value);
       } else {
@@ -422,9 +599,14 @@ export async function scrapeMultipleSources(
           fetchedTextLength: 0,
           questions: [],
           summary: 'Falha na coleta.',
+          metrics: settled.reason?.metrics ?? fallbackMetrics,
           error: settled.reason?.message || 'Erro desconhecido.',
         });
       }
+    }
+
+    if (i + concurrency < paramsList.length) {
+      await pause(INTER_BATCH_DELAY_MS, signal);
     }
   }
 
