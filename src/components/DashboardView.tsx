@@ -21,6 +21,7 @@ import type {
   SubjectStat,
   UserProfile,
 } from '../types';
+import { MedalGrid } from './MedalGrid';
 
 interface DashboardViewProps {
   user: UserProfile;
@@ -312,7 +313,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div>
             <p className="text-xs text-slate-500 dark:text-slate-400">Conquistas Desbloqueadas</p>
             <p className="mt-1 text-2xl font-bold font-mono-num text-amber-600 dark:text-amber-400">
-              {achievements.length}
+              {achievements.filter((achievement) => achievement.unlocked !== false).length}
             </p>
           </div>
         </div>
@@ -405,28 +406,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
 
-          {achievements.length > 0 && (
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
-              <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-3">
-                Medalhas Conquistadas
-              </h3>
-              <div className="grid sm:grid-cols-2 gap-2.5">
-                {achievements.map((ach) => (
-                  <div
-                    key={ach.id}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3"
-                  >
-                    <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      {ach.title}
-                    </p>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      {ach.description}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+            <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-3">
+              Medalhas e progresso
+            </h3>
+            <MedalGrid badges={achievements} variant="summary" />
+          </div>
         </section>
 
         {/* Adaptive AI Advisor */}

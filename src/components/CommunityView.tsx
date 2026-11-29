@@ -2,6 +2,7 @@ import { MessageCircle, MessageSquare, Send, ThumbsUp, Users } from 'lucide-reac
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getRepositories } from '../repositories';
 import type { ChatMessageItem, ForumPostItem, QuestionItem, UserProfile } from '../types';
+import { MedalGrid } from './MedalGrid';
 
 interface CommunityViewProps {
   user: UserProfile;
@@ -346,6 +347,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <h3 className="mt-1 text-base font-semibold text-slate-900 dark:text-white">
                         {post.title}
                       </h3>
+                      {post.pinnedAchievements && post.pinnedAchievements.length > 0 && (
+                        <div className="mt-2">
+                          <MedalGrid badges={post.pinnedAchievements} variant="pinned" />
+                        </div>
+                      )}
                     </div>
                     <button
                       type="button"

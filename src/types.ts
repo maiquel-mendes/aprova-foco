@@ -1,3 +1,9 @@
+import type {
+  AchievementCategory,
+  AchievementGlyph,
+  AchievementRarity,
+} from './shared/gamification/catalog';
+
 export interface QuestionOption {
   key: string;
   text: string;
@@ -102,6 +108,18 @@ export interface AchievementBadge {
   title: string;
   description: string;
   unlockedAt: string;
+  /** Presente no `GET /gamification/achievements`; linhas antigas de sync não trazem. */
+  unlocked?: boolean;
+  progress?: number;
+  target?: number;
+  progressLabel?: string;
+  criterionLabel?: string;
+  pinned?: boolean;
+  seenAt?: string | null;
+  isNew?: boolean;
+  rarity?: AchievementRarity;
+  category?: AchievementCategory;
+  glyph?: AchievementGlyph;
 }
 
 export interface PdfImportHistory {
@@ -324,7 +342,10 @@ export interface ForumPostItem {
   subject: string;
   title: string;
   body: string;
+  authorId?: string | null;
   authorName: string;
+  /** Até 3 medalhas fixadas pelo autor, já resolvidas pelo servidor. */
+  pinnedAchievements?: AchievementBadge[];
   upvotes: number;
   repliesJson: {
     id: string;

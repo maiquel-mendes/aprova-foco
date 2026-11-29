@@ -10,11 +10,13 @@ export type {
   IAuthProvider,
   ICommunityRepository,
   IDashboardRepository,
+  IGamificationRepository,
   IMockExamRepository,
   IPdfImportRepository,
   IQuestionRepository,
   IScraperRepository,
   IUserRepository,
+  PinnedAchievementsUpdate,
 } from './contracts';
 export { PostgresRepository, PostgresRepositoryAdapter };
 

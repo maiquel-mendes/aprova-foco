@@ -25,7 +25,21 @@ import type {
 } from '../types';
 import type { BaseRepository, RepositoryContext } from './BaseRepository';
 
+export type { AchievementDefinition } from '../shared/gamification/catalog';
 export type { BaseRepository, RepositoryContext } from './BaseRepository';
+
+/** Corpo da fixação: `userId` nunca vem do cliente, apenas da sessão. */
+export interface PinnedAchievementsUpdate {
+  badgeKeys: string[];
+}
+
+export interface IGamificationRepository {
+  listAchievements(uid: string): Promise<AchievementBadge[]>;
+  setPinnedAchievements(
+    uid: string,
+    payload: PinnedAchievementsUpdate,
+  ): Promise<AchievementBadge[]>;
+}
 
 export interface AuthSessionUser {
   uid: string;
@@ -385,4 +399,5 @@ export interface IAppRepositories {
   readonly mockExams: IMockExamRepository;
   readonly dashboard: IDashboardRepository;
   readonly community: ICommunityRepository;
+  readonly gamification: IGamificationRepository;
 }

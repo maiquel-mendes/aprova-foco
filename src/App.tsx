@@ -102,7 +102,11 @@ function AppShell() {
       setAccountError(null);
       setUserProfile(data.user);
       setProfiles(data.profiles);
-      setAchievements(data.achievements);
+      // O álbum completo vem sob demanda; o sync legado é fallback offline.
+      const medalhas = await repos.gamification
+        .listAchievements(sessionUser.uid)
+        .catch(() => data.achievements);
+      setAchievements(medalhas);
       setSummary(data.summary);
       if (data.user.preferredTheme === 'dark' || data.user.preferredTheme === 'light') {
         setTheme(data.user.preferredTheme);
@@ -484,10 +488,12 @@ function AppShell() {
             user={userProfile}
             profiles={profiles}
             theme={theme}
+            achievements={achievements}
             focus={profileFocus}
             onToggleTheme={handleToggleTheme}
             onUserUpdated={setUserProfile}
             onProfilesChanged={loadAccountState}
+            onAchievementsChanged={setAchievements}
           />
         )}
       </main>

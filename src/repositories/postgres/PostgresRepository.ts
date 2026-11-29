@@ -1,5 +1,6 @@
 import { apiFetch } from '../../lib/api';
 import type {
+  AchievementBadge,
   AdminUserItem,
   AiProviderItem,
   AiProviderModelsResult,
@@ -28,6 +29,7 @@ import type {
   IAppRepositories,
   ICommunityRepository,
   IDashboardRepository,
+  IGamificationRepository,
   IMockExamRepository,
   IPdfImportRepository,
   IQuestionRepository,
@@ -585,6 +587,21 @@ export class PostgresRepositoryAdapter implements IAppRepositories {
         },
       );
       return res.message;
+    },
+  };
+  readonly gamification: IGamificationRepository = {
+    async listAchievements() {
+      const res = await apiFetch<{ achievements: AchievementBadge[] }>(
+        '/api/v1/gamification/achievements',
+      );
+      return res.achievements;
+    },
+    async setPinnedAchievements(_uid, payload) {
+      const res = await apiFetch<{ achievements: AchievementBadge[] }>(
+        '/api/v1/gamification/achievements/pinned',
+        { method: 'PUT', body: JSON.stringify(payload) },
+      );
+      return res.achievements;
     },
   };
 }
