@@ -1,17 +1,30 @@
 import { Check, Crown, Moon, Plus, Sun, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import {
+  type AchievementFilterState,
+  DEFAULT_ACHIEVEMENT_FILTERS,
+} from '../lib/achievement-filters';
 import { getRepositories } from '../repositories';
-import type { StudyGoalProfile, UserProfile } from '../types';
+import {
+  ACHIEVEMENT_CATEGORIES,
+  ACHIEVEMENT_RARITIES,
+  CATEGORY_LABELS,
+  RARITY_LABELS,
+} from '../shared/gamification/catalog';
+import type { AchievementBadge, StudyGoalProfile, UserProfile } from '../types';
+import { MedalGrid } from './MedalGrid';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface ProfileViewProps {
   user: UserProfile;
   profiles: StudyGoalProfile[];
   theme: 'light' | 'dark';
+  achievements?: AchievementBadge[];
   focus?: 'subscription' | null;
   onToggleTheme: () => void;
   onUserUpdated: (user: UserProfile) => void;
   onProfilesChanged: () => void;
+  onAchievementsChanged?: (achievements: AchievementBadge[]) => void;
 }
 
 const CARD =
@@ -24,10 +37,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   user,
   profiles,
   theme,
+  achievements = [],
   focus,
   onToggleTheme,
   onUserUpdated,
   onProfilesChanged,
+  onAchievementsChanged,
 }) => {
   const repos = getRepositories();
   const subscriptionRef = useRef<HTMLElement>(null);
@@ -39,11 +54,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [busy, setBusy] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [album, setAlbum] = useState(achievements);
+  const [albumFilters, setAlbumFilters] = useState<AchievementFilterState>(
+    DEFAULT_ACHIEVEMENT_FILTERS,
+  );
+  const [albumFeedback, setAlbumFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     setDisplayName(user.displayName || '');
     setDailyGoal(user.dailyGoal);
   }, [user.displayName, user.dailyGoal]);
+
+  useEffect(() => {
+    setAlbum(achievements);
+  }, [achievements]);
 
   useEffect(() => {
     if (focus === 'subscription') subscriptionRef.current?.scrollIntoView({ block: 'start' });
@@ -57,6 +81,39 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase())
     .join('');
+
+  const handleTogglePin = async (badgeKey: string) => {
+    const badge = album.find((entry) => entry.badgeKey === badgeKey);
+    if (!badge || badge.unlocked === false) return;
+
+    const pinnedKeys = album
+      .filter((entry) => entry.pinned === true)
+      .map((entry) => entry.badgeKey);
+    const nextKeys = badge.pinned
+      ? pinnedKeys.filter((key) => key !== badgeKey)
+      : [...pinnedKeys, badgeKey];
+    if (nextKeys.length > 3) {
+      setAlbumFeedback('Você pode fixar no máximo 3 medalhas.');
+      return;
+    }
+
+    setBusy(true);
+    setAlbumFeedback(null);
+    try {
+      const updated = await repos.gamification.setPinnedAchievements(user.id, {
+        badgeKeys: nextKeys,
+      });
+      setAlbum(updated);
+      onAchievementsChanged?.(updated);
+      setAlbumFeedback('Medalhas fixadas atualizadas.');
+    } catch (error) {
+      setAlbumFeedback(
+        error instanceof Error ? error.message : 'Não foi possível atualizar as medalhas fixadas.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleActivateProfile = async (id: string) => {
     setBusy(true);
@@ -361,6 +418,109 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <Plus className="w-3.5 h-3.5" /> Adicionar
             </button>
           </form>
+        </section>
+
+        <section
+          className={`${CARD} space-y-4 lg:col-span-2`}
+          aria-labelledby="profile-medals-title"
+        >
+          <div>
+            <h2
+              id="profile-medals-title"
+              className="text-base font-semibold text-slate-900 dark:text-slate-100"
+            >
+              Álbum de medalhas
+            </h2>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Fixe até 3 medalhas para exibir na comunidade.
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className={LABEL}>
+              Categoria
+              <select
+                aria-label="Filtrar medalhas por categoria"
+                className={INPUT}
+                value={albumFilters.category}
+                onChange={(event) =>
+                  setAlbumFilters((current) => ({
+                    ...current,
+                    category: event.target.value as AchievementFilterState['category'],
+                  }))
+                }
+              >
+                <option value="all">Todas</option>
+                {ACHIEVEMENT_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>
+                    {CATEGORY_LABELS[category]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={LABEL}>
+              Raridade
+              <select
+                aria-label="Filtrar medalhas por raridade"
+                className={INPUT}
+                value={albumFilters.rarity}
+                onChange={(event) =>
+                  setAlbumFilters((current) => ({
+                    ...current,
+                    rarity: event.target.value as AchievementFilterState['rarity'],
+                  }))
+                }
+              >
+                <option value="all">Todas</option>
+                {ACHIEVEMENT_RARITIES.map((rarity) => (
+                  <option key={rarity} value={rarity}>
+                    {RARITY_LABELS[rarity]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={LABEL}>
+              Estado
+              <select
+                aria-label="Filtrar medalhas por estado"
+                className={INPUT}
+                value={albumFilters.status}
+                onChange={(event) =>
+                  setAlbumFilters((current) => ({
+                    ...current,
+                    status: event.target.value as AchievementFilterState['status'],
+                  }))
+                }
+              >
+                <option value="all">Todas</option>
+                <option value="unlocked">Desbloqueadas</option>
+                <option value="locked">Bloqueadas</option>
+              </select>
+            </label>
+          </div>
+
+          <div aria-live="polite" className="min-h-4 text-xs">
+            {albumFeedback ? (
+              <p
+                role={albumFeedback.includes('máximo') ? 'alert' : 'status'}
+                className={
+                  albumFeedback.includes('máximo')
+                    ? 'text-red-600 dark:text-red-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                }
+              >
+                {albumFeedback}
+              </p>
+            ) : null}
+          </div>
+
+          <MedalGrid
+            badges={album}
+            variant="album"
+            filters={albumFilters}
+            onTogglePin={(badgeKey) => void handleTogglePin(badgeKey)}
+            busy={busy}
+          />
         </section>
 
         <section
