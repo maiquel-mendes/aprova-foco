@@ -33,8 +33,74 @@ export const PROVIDER_BASE_URLS: AiProviderBaseUrlPreset[] = [
     router: false,
   },
   {
+    label: 'DeepSeek',
+    value: 'https://api.deepseek.com/v1',
+    kind: 'openai_compatible',
+    router: false,
+  },
+  {
+    label: 'OpenCode Zen',
+    value: 'https://opencode.ai/zen/v1',
+    kind: 'openai_compatible',
+    router: true,
+  },
+  {
+    label: 'xAI',
+    value: 'https://api.x.ai/v1',
+    kind: 'openai_compatible',
+    router: false,
+  },
+  {
+    label: 'Together AI',
+    value: 'https://api.together.xyz/v1',
+    kind: 'openai_compatible',
+    router: false,
+  },
+  {
+    label: 'Fireworks AI',
+    value: 'https://api.fireworks.ai/inference/v1',
+    kind: 'openai_compatible',
+    router: false,
+  },
+  {
+    label: 'Moonshot (Kimi)',
+    value: 'https://api.moonshot.ai/v1',
+    kind: 'openai_compatible',
+    router: false,
+  },
+  {
+    label: 'DashScope (Qwen)',
+    value: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    kind: 'openai_compatible',
+    router: false,
+  },
+  {
+    label: 'NVIDIA NIM',
+    value: 'https://integrate.api.nvidia.com/v1',
+    kind: 'openai_compatible',
+    router: false,
+  },
+  {
+    label: 'Hugging Face (router)',
+    value: 'https://router.huggingface.co/v1',
+    kind: 'openai_compatible',
+    router: true,
+  },
+  {
     label: 'Ollama local',
     value: 'http://127.0.0.1:11434/v1',
+    kind: 'openai_compatible',
+    router: false,
+  },
+  {
+    label: 'LM Studio local',
+    value: 'http://127.0.0.1:1234/v1',
+    kind: 'openai_compatible',
+    router: false,
+  },
+  {
+    label: 'vLLM local',
+    value: 'http://127.0.0.1:8000/v1',
     kind: 'openai_compatible',
     router: false,
   },
@@ -181,6 +247,120 @@ export const PROVIDER_PRESETS: AiProviderPreset[] = [
     router: true,
     suggestedApplications: ['questoes', 'chat'],
   },
+  // Provedores/gateways que o OpenCode conecta com uma única credencial. Todos
+  // falam Chat Completions ou Gemini, protocolos já suportados pelo roteador.
+  {
+    id: 'opencode',
+    label: 'OpenCode Zen',
+    kind: 'openai_compatible',
+    baseUrl: 'https://opencode.ai/zen/v1',
+    models: ['deepseek-v4.1-flash', 'kimi-k3', 'qwen3.8-flash'],
+    requiresApiKey: true,
+    router: true,
+    suggestedApplications: ['questoes', 'chat', 'pdf'],
+  },
+  {
+    id: 'xai',
+    label: 'xAI (Grok)',
+    kind: 'openai_compatible',
+    baseUrl: 'https://api.x.ai/v1',
+    models: ['grok-4', 'grok-3', 'grok-3-mini'],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'together',
+    label: 'Together AI',
+    kind: 'openai_compatible',
+    baseUrl: 'https://api.together.xyz/v1',
+    models: [
+      'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+      'deepseek-ai/DeepSeek-V3',
+      'Qwen/Qwen3-235B-A22B-Instruct-2507',
+    ],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'fireworks',
+    label: 'Fireworks AI',
+    kind: 'openai_compatible',
+    baseUrl: 'https://api.fireworks.ai/inference/v1',
+    models: [
+      'accounts/fireworks/models/llama-v3p3-70b-instruct',
+      'accounts/fireworks/models/qwen3-235b-a22b',
+      'accounts/fireworks/models/deepseek-v3p1',
+    ],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'moonshot',
+    label: 'Moonshot (Kimi)',
+    kind: 'openai_compatible',
+    baseUrl: 'https://api.moonshot.ai/v1',
+    models: ['kimi-k2', 'moonshot-v1-8k'],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'dashscope',
+    label: 'DashScope (Qwen)',
+    kind: 'openai_compatible',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    models: ['qwen-plus', 'qwen-turbo', 'qwen3-coder-plus'],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'nvidia',
+    label: 'NVIDIA NIM',
+    kind: 'openai_compatible',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    models: ['meta/llama-3.3-70b-instruct', 'deepseek-ai/deepseek-r1', 'qwen/qwen3-235b-a22b'],
+    requiresApiKey: true,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'huggingface',
+    label: 'Hugging Face (router)',
+    kind: 'openai_compatible',
+    baseUrl: 'https://router.huggingface.co/v1',
+    models: [
+      'deepseek-ai/DeepSeek-V3',
+      'Qwen/Qwen3-Coder-480B-A35B-Instruct',
+      'meta-llama/Llama-3.3-70B-Instruct',
+    ],
+    requiresApiKey: true,
+    router: true,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'lmstudio',
+    label: 'LM Studio local',
+    kind: 'openai_compatible',
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    models: [],
+    requiresApiKey: false,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
+  {
+    id: 'vllm',
+    label: 'vLLM local',
+    kind: 'openai_compatible',
+    baseUrl: 'http://127.0.0.1:8000/v1',
+    models: [],
+    requiresApiKey: false,
+    router: false,
+    suggestedApplications: ['questoes', 'chat'],
+  },
 ];
 
 /** Busca um preset pelo id. */
@@ -297,8 +477,12 @@ function parseApiKey(raw: unknown): string | null {
 /** Normaliza e valida o payload administrativo; a chave é write-only. */
 export function normalizeProviderInput(
   raw: unknown,
-  options: { forcedSlug?: string; requireApiKey?: boolean } = {},
-): { input: AiProviderMutation; apiKey: string | null } {
+  options: {
+    forcedSlug?: string;
+    requireApiKey?: boolean;
+    allowClearApiKey?: boolean;
+  } = {},
+): { input: AiProviderMutation; apiKey: string | null; clearApiKey: boolean } {
   if (!raw || typeof raw !== 'object') {
     throw new Error('Dados do provedor inválidos.');
   }
@@ -349,8 +533,18 @@ export function normalizeProviderInput(
     );
   }
 
-  // A chave é obrigatória apenas quando o preset (ou a regra geral) a exige.
-  const requiresKey = preset ? preset.requiresApiKey : (options.requireApiKey ?? true);
+  // `apiKey: null` explícito é a única forma de remover a credencial cifrada;
+  // ausência de campo continua significando "manter a atual" (Q2).
+  const clearApiKey = options.allowClearApiKey === true && data['apiKey'] === null;
+  // A criação exige chave quando o preset a exige; em edições, o chamador sinaliza
+  // `requireApiKey: false` porque a credencial cifrada já está gravada.
+  const requiresKey = clearApiKey
+    ? false
+    : preset
+      ? options.requireApiKey === false
+        ? false
+        : preset.requiresApiKey
+      : (options.requireApiKey ?? true);
   const apiKey = parseApiKey(data['apiKey']);
   if (requiresKey && !apiKey) {
     throw new Error('Cole a chave de API antes de salvar o provedor.');
@@ -392,6 +586,7 @@ export function normalizeProviderInput(
       maxOutputTokens: clampInt(data['maxOutputTokens'], 16384, 16, 65536),
     },
     apiKey,
+    clearApiKey,
   };
 }
 

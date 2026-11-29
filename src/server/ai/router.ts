@@ -66,6 +66,7 @@ function envProvider(): AiProviderItem {
     model: DEFAULT_MODEL,
     baseUrl: null,
     preset: null,
+    secretRef: 'GEMINI_API_KEY',
     applications: [],
     keyHint: null,
     tier: 'free',

@@ -85,6 +85,8 @@ const safeProvider = {
   kind: 'openai_compatible',
   model: 'llama-3.1-8b-instant',
   baseUrl: 'https://api.groq.com/openai/v1',
+  preset: 'groq',
+  secretRef: 'GEMINI_API_KEY',
   keyHint: '•••• A1B2',
   apiKeyCiphertext: 'ciphertext-que-nunca-deve-sair-da-api',
   tier: 'free',
@@ -174,6 +176,8 @@ describe('rotas administrativas de provedores de IA', () => {
     expect(JSON.stringify(payload)).not.toContain('ciphertext-que-nunca-deve-sair-da-api');
     expect(payload.providers[0].keyHint).toBe('•••• A1B2');
     expect(payload.providers[0].configured).toBe(true);
+    // O nome da variável legado é metadado (não segredo): a UI copia só ele.
+    expect(payload.providers[0].secretRef).toBe('GEMINI_API_KEY');
 
     const created = await fetch(`${baseUrl}/api/v1/admin/providers`, {
       method: 'POST',

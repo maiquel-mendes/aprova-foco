@@ -162,6 +162,8 @@ export interface AiProviderItem {
   baseUrl: string | null;
   /** Preset comum usado quando o provedor foi criado a partir de um predefinido (ex.: "openrouter", "ollama"). */
   preset: string | null;
+  /** Legado: nome da variável de ambiente usada como credencial. Nunca é um segredo. */
+  secretRef: string | null;
   /** Aplicações atendidas por este provedor. Vazio = atende qualquer aplicação. */
   applications: string[];
   /** Pista não reversível para o admin reconhecer a chave salva (ex.: "•••• abcd"). */

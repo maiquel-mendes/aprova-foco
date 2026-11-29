@@ -10,12 +10,19 @@ import type {
   AiProviderTier,
 } from '../types';
 
+export type AiProviderQueueRole = 'principal' | 'backup';
+
 interface AiProviderFormModalProps {
   open: boolean;
   initial: AiProviderItem | null;
+  initialRole?: AiProviderQueueRole;
+  /** Abre o formulário já com um preset autoconfigurável selecionado. */
+  initialPreset?: string | null;
   presets: AiProviderPresets | null;
+  /** Erro do salvamento no servidor; aparece dentro do modal, acima do banner da view. */
+  saveError?: string | null;
   busy?: boolean;
-  onSave: (payload: AiProviderMutation) => void;
+  onSave: (payload: AiProviderMutation, role: AiProviderQueueRole) => void;
   onDiscoverModels: (input: {
     kind: AiProviderKind;
     baseUrl?: string | null;
@@ -30,12 +37,14 @@ interface FormState {
   presetId: string | null;
   kind: AiProviderKind;
   model: string;
+  applicationsText: string;
   baseUrl: string;
   apiKey: string;
   tier: AiProviderTier;
   priority: number;
   enabled: boolean;
   isRouter: boolean;
+  role: AiProviderQueueRole;
   timeoutMs: number;
   maxOutputTokens: number;
 }
@@ -45,18 +54,25 @@ const EMPTY_FORM: FormState = {
   presetId: null,
   kind: 'openai_compatible',
   model: '',
+  applicationsText: '',
   baseUrl: '',
   apiKey: '',
   tier: 'free',
   priority: 0,
   enabled: true,
   isRouter: false,
+  role: 'backup',
   timeoutMs: 20000,
   maxOutputTokens: 16384,
 };
 
 const INPUT_CLASS =
   'w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400';
+const HELP_CLASS = 'block text-[11px] leading-snug text-slate-500 dark:text-slate-400';
+const SECTION_CLASS = 'space-y-4 rounded-lg border border-slate-200 dark:border-slate-800 p-4';
+const SECTION_TITLE_CLASS =
+  'text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400';
+const LABEL_CLASS = 'block text-xs font-semibold text-slate-600 dark:text-slate-300';
 
 function slugify(value: string): string {
   return value
@@ -69,10 +85,57 @@ function slugify(value: string): string {
     .replace(/-+$/g, '');
 }
 
+function parseApplications(value: string): string[] {
+  return [
+    ...new Set(
+      value
+        .split(',')
+        .map((entry) => entry.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+/**
+ * Assinatura do cache de descoberta: a chave nunca vira índice de Map. O digest
+ * é local, temporário e não é gravado, logado nem devolvido.
+ */
+async function discoverySignature(input: {
+  kind: AiProviderKind;
+  baseUrl: string;
+  preset: string | null;
+  apiKey: string;
+}): Promise<string> {
+  const raw = `${input.kind}|${input.baseUrl}|${input.preset ?? ''}|${input.apiKey}`;
+  try {
+    if (globalThis.crypto?.subtle) {
+      const digest = await globalThis.crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(raw),
+      );
+      return Array.from(new Uint8Array(digest))
+        .slice(0, 16)
+        .map((byte) => byte.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // Sem Web Crypto, o hash abaixo ainda evita guardar a chave em claro.
+  }
+  let hash = 2166136261;
+  for (let index = 0; index < raw.length; index += 1) {
+    hash ^= raw.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+
 export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
   open,
   initial,
+  initialRole = 'backup',
+  initialPreset = null,
   presets,
+  saveError = null,
   busy = false,
   onSave,
   onDiscoverModels,
@@ -117,7 +180,12 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
         setError('Escolha um provedor comum ou informe a URL base da API antes de buscar modelos.');
         return;
       }
-      const signature = `${form.kind}|${form.baseUrl.trim()}|${form.presetId ?? ''}|${key}`;
+      const signature = await discoverySignature({
+        kind: form.kind,
+        baseUrl: form.baseUrl.trim(),
+        preset: form.presetId,
+        apiKey: key,
+      });
       const cached = discoveryCache.current.get(signature);
       if (cached) {
         setDiscoveredModels(cached);
@@ -151,11 +219,13 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
             );
           }
         }
-      } catch (err: any) {
+      } catch (err) {
         if (seq === discoverySeq.current) {
           setDiscoveredModels([]);
           setError(
-            err?.message || 'Não foi possível buscar os modelos. Digite o modelo manualmente.',
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível buscar os modelos. Digite o modelo manualmente.',
           );
         }
       } finally {
@@ -179,6 +249,7 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
       baseUrl: preset.baseUrl ?? '',
       model: preset.models[0] ?? prev.model,
       isRouter: preset.router ?? prev.isRouter,
+      applicationsText: prev.applicationsText.trim() || preset.suggestedApplications.join(', '),
     }));
     setDiscoveredModels([]);
     setDiscoverySource(null);
@@ -199,20 +270,24 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
       return;
     }
     setError(null);
-    onSave({
-      displayName: form.displayName.trim(),
-      kind: form.kind,
-      model: form.model.trim(),
-      baseUrl: form.kind === 'openai_compatible' ? form.baseUrl.trim() : null,
-      preset: form.presetId ?? null,
-      ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
-      tier: form.tier,
-      priority: form.priority,
-      enabled: form.enabled,
-      isRouter: form.isRouter,
-      timeoutMs: form.timeoutMs,
-      maxOutputTokens: form.maxOutputTokens,
-    });
+    onSave(
+      {
+        displayName: form.displayName.trim(),
+        kind: form.kind,
+        model: form.model.trim(),
+        baseUrl: form.kind === 'openai_compatible' ? form.baseUrl.trim() : null,
+        preset: form.presetId ?? null,
+        applications: parseApplications(form.applicationsText),
+        ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
+        tier: form.tier,
+        priority: form.priority,
+        enabled: form.enabled,
+        isRouter: form.isRouter,
+        timeoutMs: form.timeoutMs,
+        maxOutputTokens: form.maxOutputTokens,
+      },
+      form.role,
+    );
   };
 
   const titleId = useId();
@@ -236,19 +311,46 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
         presetId: preset?.id ?? null,
         kind: initial.kind,
         model: initial.model,
+        applicationsText: initial.applications.join(', '),
         baseUrl: initial.baseUrl || '',
         apiKey: '',
         tier: initial.tier,
         priority: initial.priority,
         enabled: initial.enabled,
         isRouter: initial.isRouter,
+        role: initialRole,
         timeoutMs: initial.timeoutMs,
         maxOutputTokens: initial.maxOutputTokens,
       });
     } else {
-      setForm({ ...EMPTY_FORM });
+      const preset = initialPreset
+        ? (presetList.find((item) => item.id === initialPreset) ?? null)
+        : null;
+      setForm(
+        preset
+          ? {
+              ...EMPTY_FORM,
+              role: initialRole,
+              displayName: preset.label,
+              presetId: preset.id,
+              kind: preset.kind,
+              baseUrl: preset.baseUrl ?? '',
+              model: preset.models[0] ?? '',
+              isRouter: preset.router,
+              applicationsText: preset.suggestedApplications.join(', '),
+            }
+          : { ...EMPTY_FORM, role: initialRole },
+      );
     }
-  }, [open, initial, presetList]);
+  }, [open, initial, initialRole, initialPreset, presetList]);
+
+  // Ao fechar, nenhuma assinatura de descoberta (nem o digest da chave) permanece.
+  useEffect(() => {
+    if (open) return;
+    discoveryCache.current.clear();
+    discoveryInFlight.current.clear();
+    discoverySeq.current += 1;
+  }, [open]);
 
   const slug = useMemo(() => slugify(form.displayName), [form.displayName]);
 
@@ -264,7 +366,7 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
       <form
         ref={containerRef}
         onSubmit={handleSubmit}
-        className="max-h-[90vh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl"
+        className="max-h-[90vh] w-full max-w-3xl space-y-5 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -272,9 +374,8 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
               {initial ? 'Editar provedor de IA' : 'Novo provedor de IA'}
             </h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              {initial
-                ? 'A chave salva não é exibida. Deixe em branco para manter a atual.'
-                : 'Escolha um provedor comum e cole a chave; provedores sem chave (ex.: Ollama) não exigem API key.'}
+              A chave é gravada cifrada e nunca volta em uma resposta. Deixe em branco para manter a
+              atual.
             </p>
           </div>
           <button
@@ -288,16 +389,12 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
           </button>
         </div>
 
-        {/* 1. Provedor (preset comum) */}
-        <section className="space-y-4 rounded-lg border border-slate-200 dark:border-slate-800 p-4">
-          <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            1. Provedor
-          </h4>
+        {/* 1. Identidade */}
+        <section className={SECTION_CLASS}>
+          <h4 className={SECTION_TITLE_CLASS}>1. Identidade</h4>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Provedor comum (preset)
-              </span>
+              <span className={LABEL_CLASS}>Provedor comum (preset)</span>
               <select
                 value={form.presetId ?? ''}
                 onChange={(e) => handlePresetChange(e.target.value)}
@@ -312,15 +409,13 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
                   </option>
                 ))}
               </select>
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                O provedor define o tipo, URL base e modelos sugeridos.
+              <span className={HELP_CLASS}>
+                O provedor define tipo, URL base e modelos sugeridos.
                 {presetList.length === 0 && ' (carregando predefinições…)'}
               </span>
             </label>
             <label className="block space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Nome de exibição
-              </span>
+              <span className={LABEL_CLASS}>Nome de exibição</span>
               <input
                 value={form.displayName}
                 onChange={(e) => setForm((prev) => ({ ...prev, displayName: e.target.value }))}
@@ -328,60 +423,103 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
                 className={INPUT_CLASS}
               />
             </label>
-            <div className="space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Identificador gerado automaticamente
-              </span>
+            <div className="space-y-1.5 sm:col-span-2">
+              <span className={LABEL_CLASS}>Identificador gerado automaticamente</span>
               <div className={`${INPUT_CLASS} font-mono-num text-slate-500 dark:text-slate-400`}>
                 {slug || '—'}
               </div>
+              <span className={HELP_CLASS}>
+                O slug é definido no servidor e não pode ser editado.
+              </span>
             </div>
           </div>
         </section>
 
-        {/* 2. Conexão com a API */}
-        <section className="space-y-4 rounded-lg border border-slate-200 dark:border-slate-800 p-4">
-          <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            2. Conexão com a API
-          </h4>
-
-          {!activePreset && (
-            <label className="block space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Tipo de provedor
-              </span>
-              <select
-                value={form.kind}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, kind: e.target.value as AiProviderKind }))
-                }
-                className={INPUT_CLASS}
-              >
-                <option value="gemini">Gemini (SDK oficial)</option>
-                <option value="openai_compatible">Compatível com OpenAI / agregador</option>
-              </select>
-            </label>
-          )}
-
-          {activePreset ? (
-            <div className="space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Tipo de provedor
-              </span>
-              <div className={INPUT_CLASS}>
-                {activePreset.kind === 'gemini' ? 'Gemini (SDK oficial)' : 'OpenAI compatível'}
+        {/* 2. Modelo e atendimento */}
+        <section className={SECTION_CLASS}>
+          <h4 className={SECTION_TITLE_CLASS}>2. Modelo e atendimento</h4>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {!activePreset && (
+              <label className="block space-y-1.5">
+                <span className={LABEL_CLASS}>Tipo de provedor</span>
+                <select
+                  value={form.kind}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, kind: e.target.value as AiProviderKind }))
+                  }
+                  className={INPUT_CLASS}
+                >
+                  <option value="gemini">Gemini (SDK oficial)</option>
+                  <option value="openai_compatible">Compatível com OpenAI / agregador</option>
+                </select>
+              </label>
+            )}
+            {activePreset && (
+              <div className="space-y-1.5">
+                <span className={LABEL_CLASS}>Tipo de provedor</span>
+                <div className={INPUT_CLASS}>
+                  {activePreset.kind === 'gemini' ? 'Gemini (SDK oficial)' : 'OpenAI compatível'}
+                </div>
+                <span className={HELP_CLASS}>Definido pelo preset: {activePreset.label}</span>
               </div>
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                Definido pelo preset: {activePreset.label}
+            )}
+            <label className="block space-y-1.5">
+              <span className={LABEL_CLASS}>Modelo</span>
+              <input
+                value={form.model}
+                onChange={(e) => setForm((prev) => ({ ...prev, model: e.target.value }))}
+                list="ai-provider-model-options"
+                placeholder="Selecione um modelo descoberto ou digite manualmente"
+                className={INPUT_CLASS}
+              />
+              <datalist id="ai-provider-model-options">
+                {allModelOptions.map((model) => (
+                  <option key={model} value={model} />
+                ))}
+              </datalist>
+              <span className={HELP_CLASS}>
+                {discoveredModels.length > 0
+                  ? `${discoveredModels.length} modelos em ${discoverySource || 'esta API'}. Escolha acima ou digite manualmente.`
+                  : presetModelOptions.length > 0
+                    ? 'Modelos sugeridos pelo preset; use “Buscar modelos” para atualizar a lista.'
+                    : 'Se a busca falhar, digite o identificador do modelo manualmente.'}
               </span>
-            </div>
-          ) : null}
+            </label>
+            <label className="block space-y-1.5">
+              <span className={LABEL_CLASS}>Aplicações atendidas</span>
+              <input
+                value={form.applicationsText}
+                onChange={(e) => setForm((prev) => ({ ...prev, applicationsText: e.target.value }))}
+                placeholder="questoes, pdf, chat"
+                className={`${INPUT_CLASS} font-mono-num`}
+              />
+              <span className={HELP_CLASS}>
+                Lista separada por vírgulas. Vazio = atende qualquer geração do app.
+              </span>
+            </label>
+          </div>
+          <label className="flex cursor-pointer items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={form.isRouter}
+              onChange={(e) => setForm((prev) => ({ ...prev, isRouter: e.target.checked }))}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-blue-600"
+            />
+            <span>
+              Este provedor atende chamadas de roteamento de outros provedores (agregador).
+              <span className={HELP_CLASS}>
+                Agregadores normalmente oferecem vários modelos em uma única credencial.
+              </span>
+            </span>
+          </label>
+        </section>
 
+        {/* 3. Conexão e limites */}
+        <section className={SECTION_CLASS}>
+          <h4 className={SECTION_TITLE_CLASS}>3. Conexão e limites</h4>
           {form.kind === 'openai_compatible' && !activePreset && (
             <label className="block space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                URL base da API
-              </span>
+              <span className={LABEL_CLASS}>URL base da API</span>
               <input
                 type="text"
                 value={form.baseUrl}
@@ -390,27 +528,57 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
                 placeholder="https://openrouter.ai/api/v1"
                 className={`${INPUT_CLASS} font-mono-num`}
               />
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                URL completa (HTTPS público, Ollama local ou loopback liberado no servidor).
+              <span className={HELP_CLASS}>
+                HTTPS público em caminho de API seguro, Ollama local ou loopback com caminho seguro.
+                O servidor revalida a URL antes de salvar e antes de cada chamada.
               </span>
             </label>
           )}
-          {activePreset && activePreset.baseUrl && (
+          {activePreset?.baseUrl && (
             <div className="space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                URL base da API
-              </span>
+              <span className={LABEL_CLASS}>URL base da API</span>
               <div className={`${INPUT_CLASS} font-mono-num text-slate-500 dark:text-slate-400`}>
                 {activePreset.baseUrl}
               </div>
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                Vem do preset selecionado.
-              </span>
+              <span className={HELP_CLASS}>Vem do preset selecionado.</span>
             </div>
           )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block space-y-1.5">
+              <span className={LABEL_CLASS}>Timeout (ms)</span>
+              <input
+                type="number"
+                min={2000}
+                max={120000}
+                step={1000}
+                value={form.timeoutMs}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, timeoutMs: Number(e.target.value) }))
+                }
+                className={INPUT_CLASS}
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className={LABEL_CLASS}>Máximo de tokens de saída</span>
+              <input
+                type="number"
+                min={16}
+                max={65536}
+                value={form.maxOutputTokens}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, maxOutputTokens: Number(e.target.value) }))
+                }
+                className={INPUT_CLASS}
+              />
+            </label>
+          </div>
+        </section>
 
+        {/* 4. Credencial */}
+        <section className={SECTION_CLASS}>
+          <h4 className={SECTION_TITLE_CLASS}>4. Credencial</h4>
           <label className="block space-y-1.5">
-            <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <span className={LABEL_CLASS}>
               Chave de API {initial && '(deixe em branco para manter a atual)'}
               {!requiresKey && ' — opcional'}
             </span>
@@ -451,73 +619,41 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
             </div>
             {initial?.configured && (
               <span className="block text-[11px] text-emerald-700 dark:text-emerald-400">
-                Chave salva: {initial.keyHint || 'configurada'}
+                Chave salva{capturedHint(initial)}. Ela não é exibida nem devolvida pela API.
               </span>
             )}
-            {!requiresKey && !form.apiKey && !initial && (
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                Este provedor não exige chave; o campo fica vazio.
+            {initial?.secretRef && (
+              <span className={HELP_CLASS}>
+                Variável legada associada: {initial.secretRef}. Use “Chaves e credenciais” para
+                copiar o nome ou remover a chave cifrada.
               </span>
             )}
           </label>
         </section>
 
-        {/* 3. Modelo e ajustes */}
-        <section className="space-y-4 rounded-lg border border-slate-200 dark:border-slate-800 p-4">
-          <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            3. Modelo e ajustes
-          </h4>
-          <label className="block space-y-1.5">
-            <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Modelo
-            </span>
-            {allModelOptions.length > 0 && (
-              <select
-                aria-label="Modelos disponíveis"
-                value={allModelOptions.includes(form.model) ? form.model : ''}
-                onChange={(e) => {
-                  if (e.target.value) setForm((prev) => ({ ...prev, model: e.target.value }));
-                }}
-                className={INPUT_CLASS}
-              >
-                <option value="">Selecione um modelo da lista…</option>
-                {allModelOptions.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
-              </select>
-            )}
-            <input
-              value={form.model}
-              onChange={(e) => setForm((prev) => ({ ...prev, model: e.target.value }))}
-              list="ai-provider-model-options"
-              placeholder="Selecione um modelo descoberto ou digite manualmente"
-              className={INPUT_CLASS}
-            />
-            <datalist id="ai-provider-model-options">
-              {allModelOptions.map((model) => (
-                <option key={model} value={model} />
-              ))}
-            </datalist>
-            {discoveredModels.length > 0 && (
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                {discoveredModels.length} modelos disponíveis em {discoverySource || 'esta API'}.
-                Escolha na lista acima ou digite manualmente.
-              </span>
-            )}
-            {presetModelOptions.length > 0 && discoveredModels.length === 0 && (
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                Modelos sugeridos pelo preset.
-              </span>
-            )}
-          </label>
-
+        {/* 5. Papel na fila */}
+        <section className={SECTION_CLASS}>
+          <h4 className={SECTION_TITLE_CLASS}>5. Papel na fila</h4>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Categoria
+              <span className={LABEL_CLASS}>Papel</span>
+              <select
+                value={form.role}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, role: e.target.value as AiProviderQueueRole }))
+                }
+                className={INPUT_CLASS}
+              >
+                <option value="backup">Modelo de backup</option>
+                <option value="principal">Modelo principal</option>
+              </select>
+              <span className={HELP_CLASS}>
+                “Principal” move o provedor para o início do próprio tier; a preferência por
+                gratuitos continua valendo.
               </span>
+            </label>
+            <label className="block space-y-1.5">
+              <span className={LABEL_CLASS}>Categoria</span>
               <select
                 value={form.tier}
                 onChange={(e) =>
@@ -530,9 +666,7 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
               </select>
             </label>
             <label className="block space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Prioridade dentro da categoria
-              </span>
+              <span className={LABEL_CLASS}>Prioridade dentro da categoria</span>
               <input
                 type="number"
                 min={0}
@@ -541,42 +675,12 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
                 onChange={(e) => setForm((prev) => ({ ...prev, priority: Number(e.target.value) }))}
                 className={INPUT_CLASS}
               />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Timeout (ms)
+              <span className={HELP_CLASS}>
+                A ordem exibida na área de IA é a ordem efetiva; editar a posição na lista é mais
+                simples que alterar este número.
               </span>
-              <input
-                type="number"
-                min={2000}
-                max={120000}
-                step={1000}
-                value={form.timeoutMs}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, timeoutMs: Number(e.target.value) }))
-                }
-                className={INPUT_CLASS}
-              />
             </label>
-            <label className="block space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Máximo de tokens de saída
-              </span>
-              <input
-                type="number"
-                min={16}
-                max={65536}
-                value={form.maxOutputTokens}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, maxOutputTokens: Number(e.target.value) }))
-                }
-                className={INPUT_CLASS}
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap gap-4">
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+            <label className="flex cursor-pointer items-center gap-2 self-end pb-2 text-sm text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
                 checked={form.enabled}
@@ -585,21 +689,15 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
               />
               Habilitado no roteador
             </label>
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={form.isRouter}
-                onChange={(e) => setForm((prev) => ({ ...prev, isRouter: e.target.checked }))}
-                className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-              />
-              É agregador (roteia vários modelos)
-            </label>
           </div>
         </section>
 
-        {error && (
-          <p className="rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-sm text-red-700 dark:text-red-300">
-            {error}
+        {(error || saveError) && (
+          <p
+            role="alert"
+            className="rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-sm text-red-700 dark:text-red-300"
+          >
+            {error || saveError}
           </p>
         )}
 
@@ -625,3 +723,7 @@ export const AiProviderFormModal: React.FC<AiProviderFormModalProps> = ({
     </div>
   );
 };
+
+function capturedHint(provider: AiProviderItem): string {
+  return provider.keyHint ? ` · termina em ${provider.keyHint}` : '';
+}

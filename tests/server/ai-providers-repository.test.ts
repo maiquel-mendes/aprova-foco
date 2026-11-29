@@ -90,6 +90,46 @@ describe('repositório de provedores de IA em PGlite', () => {
     expect(decryptProviderKey(rotated.apiKeyCiphertext || null)).toBe('sk-chave-rotacionada-987');
   });
 
+  it('edita sem reexigir chave um provedor criado por preset que exige credencial', async () => {
+    const groq = {
+      ...input('Groq Com Chave'),
+      preset: 'groq',
+      kind: 'openai_compatible',
+      model: 'llama-3.3-70b-versatile',
+      baseUrl: null,
+    } as const;
+    const created = await pgCreateAiProvider(groq);
+    expect(created.preset).toBe('groq');
+    expect(created.configured).toBe(true);
+
+    // A exigência continua valendo na criação.
+    await expect(pgCreateAiProvider({ ...groq, apiKey: '' })).rejects.toThrow(/Cole a chave/);
+
+    const disabled = await pgUpdateAiProvider(created.id, { enabled: false });
+    expect(disabled.enabled).toBe(false);
+    expect(disabled.keyHint).toBe(created.keyHint);
+    expect(disabled.apiKeyCiphertext).toBe(created.apiKeyCiphertext);
+
+    const renamed = await pgUpdateAiProvider(created.id, { displayName: 'Groq Renomeado' });
+    expect(renamed.displayName).toBe('Groq Renomeado');
+    expect(renamed.configured).toBe(true);
+    expect(renamed.keyHint).toBe(created.keyHint);
+    expect(renamed.apiKeyCiphertext).toBe(created.apiKeyCiphertext);
+  });
+
+  it('remove a chave cifrada com apiKey: null e preserva o secretRef legado', async () => {
+    const created = await pgCreateAiProvider(input('Com Chave Temporaria'));
+    expect(created.configured).toBe(true);
+
+    const cleared = await pgUpdateAiProvider(created.id, { apiKey: null });
+
+    expect(cleared.configured).toBe(false);
+    expect(cleared.apiKeyCiphertext).toBeNull();
+    expect(cleared.keyHint).toBeNull();
+    expect(cleared.secretRef).toBe('GEMINI_API_KEY');
+    expect(JSON.stringify(cleared)).not.toContain('sk-chave-de-teste-1234567890');
+  });
+
   it('marca como não configurado se o secret de criptografia mudar', async () => {
     const created = await pgCreateAiProvider(input('Temporario'));
     process.env.AI_PROVIDER_ENCRYPTION_SECRET = 'outro-secret-com-32-caracteres-ou-mais';

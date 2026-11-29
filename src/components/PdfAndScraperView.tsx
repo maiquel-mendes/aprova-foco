@@ -1,6 +1,4 @@
 import {
-  ArrowDown,
-  ArrowUp,
   Bot,
   CheckCircle2,
   FileCheck2,
@@ -9,7 +7,6 @@ import {
   Loader2,
   type LucideIcon,
   Pencil,
-  Play,
   Plus,
   PlusCircle,
   ScrollText,
@@ -25,10 +22,6 @@ import { getRepositories } from '../repositories';
 import type { QuestionMutationPayload } from '../repositories/contracts';
 import type {
   AdminUserItem,
-  AiProviderItem,
-  AiProviderMutation,
-  AiProviderPresets,
-  AiProviderTestResult,
   DetectedPdfMetadata,
   PdfImportHistory,
   QuestionItem,
@@ -37,7 +30,6 @@ import type {
   UserProfile,
   UserRole,
 } from '../types';
-import { AiProviderFormModal } from './AiProviderFormModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { type QuestionFormInitial, QuestionFormModal } from './QuestionFormModal';
 import { QuestionReviewPanel } from './QuestionReviewPanel';
@@ -88,7 +80,7 @@ const PDF_SUBJECTS = [
   'Contabilidade Pública',
 ];
 
-type EditorialMode = 'pdf' | 'scraper' | 'review' | 'users' | 'providers';
+type EditorialMode = 'pdf' | 'scraper' | 'review' | 'users';
 
 interface EditorialNavItem {
   key: EditorialMode;
@@ -142,13 +134,6 @@ const EDITORIAL_NAV_GROUPS: {
         description: 'Papéis, acessos e convites',
         icon: Users,
       },
-      {
-        key: 'providers',
-        shortLabel: 'Providers',
-        label: 'Provedores de IA',
-        description: 'Modelos, fallback e testes de conexão',
-        icon: Bot,
-      },
     ],
   },
 ];
@@ -170,10 +155,6 @@ const EDITORIAL_HEADINGS: Record<EditorialMode, { title: string; subtitle: strin
   users: {
     title: 'Usuários e Permissões',
     subtitle: 'Veja contas, altere papéis e mantenha o acesso editorial sob controle.',
-  },
-  providers: {
-    title: 'Provedores de IA',
-    subtitle: 'Configure modelos e agregadores, ordene o fallback com preferência por gratuitos.',
   },
 };
 
@@ -213,12 +194,15 @@ interface PdfAndScraperViewProps {
   user: UserProfile;
   onUserUpdated: (user: UserProfile) => void;
   onQuestionsAdded: () => void;
+  /** Atalho para a área dedicada "Configurações > IA" (somente admin). */
+  onOpenAiSettings: () => void;
 }
 
 export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   user,
   onUserUpdated,
   onQuestionsAdded,
+  onOpenAiSettings,
 }) => {
   const repos = getRepositories();
   const userRole = user.role;
@@ -302,60 +286,15 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   const [adminUsers, setAdminUsers] = useState<AdminUserItem[]>([]);
   const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null);
 
-  // Admin AI Providers states
-  const [aiProviders, setAiProviders] = useState<AiProviderItem[]>([]);
-  const [providerPresets, setProviderPresets] = useState<AiProviderPresets | null>(null);
-  const [providerModalOpen, setProviderModalOpen] = useState(false);
-  const [editingProvider, setEditingProvider] = useState<AiProviderItem | null>(null);
-  const [providerBusy, setProviderBusy] = useState(false);
-  const [testingProviderId, setTestingProviderId] = useState<string | null>(null);
-  const [providerDeleteTarget, setProviderDeleteTarget] = useState<AiProviderItem | null>(null);
-  const [providerLoadError, setProviderLoadError] = useState<string | null>(null);
-  const [loadingProviders, setLoadingProviders] = useState(false);
-
   // Trava por ação: evita que um segundo clique dispare outra requisição cara
   // antes do React atualizar o estado de "busy".
   const actionLocks = useRef(new Set<string>());
-  const runExclusive = useCallback(
-    async <T,>(key: string, action: () => Promise<T>): Promise<T | undefined> => {
-      if (actionLocks.current.has(key)) return undefined;
-      actionLocks.current.add(key);
-      try {
-        return await action();
-      } finally {
-        actionLocks.current.delete(key);
-      }
-    },
-    [],
-  );
 
   useEffect(() => {
     if (!isAdmin && mode !== 'pdf') {
       setMode('pdf');
     }
   }, [isAdmin, mode]);
-
-  const loadProviders = useCallback(async () => {
-    if (!user) return;
-    return runExclusive('providers:load', async () => {
-      setLoadingProviders(true);
-      try {
-        const [providers, presets] = await Promise.all([
-          repos.aiProviders.list(),
-          repos.aiProviders.presets(),
-        ]);
-        setAiProviders(providers);
-        setProviderPresets(presets);
-        setProviderLoadError(null);
-      } catch (err: any) {
-        setProviderLoadError(
-          err?.message || 'Não foi possível carregar os provedores. A migração foi aplicada?',
-        );
-      } finally {
-        setLoadingProviders(false);
-      }
-    });
-  }, [user, repos, runExclusive]);
 
   const loadMetadata = useCallback(async () => {
     try {
@@ -379,8 +318,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
   useEffect(() => {
     loadMetadata();
-    loadProviders();
-  }, [loadMetadata, loadProviders]);
+  }, [loadMetadata]);
 
   const markManual = (field: string) => {
     setManualMeta((prev) => ({ ...prev, [field]: true }));
@@ -816,112 +754,6 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     }
   };
 
-  const openProviderModal = async (provider: AiProviderItem | null) => {
-    setEditingProvider(provider);
-    setErrorMsg(null);
-    if (!providerPresets) {
-      await loadProviders();
-    }
-    setProviderModalOpen(true);
-  };
-
-  const handleDiscoverProviderModels = (input: {
-    kind: 'gemini' | 'openai_compatible';
-    baseUrl?: string | null;
-    preset?: string | null;
-    apiKey: string;
-  }) => repos.aiProviders.discoverModels(input);
-
-  const handleSaveProvider = async (payload: AiProviderMutation) => {
-    await runExclusive('providers:save', async () => {
-      setProviderBusy(true);
-      setErrorMsg(null);
-      try {
-        if (editingProvider) {
-          await repos.aiProviders.update(editingProvider.id, payload);
-          setStatusMsg(`Provedor "${payload.displayName}" atualizado.`);
-        } else {
-          await repos.aiProviders.create(payload);
-          setStatusMsg(`Provedor "${payload.displayName}" adicionado.`);
-        }
-        setProviderModalOpen(false);
-        setEditingProvider(null);
-        await loadProviders();
-      } catch (err: any) {
-        setErrorMsg(err?.message || 'Erro ao salvar provedor de IA.');
-      } finally {
-        setProviderBusy(false);
-      }
-    });
-  };
-
-  const handleDeleteProvider = async () => {
-    if (!providerDeleteTarget) return;
-    await runExclusive('providers:delete', async () => {
-      setProviderBusy(true);
-      setErrorMsg(null);
-      try {
-        await repos.aiProviders.delete(providerDeleteTarget.id);
-        setStatusMsg(`Provedor "${providerDeleteTarget.displayName}" removido.`);
-        setProviderDeleteTarget(null);
-        await loadProviders();
-      } catch (err: any) {
-        setErrorMsg(err?.message || 'Erro ao excluir provedor de IA.');
-      } finally {
-        setProviderBusy(false);
-      }
-    });
-  };
-
-  const handleTestProvider = async (provider: AiProviderItem) => {
-    await runExclusive(`providers:test:${provider.id}`, async () => {
-      setTestingProviderId(provider.id);
-      setErrorMsg(null);
-      setStatusMsg(null);
-      try {
-        const result: AiProviderTestResult = await repos.aiProviders.test(provider.id);
-        if (result.ok) {
-          setStatusMsg(
-            `Conexão OK com ${provider.displayName}: ${result.model} respondeu em ${result.latencyMs} ms.`,
-          );
-        } else {
-          setErrorMsg(`${provider.displayName}: ${result.error || 'falha no teste de conexão.'}`);
-        }
-        await loadProviders();
-      } catch (err: any) {
-        setErrorMsg(err?.message || 'Erro ao testar conexão do provedor.');
-      } finally {
-        setTestingProviderId(null);
-      }
-    });
-  };
-
-  const handleMoveProvider = async (index: number, direction: -1 | 1) => {
-    const target = index + direction;
-    if (target < 0 || target >= aiProviders.length) return;
-    const sourceProvider = aiProviders[index];
-    const targetProvider = aiProviders[target];
-    if (!sourceProvider || !targetProvider) return;
-    await runExclusive('providers:reorder', async () => {
-      const reordered = [...aiProviders];
-      const sourceItem = reordered[index];
-      const targetItem = reordered[target];
-      if (!sourceItem || !targetItem) return;
-      reordered[index] = targetItem;
-      reordered[target] = sourceItem;
-      setAiProviders(reordered);
-      setErrorMsg(null);
-      try {
-        await repos.aiProviders.reorder(reordered.map((provider) => provider!.id));
-        setStatusMsg('Ordem de fallback atualizada.');
-      } catch (err: any) {
-        setErrorMsg(err?.message || 'Erro ao reordenar provedores.');
-      } finally {
-        await loadProviders();
-      }
-    });
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -936,16 +768,29 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           </p>
         </div>
 
-        {mode === 'pdf' && (
-          <button
-            type="button"
-            onClick={() => setManualModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap self-start"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Nova Questão Manual
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAiSettings}
+              title="Abrir Configurações > IA"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Bot className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              Configurar IA
+            </button>
+          )}
+          {mode === 'pdf' && (
+            <button
+              type="button"
+              onClick={() => setManualModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Nova Questão Manual
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-col gap-6 lg:flex-row">
@@ -1930,220 +1775,6 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                 )}
               </section>
             </div>
-          ) : mode === 'providers' && isAdmin ? (
-            <div className="space-y-6">
-              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                      Provedores e ordem de fallback ({aiProviders.length})
-                    </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                      Gratuitos são tentados primeiro; dentro da mesma categoria, a menor prioridade
-                      vem antes. As chaves são criptografadas no banco e nunca exibidas.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={providerBusy || loadingProviders}
-                    onClick={() => openProviderModal(null)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Novo provedor
-                  </button>
-                </div>
-
-                {loadingProviders && (
-                  <div className="mt-4 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                    <Loader2 className="w-4 h-4 animate-spin" /> Carregando provedores...
-                  </div>
-                )}
-
-                {providerLoadError && (
-                  <div className="mt-4 flex flex-col gap-2 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-sm text-red-700 dark:text-red-300 sm:flex-row sm:items-center sm:justify-between">
-                    <span>{providerLoadError}</span>
-                    <button
-                      type="button"
-                      disabled={loadingProviders}
-                      onClick={loadProviders}
-                      className="self-start rounded-md border border-red-300 dark:border-red-800 px-3 py-1 text-xs font-semibold hover:bg-red-100 dark:hover:bg-red-900/40 disabled:opacity-50 cursor-pointer"
-                    >
-                      Tentar novamente
-                    </button>
-                  </div>
-                )}
-
-                {!loadingProviders && aiProviders.length === 0 && !providerLoadError ? (
-                  <div className="mt-5 flex flex-col items-center gap-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 px-4 py-10 text-center">
-                    <Bot className="w-6 h-6 text-slate-400" />
-                    <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                      Nenhum provedor cadastrado
-                    </p>
-                    <p className="max-w-md text-xs text-slate-500 dark:text-slate-400">
-                      Cadastre um provedor com a chave de API para habilitar o roteador com fallback
-                      e preferência por modelos gratuitos.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="mt-5 overflow-x-auto">
-                    <table className="w-full min-w-[1000px] text-sm text-left">
-                      <thead className="text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                        <tr>
-                          <th className="py-2.5 pr-4">Ordem</th>
-                          <th className="py-2.5 pr-4">Provedor</th>
-                          <th className="py-2.5 pr-4">Modelo</th>
-                          <th className="py-2.5 pr-4">Categoria</th>
-                          <th className="py-2.5 pr-4">Chave</th>
-                          <th className="py-2.5 pr-4">Último teste</th>
-                          <th className="py-2.5 text-right">Ações</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {aiProviders.map((provider, index) => (
-                          <tr key={provider.id}>
-                            <td className="py-3 pr-4">
-                              <div className="flex items-center gap-1">
-                                <span className="font-mono-num font-semibold text-slate-700 dark:text-slate-200">
-                                  {index + 1}
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={index === 0 || providerBusy}
-                                  onClick={() => handleMoveProvider(index, -1)}
-                                  aria-label={`Subir ${provider.displayName}`}
-                                  className="p-1 text-slate-400 hover:text-blue-600 disabled:opacity-30 cursor-pointer"
-                                >
-                                  <ArrowUp className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={index === aiProviders.length - 1 || providerBusy}
-                                  onClick={() => handleMoveProvider(index, 1)}
-                                  aria-label={`Descer ${provider.displayName}`}
-                                  className="p-1 text-slate-400 hover:text-blue-600 disabled:opacity-30 cursor-pointer"
-                                >
-                                  <ArrowDown className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                            <td className="py-3 pr-4">
-                              <p className="font-medium text-slate-900 dark:text-slate-100">
-                                {provider.displayName}
-                              </p>
-                              <div className="mt-1 flex flex-wrap gap-1">
-                                <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                                  {provider.kind === 'gemini' ? 'Gemini SDK' : 'OpenAI compat.'}
-                                </span>
-                                {provider.isRouter && (
-                                  <span className="rounded bg-purple-100 dark:bg-purple-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-purple-700 dark:text-purple-300">
-                                    Agregador
-                                  </span>
-                                )}
-                                {!provider.enabled && (
-                                  <span className="rounded bg-amber-100 dark:bg-amber-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                                    Desabilitado
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="py-3 pr-4">
-                              <code className="font-mono-num text-xs text-slate-700 dark:text-slate-200">
-                                {provider.model}
-                              </code>
-                            </td>
-                            <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">
-                              {provider.tier === 'free' ? 'Gratuito' : 'Pago'}
-                              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                                prioridade {provider.priority}
-                              </span>
-                            </td>
-                            <td className="py-3 pr-4">
-                              {provider.configured ? (
-                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                                  <CheckCircle2 className="w-3.5 h-3.5" /> Chave configurada
-                                </span>
-                              ) : (
-                                <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-                                  Chave ausente
-                                </span>
-                              )}
-                              {provider.keyHint && (
-                                <span className="mt-1 block font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
-                                  {provider.keyHint}
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3 pr-4">
-                              {provider.lastTestStatus === 'ok' ? (
-                                <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                                  OK
-                                </span>
-                              ) : provider.lastTestStatus === 'error' ? (
-                                <span
-                                  className="text-xs font-semibold text-red-700 dark:text-red-400"
-                                  title={provider.lastTestError || undefined}
-                                >
-                                  Falhou
-                                </span>
-                              ) : (
-                                <span className="text-xs text-slate-500 dark:text-slate-400">
-                                  Não testado
-                                </span>
-                              )}
-                              {provider.lastTestedAt && (
-                                <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">
-                                  {new Date(provider.lastTestedAt).toLocaleString('pt-BR')}
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3">
-                              <div className="flex items-center justify-end gap-1">
-                                <button
-                                  type="button"
-                                  disabled={testingProviderId === provider.id || providerBusy}
-                                  onClick={() => handleTestProvider(provider)}
-                                  aria-label={`Testar conexão com ${provider.displayName}`}
-                                  title="Testar conexão"
-                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
-                                >
-                                  {testingProviderId === provider.id ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <Play className="w-3.5 h-3.5" />
-                                  )}
-                                  {testingProviderId === provider.id ? 'Testando' : 'Testar'}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={providerBusy}
-                                  onClick={() => openProviderModal(provider)}
-                                  aria-label={`Editar ${provider.displayName}`}
-                                  title="Editar"
-                                  className="p-1.5 text-slate-400 hover:text-blue-600 disabled:opacity-40 cursor-pointer"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={providerBusy}
-                                  onClick={() => setProviderDeleteTarget(provider)}
-                                  aria-label={`Excluir ${provider.displayName}`}
-                                  title="Excluir"
-                                  className="p-1.5 text-slate-400 hover:text-red-600 disabled:opacity-40 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-            </div>
           ) : isAdmin ? (
             <div className="space-y-6">
               <div className="grid md:grid-cols-3 gap-4">
@@ -2287,29 +1918,6 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         isBusy={deletingPdf}
         onConfirm={handleConfirmDeletePdf}
         onCancel={() => setPdfDeleteTarget(null)}
-      />
-
-      <AiProviderFormModal
-        open={providerModalOpen}
-        initial={editingProvider}
-        presets={providerPresets}
-        busy={providerBusy}
-        onSave={handleSaveProvider}
-        onDiscoverModels={handleDiscoverProviderModels}
-        onClose={() => {
-          setProviderModalOpen(false);
-          setEditingProvider(null);
-        }}
-      />
-
-      <ConfirmDialog
-        open={Boolean(providerDeleteTarget)}
-        title="Excluir Provedor de IA"
-        description={`Remover "${providerDeleteTarget?.displayName || ''}" da lista de fallback? A chave criptografada salva também será excluída.`}
-        confirmLabel="Excluir provedor"
-        isBusy={providerBusy}
-        onConfirm={handleDeleteProvider}
-        onCancel={() => setProviderDeleteTarget(null)}
       />
     </div>
   );
