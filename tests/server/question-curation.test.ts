@@ -1,11 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  AUTO_DEDUP_THRESHOLD_ENV,
+  autoDedupThreshold,
   buildQuestionWarnings,
   canonicalQuestionKey,
   canScoreQuestion,
   checkAnswerKeyDivergence,
+  DEDUP_SIMILARITY_THRESHOLD,
   normalizeQuestionText,
   normalizeSearchText,
+  questionSimilarity,
   sourceLabelFor,
   WARNING_CODES,
 } from '../../src/server/questions/curation.ts';
@@ -79,5 +83,36 @@ describe('regras puras de curadoria de questões', () => {
         confidence: 0.4,
       }),
     ).toContain(WARNING_CODES.LOW_CONFIDENCE);
+  });
+});
+
+describe('similaridade para duplicatas semânticas', () => {
+  const options = [
+    { key: 'A', text: 'Correta' },
+    { key: 'B', text: 'Incorreta' },
+  ];
+
+  it('detecta paráfrase leve e separa questões distintas', () => {
+    const original =
+      'Sobre os direitos fundamentais, assinale a alternativa correta sobre a proteção da dignidade da pessoa humana no ordenamento jurídico brasileiro.';
+    const paraphrase =
+      'Sobre os direitos fundamentais, assinale a alternativa correta a respeito da proteção da dignidade da pessoa humana no ordenamento jurídico brasileiro.';
+    const unrelated = 'Qual é a competência privativa da União para legislar sobre trânsito?';
+
+    expect(
+      questionSimilarity({ statement: original, options }, { statement: paraphrase, options }),
+    ).toBeGreaterThanOrEqual(DEDUP_SIMILARITY_THRESHOLD);
+    expect(
+      questionSimilarity({ statement: original, options }, { statement: unrelated, options }),
+    ).toBeLessThan(DEDUP_SIMILARITY_THRESHOLD);
+  });
+
+  it('mantém o auto-merge configurável dentro de limites seguros', () => {
+    expect(autoDedupThreshold()).toBe(0.97);
+    vi.stubEnv(AUTO_DEDUP_THRESHOLD_ENV, '0.5');
+    expect(autoDedupThreshold()).toBe(DEDUP_SIMILARITY_THRESHOLD);
+    vi.stubEnv(AUTO_DEDUP_THRESHOLD_ENV, '0.99');
+    expect(autoDedupThreshold()).toBe(0.99);
+    vi.unstubAllEnvs();
   });
 });

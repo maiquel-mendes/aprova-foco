@@ -14,9 +14,8 @@ vi.mock('../../src/server/db/client.ts', () => ({
 const testDb = await import('../helpers/test-db.ts').then((helper) => helper.createTestDb());
 state.db = testDb.db;
 const schema = await import('../../src/server/db/schema.ts');
-const { pgEnsureQuestionBatch } = await import(
-  '../../src/server/repositories/question-curation.ts'
-);
+const { pgDetectDuplicateCandidates, pgEnsureQuestionBatch, pgListDuplicateCandidates } =
+  await import('../../src/server/repositories/question-curation.ts');
 const { pgCommitPdfQuestions, pgSaveScrapedQuestions } = await import(
   '../../src/server/repositories/postgres.ts'
 );
@@ -180,5 +179,91 @@ describe('ingestão idempotente de origem e lote', () => {
 
     const result = parsePdfExtractionPayload(JSON.stringify(payload));
     expect(result.questions.map((q) => q.answerConfidence)).toEqual([0, 1]);
+  });
+
+  async function seedQuestion(user: { id: string }, code: string, statement: string) {
+    const [row] = await testDb.db
+      .insert(schema.questionsTable)
+      .values({
+        code,
+        board: 'Cebraspe',
+        career: 'Tribunais',
+        subject: 'Direito Constitucional',
+        topic: 'Direitos fundamentais',
+        organ: 'CEBRASPE',
+        year: 2025,
+        difficulty: 'Média',
+        statement,
+        optionsJson: [
+          { key: 'A', text: 'Correta' },
+          { key: 'B', text: 'Incorreta' },
+        ],
+        correctOption: 'A',
+        commentary: 'Comentário de teste.',
+        createdByUserId: user.id,
+      })
+      .returning();
+    return row!;
+  }
+
+  const originalStatement =
+    'A dignidade da pessoa humana é fundamento da República Federativa do Brasil e orienta a interpretação de toda a ordem jurídica nacional, inclusive as normas de direito constitucional e administrativo.';
+
+  it('enfileira paráfrase semântica para decisão humana', async () => {
+    const user = await seedUser();
+    const original = await seedQuestion(user, 'DUP-1', originalStatement);
+    const paraphrase =
+      'A dignidade da pessoa humana é o fundamento da República Federativa do Brasil e orienta a interpretação de toda a ordem jurídica nacional, inclusive as normas de direito constitucional e administrativo.';
+    const candidate = await seedQuestion(user, 'DUP-2', paraphrase);
+
+    const result = await pgDetectDuplicateCandidates({
+      questionIds: [candidate.id],
+      reviewerId: user.id,
+      autoThreshold: 0.999,
+    });
+
+    expect(result.pending).toBe(1);
+    expect(result.autoMerged).toBe(0);
+    expect(result.pairs[0]).toMatchObject({
+      questionId: original.id,
+      candidateId: candidate.id,
+      decision: 'pending',
+    });
+    expect(result.pairs[0]!.score).toBeGreaterThanOrEqual(0.85);
+    const [listed] = await pgListDuplicateCandidates();
+    expect(listed).toMatchObject({ questionCode: 'DUP-1', candidateCode: 'DUP-2' });
+    expect(listed!.questionStatement).toBe(originalStatement);
+    const rows = await testDb.db.select().from(schema.questionsTable);
+    expect(rows.find((row) => row.id === candidate.id)?.status).toBe('approved');
+  });
+
+  it('arquiva duplicata quase idêntica com auditoria', async () => {
+    const user = await seedUser();
+    const original = await seedQuestion(user, 'DUP-3', originalStatement);
+    const nearDuplicate =
+      'A dignidade da pessoa humana é fundamento da República Federativa do Brasil e orienta a interpretação de toda a ordem jurídica naciona, inclusive as normas de direito constitucional e administrativo.';
+    const candidate = await seedQuestion(user, 'DUP-4', nearDuplicate);
+
+    const result = await pgDetectDuplicateCandidates({
+      questionIds: [candidate.id],
+      reviewerId: user.id,
+    });
+
+    expect(result.autoMerged).toBe(1);
+    expect(result.pending).toBe(0);
+    expect(result.pairs[0]).toMatchObject({
+      questionId: original.id,
+      candidateId: candidate.id,
+      decision: 'merge',
+    });
+    const rows = await testDb.db.select().from(schema.questionsTable);
+    expect(rows.find((row) => row.id === candidate.id)?.status).toBe('archived');
+    expect(rows.find((row) => row.id === original.id)?.status).toBe('approved');
+    const reviews = await testDb.db.select().from(schema.questionReviewsTable);
+    expect(
+      reviews.filter(
+        (review) => review.questionId === candidate.id && review.decision === 'duplicate_merge',
+      ),
+    ).toHaveLength(1);
   });
 });

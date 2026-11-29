@@ -1,4 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { generateContent } = vi.hoisted(() => ({ generateContent: vi.fn() }));
+
+vi.mock('@google/genai', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@google/genai')>();
+  return {
+    ...actual,
+    GoogleGenAI: class {
+      models = { generateContent };
+    },
+  };
+});
+
 import {
   fetchOfficialPortalHtml,
   scrapeOfficialPortalQuestions,
@@ -250,5 +263,99 @@ describe('scrapeOfficialPortalQuestions', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe('scrapeOfficialPortalQuestions — sub-lotes e retry', () => {
+  const params = {
+    sourceName: 'Portal Oficial',
+    sourceUrl: 'https://www.cebraspe.org.br/concursos',
+    board: 'Cebraspe',
+    career: 'Tribunais',
+  };
+
+  function makeItem(index: number) {
+    return {
+      subject: 'Direito Constitucional',
+      topic: 'Direitos fundamentais',
+      organ: 'CEBRASPE',
+      difficulty: 'Média' as const,
+      questionType: 'multiple_choice' as const,
+      statement: `Questão ${index} sobre direitos fundamentais e garantias constitucionais.`,
+      options: [
+        { key: 'A', text: 'Correta' },
+        { key: 'B', text: 'Incorreta' },
+      ],
+      correctOption: 'A',
+      commentary: 'Comentário didático.',
+    };
+  }
+
+  function promptOf(call: unknown): string {
+    const arg = call as { contents?: unknown } | undefined;
+    return typeof arg?.contents === 'string' ? arg.contents : JSON.stringify(arg?.contents ?? '');
+  }
+
+  beforeEach(() => {
+    generateContent.mockReset();
+    // Chave fictícia apenas para selecionar o provedor Gemini mockado.
+    vi.stubEnv('GEMINI_API_KEY', 'chave-ficticia-de-teste');
+    vi.stubEnv('DATABASE_URL', '');
+    vi.stubEnv('SCRAPER_RETRY_BASE_MS', '0');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('gera em lotes de até 5 e descarta repetições da mesma coleta', async () => {
+    const firstBatch = Array.from({ length: 5 }, (_, index) => makeItem(index + 1));
+    firstBatch[4] = makeItem(1);
+    generateContent
+      .mockResolvedValueOnce({ text: JSON.stringify(firstBatch) })
+      .mockResolvedValueOnce({ text: JSON.stringify([makeItem(6)]) });
+
+    const result = await scrapeOfficialPortalQuestions(
+      { ...params, quantity: 6 },
+      fakeFetch([new Response('<html><body>Editais de concursos</body></html>')]),
+    );
+
+    expect(generateContent).toHaveBeenCalledTimes(2);
+    expect(promptOf(generateContent.mock.calls[0]![0])).toMatch(/exatamente 5 questões/);
+    expect(promptOf(generateContent.mock.calls[1]![0])).toMatch(/exatamente 1 questões/);
+    expect(result.questions).toHaveLength(5);
+    expect(result.metrics).toMatchObject({
+      found: 5,
+      duplicatesDiscarded: 1,
+      failed: 0,
+      retries: 0,
+      partial: false,
+    });
+  });
+
+  it('reduz o lote para 2 após timeouts e registra coleta parcial', async () => {
+    generateContent
+      .mockRejectedValueOnce(new Error('provider timeout'))
+      .mockRejectedValueOnce(new Error('provider timeout'))
+      .mockRejectedValueOnce(new Error('provider timeout'))
+      .mockResolvedValueOnce({
+        text: JSON.stringify([makeItem(1), makeItem(2)]),
+      });
+
+    const result = await scrapeOfficialPortalQuestions(
+      { ...params, quantity: 5 },
+      fakeFetch([new Response('<html><body>Editais de concursos</body></html>')]),
+    );
+
+    expect(generateContent).toHaveBeenCalledTimes(4);
+    expect(promptOf(generateContent.mock.calls[3]![0])).toMatch(/exatamente 2 questões/);
+    expect(result.questions).toHaveLength(2);
+    expect(result.metrics).toMatchObject({
+      found: 2,
+      failed: 3,
+      retries: 3,
+      partial: true,
+    });
+    expect(result.summary).toMatch(/Coleta parcial: 3 questões não geradas/);
   });
 });
