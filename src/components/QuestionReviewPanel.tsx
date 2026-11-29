@@ -18,6 +18,18 @@ interface ReviewItem {
   createdAt: string;
 }
 
+interface DuplicateItem {
+  id: string;
+  questionId: string;
+  candidateId: string;
+  questionCode: string;
+  candidateCode: string;
+  questionStatement: string;
+  candidateStatement: string;
+  score: number;
+  decision: string;
+}
+
 interface QuestionReviewPanelProps {
   onReviewed?: () => void;
 }
@@ -31,8 +43,10 @@ const WARNING_LABELS: Record<string, string> = {
 
 export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({ onReviewed }) => {
   const [items, setItems] = useState<ReviewItem[]>([]);
+  const [duplicates, setDuplicates] = useState<DuplicateItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [duplicateBusyId, setDuplicateBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
@@ -40,8 +54,12 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({ onRevi
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiFetch<{ items: ReviewItem[] }>('/api/v1/questions/review-queue');
+      const [data, duplicateData] = await Promise.all([
+        apiFetch<{ items: ReviewItem[] }>('/api/v1/questions/review-queue'),
+        apiFetch<{ items: DuplicateItem[] }>('/api/v1/questions/duplicates'),
+      ]);
       setItems(data.items || []);
+      setDuplicates(duplicateData.items || []);
       setSelectedIds(new Set());
       setMessage(null);
     } catch (err) {
@@ -93,6 +111,24 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({ onRevi
       setMessage(err instanceof Error ? err.message : 'Erro ao registrar decisão.');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const decideDuplicate = async (duplicate: DuplicateItem, decision: 'merge' | 'keep_both') => {
+    if (busyId || batchBusy || duplicateBusyId) return;
+    setDuplicateBusyId(duplicate.id);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/v1/questions/duplicates/${duplicate.id}/decide`, {
+        method: 'POST',
+        body: JSON.stringify({ decision }),
+      });
+      await load();
+      onReviewed?.();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Erro ao decidir duplicata.');
+    } finally {
+      setDuplicateBusyId(null);
     }
   };
 
@@ -344,6 +380,61 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({ onRevi
             })}
           </ul>
         </>
+      )}
+
+      {duplicates.length > 0 && (
+        <section className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/20 p-4 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+              Possíveis duplicatas ({duplicates.length})
+            </h3>
+            <p className="text-xs text-amber-800 dark:text-amber-300">
+              Similaridade calculada no mesmo escopo (banca, carreira e disciplina). Mesclar arquiva
+              a questão mais recente e registra a decisão na auditoria.
+            </p>
+          </div>
+          <ul className="space-y-3">
+            {duplicates.map((duplicate) => (
+              <li
+                key={duplicate.id}
+                className="rounded-lg border border-amber-200 dark:border-amber-900 bg-white dark:bg-slate-900 p-3 space-y-2"
+              >
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="rounded bg-amber-100 dark:bg-amber-950/60 px-1.5 py-0.5 font-semibold text-amber-800 dark:text-amber-200">
+                    {Math.round(duplicate.score * 100)}% similar
+                  </span>
+                  <span className="font-mono-num text-slate-600 dark:text-slate-300">
+                    {duplicate.questionCode} ↔ {duplicate.candidateCode}
+                  </span>
+                </div>
+                <p className="line-clamp-2 text-xs text-slate-700 dark:text-slate-200">
+                  <span className="font-semibold">Original:</span> {duplicate.questionStatement}
+                </p>
+                <p className="line-clamp-2 text-xs text-slate-700 dark:text-slate-200">
+                  <span className="font-semibold">Candidata:</span> {duplicate.candidateStatement}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={Boolean(busyId || batchBusy || duplicateBusyId)}
+                    onClick={() => void decideDuplicate(duplicate, 'merge')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" /> Mesclar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(busyId || batchBusy || duplicateBusyId)}
+                    onClick={() => void decideDuplicate(duplicate, 'keep_both')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" /> Manter ambas
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </section>
   );

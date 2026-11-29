@@ -25,6 +25,15 @@ import { API_RATE_LIMIT_RULES, createRateLimiter, createSessionRateLimiter } fro
 import { createV1Router } from './routes/v1.ts';
 import { scrapeMultipleSources, scrapeOfficialPortalQuestions } from './scraper.ts';
 
+/** Aborta o trabalho em andamento quando o cliente fecha a requisição. */
+function requestAbortController(res: import('express').Response): AbortController {
+  const controller = new AbortController();
+  res.once('close', () => {
+    if (!res.writableEnded) controller.abort();
+  });
+  return controller;
+}
+
 export interface ChatClientMeta {
   ws: WebSocket;
   room: string;
@@ -170,6 +179,7 @@ export function createAppServer(): AppServerBundle {
     requireRole('admin', 'editor'),
     uploadPdf,
     async (req: AuthRequest, res): Promise<void> => {
+      const abortController = requestAbortController(res);
       try {
         const uploaded = req.files as Record<string, Express.Multer.File[]> | undefined;
         const file = uploaded?.file?.[0];
@@ -196,16 +206,20 @@ export function createAppServer(): AppServerBundle {
             ? Math.trunc(yearValue)
             : new Date().getFullYear();
 
-        const result = await extractQuestionsFromPdf(file.buffer, {
-          title,
-          board,
-          career,
-          year,
-          subject,
-          topic,
-          answerKeyText: sanitizePromptData(String(req.body?.answerKeyText || ''), 8000),
-          answerKeyBuffer: answerKeyFile?.buffer,
-        });
+        const result = await extractQuestionsFromPdf(
+          file.buffer,
+          {
+            title,
+            board,
+            career,
+            year,
+            subject,
+            topic,
+            answerKeyText: sanitizePromptData(String(req.body?.answerKeyText || ''), 8000),
+            answerKeyBuffer: answerKeyFile?.buffer,
+          },
+          abortController.signal,
+        );
 
         res.json({
           fileName: file.originalname,
@@ -218,6 +232,10 @@ export function createAppServer(): AppServerBundle {
           extracted: result.questions,
         });
       } catch (error: unknown) {
+        if (abortController.signal.aborted) {
+          res.status(400).json({ error: 'Extração cancelada pelo usuário.' });
+          return;
+        }
         if (error instanceof PdfValidationError) {
           res.status(400).json({ error: error.message });
           return;
@@ -235,6 +253,7 @@ export function createAppServer(): AppServerBundle {
     requireAuth,
     requireRole('admin'),
     async (req: AuthRequest, res): Promise<void> => {
+      const abortController = requestAbortController(res);
       try {
         const body = req.body ?? {};
 
@@ -266,11 +285,12 @@ export function createAppServer(): AppServerBundle {
             return;
           }
 
-          const result = await scrapeMultipleSources(paramsList);
+          const result = await scrapeMultipleSources(paramsList, fetch, abortController.signal);
           res.json({
             mode: 'multiple',
             totalQuestions: result.totalQuestions,
             results: result.results,
+            cancelled: abortController.signal.aborted,
           });
           return;
         }
@@ -282,15 +302,20 @@ export function createAppServer(): AppServerBundle {
           return;
         }
 
-        const scrapeResult = await scrapeOfficialPortalQuestions({
-          sourceName: String(sourceName || 'Portal Oficial'),
-          sourceUrl: String(sourceUrl),
-          board: String(board),
-          career: String(career),
-          quantity: typeof body.quantity === 'number' && body.quantity > 0 ? body.quantity : 4,
-        });
+        const scrapeResult = await scrapeOfficialPortalQuestions(
+          {
+            sourceName: String(sourceName || 'Portal Oficial'),
+            sourceUrl: String(sourceUrl),
+            board: String(board),
+            career: String(career),
+            quantity: typeof body.quantity === 'number' && body.quantity > 0 ? body.quantity : 4,
+          },
+          fetch,
+          abortController.signal,
+        );
 
         res.json({
+          cancelled: abortController.signal.aborted,
           mode: 'single',
           sourceName: String(sourceName || 'Portal Oficial'),
           sourceUrl: String(sourceUrl),
@@ -298,8 +323,13 @@ export function createAppServer(): AppServerBundle {
           career: String(career),
           summary: scrapeResult.summary,
           questions: scrapeResult.questions,
+          metrics: scrapeResult.metrics,
         });
       } catch (error: any) {
+        if (abortController.signal.aborted) {
+          res.status(400).json({ error: 'Coleta cancelada pelo usuário.' });
+          return;
+        }
         console.error('Scrape job failed:', error);
         res.status(400).json({
           error: error?.message || 'Não foi possível concluir a coleta oficial.',
