@@ -2,9 +2,9 @@
 
 - **Autor:** PM
 - **Data:** 2026-11-29
-- **Status:** Proposta para implementação
-- **Fontes normativas:** `plans/gamificacao-medalhas-e-jogo-de-cards.md` (Aprovado com ajustes), `plans/adr-0016-gamificacao.rascunho.md` (decisões 1–3, 4, 5, 6, 10), parecer do CTO (teto 100/60, 12 medalhas, 3 fixadas, ranking fora).
-- **Entrega alvo:** branch própria de gamificação, aberta após a integração da curadoria. Processo padrão: branch + manifesto + REVIEW + `npm run agent:check`.
+- **Status:** Implementada
+- **Fontes normativas:** `plans/gamificacao-medalhas-e-jogo-de-cards.md` (Aprovado com ajustes), `docs/adr/0016-gamificacao-medalhas-e-arena-de-cards.md` (decisões 1–3, 4, 5, 6, 10), parecer do CTO (teto 100/60, 12 medalhas, 3 fixadas, ranking fora).
+- **Entrega:** `feat/gamificacao-medalhas-fase1`, empilhada sobre `feat/curadoria-dedup-scraping-otimizado`. Processo padrão: branch + manifesto + REVIEW + `npm run agent:check`.
 
 ---
 

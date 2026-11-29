@@ -1,10 +1,8 @@
 # 0016 — Gamificação: medalhas ilustradas, progresso e Arena de Cartas
 
-> **Rascunho do Arquiteto.** Ainda fora de `docs/adr/` porque a árvore está em uso pela branch de curadoria (ADR-0014: artefatos viajam com a branch da entrega). Mover para `docs/adr/0016-gamificacao-medalhas-e-arena-de-cards.md` quando a branch de gamificação abrir.
-
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 2026-11-28
-- **Relacionados:** [0001](./0001-backend-unico-better-auth.md), [0010](./0010-estado-aluno-offline.md), [0014](./0014-artefatos-entrega-por-branch.md), `../agents/00-contexto-projeto.md`, `../agents/01-arquiteto.md`, `../agents/05-security.md`, `../../plans/gamificacao-medalhas-e-jogo-de-cards.md`
+- **Relacionados:** [0001](./0001-backend-unico-better-auth.md), [0010](./0010-estado-aluno-offline.md), [0014](./0014-artefatos-entrega-por-branch.md), [contexto do projeto](../agents/00-contexto-projeto.md), [papel do Arquiteto](../agents/01-arquiteto.md), [regras de segurança](../agents/05-security.md), `../../plans/gamificacao-medalhas-e-jogo-de-cards.md`
 
 ---
 
