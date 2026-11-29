@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AiSettingsView } from './components/AiSettingsView';
+import { CardGameView } from './components/arena/CardGameView';
 import { CommunityView } from './components/CommunityView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -42,6 +43,7 @@ type ActiveSection =
   | 'settings'
   | 'dashboard'
   | 'exams'
+  | 'arena'
   | 'community'
   | 'profile';
 
@@ -309,6 +311,7 @@ function AppShell() {
       : []),
     { id: 'dashboard', label: 'Painel IA', shortLabel: 'Painel', icon: LayoutDashboard },
     { id: 'exams', label: 'Simulados', shortLabel: 'Simulados', icon: Timer },
+    { id: 'arena', label: 'Arena de Cartas', shortLabel: 'Arena', icon: Crown },
     { id: 'community', label: 'Comunidade', shortLabel: 'Fórum', icon: MessageSquare },
   ];
 
@@ -474,6 +477,8 @@ function AppShell() {
             rankingRefreshSignal={rankingRefreshSignal}
           />
         )}
+
+        {section === 'arena' && <CardGameView uid={sessionUser.uid} />}
 
         {section === 'community' && (
           <CommunityView

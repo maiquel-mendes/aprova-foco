@@ -27,6 +27,7 @@ import type {
   UserRole,
 } from '../../types.ts';
 import { getPgDb } from '../db/client.ts';
+import { finishCardGame, startCardGame } from '../gamification/card-game-service.ts';
 import {
   pgListGamificationAchievements,
   pgSetPinnedAchievements,
@@ -444,6 +445,8 @@ export class PostgresServerRepositoryAdapter {
     listAchievements: pgListGamificationAchievements,
     setPinnedAchievements: (uid: string, payload: PinnedAchievementsUpdate) =>
       pgSetPinnedAchievements(uid, payload.badgeKeys),
+    startCardGame,
+    finishCardGame,
   };
 }
 

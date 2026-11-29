@@ -428,6 +428,31 @@ export const achievementsTable = pgTable(
   (table) => [uniqueIndex('achievements_user_badge_idx').on(table.userId, table.badgeKey)],
 );
 
+export const cardGameRunsTable = pgTable(
+  'card_game_runs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => usersTable.id, { onDelete: 'cascade' }),
+    status: text('status').notNull().default('open'),
+    seed: text('seed').notNull(),
+    questionIds: uuid('question_ids').array().notNull(),
+    answers:
+      jsonb('answers').$type<
+        { questionId: string; optionKey: string; correct: boolean; multiplier: number }[]
+      >(),
+    correctCount: integer('correct_count'),
+    maxCombo: integer('max_combo'),
+    score: integer('score'),
+    xpAwarded: integer('xp_awarded').notNull().default(0),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('card_game_runs_finished_user_idx').on(table.finishedAt, table.userId)],
+);
+
 export const forumPostsTable = pgTable('forum_posts', {
   id: uuid('id').defaultRandom().primaryKey(),
   userId: uuid('user_id')

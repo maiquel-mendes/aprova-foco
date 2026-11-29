@@ -3,6 +3,7 @@ import { AuthRequest, requireAuth, requireRole } from '../../middleware/auth.ts'
 import type { AiProviderItem } from '../../types.ts';
 import { discoverProviderModels, generateWithFallback } from '../ai/router.ts';
 import { isGoogleSignInEnabled } from '../auth/index.ts';
+import * as arena from '../gamification/card-game-service.ts';
 import { PinLimitError } from '../gamification/service.ts';
 import { getPostgresServerRepositories } from '../repositories/PostgresRepository.ts';
 import {
@@ -110,6 +111,27 @@ export function createV1Router(): Router {
       res.status(400).json({ error: err?.message || 'Erro ao fixar medalhas.' });
     }
   });
+
+  router.post('/gamification/card-game/start', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      res.json(await arena.startCardGame(req.user!.uid));
+    } catch (err) {
+      const { status, body } = arena.errorResponse(err);
+      res.status(status).json(body);
+    }
+  });
+  router.post(
+    '/gamification/card-game/:runId/finish',
+    requireAuth,
+    async (req: AuthRequest, res) => {
+      try {
+        res.json(await arena.finishCardGame(req.user!.uid, String(req.params.runId), req.body));
+      } catch (err) {
+        const { status, body } = arena.errorResponse(err);
+        res.status(status).json(body);
+      }
+    },
+  );
 
   router.patch('/me/preferences', requireAuth, async (req: AuthRequest, res) => {
     try {

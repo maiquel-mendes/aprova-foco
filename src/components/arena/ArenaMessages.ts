@@ -1,0 +1,45 @@
+/** Textos pt-BR da Arena em um só lugar: estados curtos e sem jargão. */
+export const ARENA_COPY = {
+  eyebrow: 'Modo lúdico · 5 cartas',
+  title: 'Arena de Cartas',
+  subtitle: 'Treino relâmpago: acerte em sequência, suba o multiplicador e ganhe XP.',
+  rules: '5 questões aprovadas · até 60 XP por partida · gabarito só no fim',
+  start: 'Começar partida',
+  starting: 'Preparando cartas…',
+  emptyTitle: 'Baralho insuficiente',
+  emptyHint:
+    'São necessárias pelo menos 5 questões aprovadas para jogar. Volte depois de curar mais questões.',
+  playing: 'Escolha uma alternativa para virar a carta.',
+  answered: 'Resposta registrada. O gabarito aparece no fim.',
+  allAnswered: 'Todas as cartas foram respondidas. Envie para validar no servidor.',
+  next: 'Próxima carta',
+  finish: 'Validar partida',
+  finishing: 'Validando…',
+  card: 'Carta',
+  of: 'de',
+  chosen: 'Alternativa escolhida',
+  difficulty: 'Dificuldade',
+  combo: 'Combo',
+  comboIdle: 'Combo em disputa',
+  comboLive: 'Sequência aquecida — não perca o fôlego!',
+  resultTitle: 'Partida encerrada',
+  score: 'Pontuação',
+  hits: 'Acertos',
+  bestCombo: 'Maior combo',
+  xpEarned: 'XP ganho',
+  correct: 'Acertou',
+  wrong: 'Errou',
+  replay: 'Jogar de novo',
+  back: 'Voltar ao início',
+  ceiling: 'Teto de hoje',
+  remaining: 'restantes',
+  errorTitle: 'Não foi possível continuar',
+  errorHint: 'Tente de novo em instantes. Seus estudos normais seguem disponíveis.',
+  retry: 'Tentar de novo',
+  network: 'Falha de conexão com o servidor.',
+  waiting: 'Aguarde a validação do servidor.',
+} as const;
+
+export function xpText(awarded: number, remaining: number): string {
+  return `${awarded}/100 XP · ${remaining} ${ARENA_COPY.remaining}`;
+}

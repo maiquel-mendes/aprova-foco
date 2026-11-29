@@ -1,4 +1,9 @@
 import type {
+  CardGameFinishPayload,
+  CardGameRunResult,
+  CardGameStartResult,
+} from '../shared/gamification/arena';
+import type {
   AchievementBadge,
   AdminUserItem,
   AiProviderItem,
@@ -39,6 +44,12 @@ export interface IGamificationRepository {
     uid: string,
     payload: PinnedAchievementsUpdate,
   ): Promise<AchievementBadge[]>;
+  startCardGame(uid: string): Promise<CardGameStartResult>;
+  finishCardGame(
+    uid: string,
+    runId: string,
+    payload: CardGameFinishPayload,
+  ): Promise<CardGameRunResult>;
 }
 
 export interface AuthSessionUser {

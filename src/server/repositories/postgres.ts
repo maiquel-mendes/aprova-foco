@@ -211,7 +211,7 @@ async function awardAchievementIfMissing(
     });
 }
 
-async function addXpAndCheckStreak(
+export async function addXpAndCheckStreak(
   userId: string,
   xpDelta: number,
   executor: QueryExecutor = getPgDb(),
