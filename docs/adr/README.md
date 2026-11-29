@@ -19,6 +19,7 @@ Decisões de arquitetura e infraestrutura. Cada ADR é curto e registra contexto
 | [0013](./0013-loopback-com-caminho-seguro.md) | Loopback com caminho de API seguro | Aceito | 2026-11-28 |
 | [0014](./0014-artefatos-entrega-por-branch.md) | Artefatos de entrega em `docs/deliveries/<branch>/` | Proposto | 2026-11-28 |
 | [0015](./0015-gestao-provedores-ia.md) | Gestão de provedores de IA em área dedicada "Configurações > IA" | Aceito | 2026-11-28 |
+| [0016](./0016-gamificacao-medalhas-e-arena-de-cards.md) | Gamificação: medalhas ilustradas, progresso e Arena de Cartas | Proposto | 2026-11-28 |
 
 ## Convenção
 
