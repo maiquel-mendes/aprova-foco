@@ -43,6 +43,13 @@
       "when": 1795894167053,
       "tag": "0005_schema_sync_provider_apps_and_scrape_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795953240868,
+      "tag": "0006_gamification_medals",
+      "breakpoints": true
     }
   ]
 }

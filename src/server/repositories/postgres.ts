@@ -70,6 +70,8 @@ import {
   usersTable,
 } from '../db/schema.ts';
 import { ensurePostgresSeeded } from '../db/seed.ts';
+import { evaluateAchievements } from '../gamification/evaluator.ts';
+import { pgListPinnedAchievements } from '../gamification/service.ts';
 import {
   buildQuestionWarnings,
   canonicalQuestionKey,
@@ -255,6 +257,9 @@ async function addXpAndCheckStreak(
       executor,
     );
   }
+
+  // Mesma transação do XP: streak, tentativas, precisão, simulados e PDFs.
+  await evaluateAchievements(userId, { kind: 'streak' }, executor);
 
   return updated ? mapUser(updated) : null;
 }
@@ -2302,17 +2307,21 @@ export async function pgListForumPosts(): Promise<ForumPostItem[]> {
     .from(forumPostsTable)
     .orderBy(desc(forumPostsTable.createdAt))
     .limit(40);
-  return rows.map((r) => ({
-    id: r.id,
-    questionId: r.questionId,
-    subject: r.subject,
-    title: r.title,
-    body: r.body,
-    authorName: r.authorName,
-    upvotes: r.upvotes,
-    repliesJson: Array.isArray(r.repliesJson) ? r.repliesJson : [],
-    createdAt: r.createdAt.toISOString(),
-  }));
+  return Promise.all(
+    rows.map(async (r) => ({
+      id: r.id,
+      questionId: r.questionId,
+      subject: r.subject,
+      title: r.title,
+      body: r.body,
+      authorId: r.userId,
+      authorName: r.authorName,
+      pinnedAchievements: r.userId ? await pgListPinnedAchievements(r.userId) : [],
+      upvotes: r.upvotes,
+      repliesJson: Array.isArray(r.repliesJson) ? r.repliesJson : [],
+      createdAt: r.createdAt.toISOString(),
+    })),
+  );
 }
 
 export async function pgCreateForumPost(
@@ -2401,27 +2410,38 @@ export async function pgReplyForumPost(
 
 export async function pgUpvoteForumPost(postId: string): Promise<ForumPostItem> {
   const db = getPgDb();
-  const [updated] = await db
-    .update(forumPostsTable)
-    .set({
-      upvotes: sql`${forumPostsTable.upvotes} + 1`,
-      updatedAt: new Date(),
-    })
-    .where(eq(forumPostsTable.id, postId))
-    .returning();
-  if (!updated) throw new Error('Tópico não encontrado.');
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(forumPostsTable)
+      .set({
+        upvotes: sql`${forumPostsTable.upvotes} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(forumPostsTable.id, postId))
+      .returning();
+    if (!updated) throw new Error('Tópico não encontrado.');
 
-  return {
-    id: updated.id,
-    questionId: updated.questionId,
-    subject: updated.subject,
-    title: updated.title,
-    body: updated.body,
-    authorName: updated.authorName,
-    upvotes: updated.upvotes,
-    repliesJson: updated.repliesJson,
-    createdAt: updated.createdAt.toISOString(),
-  };
+    // O gatilho de comunidade premia o autor do tópico, nunca quem curtiu.
+    if (updated.userId) {
+      await evaluateAchievements(
+        updated.userId,
+        { kind: 'forum_upvote', authorId: updated.userId },
+        tx,
+      );
+    }
+
+    return {
+      id: updated.id,
+      questionId: updated.questionId,
+      subject: updated.subject,
+      title: updated.title,
+      body: updated.body,
+      authorName: updated.authorName,
+      upvotes: updated.upvotes,
+      repliesJson: updated.repliesJson,
+      createdAt: updated.createdAt.toISOString(),
+    };
+  });
 }
 
 export async function pgListChatMessages(room: string): Promise<ChatMessageItem[]> {

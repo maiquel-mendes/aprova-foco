@@ -421,6 +421,9 @@ export const achievementsTable = pgTable(
     title: text('title').notNull(),
     description: text('description').notNull(),
     unlockedAt: timestamp('unlocked_at', { withTimezone: true }).defaultNow().notNull(),
+    progress: integer('progress').notNull().default(0),
+    pinned: boolean('pinned').notNull().default(false),
+    seenAt: timestamp('seen_at', { withTimezone: true }),
   },
   (table) => [uniqueIndex('achievements_user_badge_idx').on(table.userId, table.badgeKey)],
 );

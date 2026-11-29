@@ -3,6 +3,7 @@ import { AuthRequest, requireAuth, requireRole } from '../../middleware/auth.ts'
 import type { AiProviderItem } from '../../types.ts';
 import { discoverProviderModels, generateWithFallback } from '../ai/router.ts';
 import { isGoogleSignInEnabled } from '../auth/index.ts';
+import { PinLimitError } from '../gamification/service.ts';
 import { getPostgresServerRepositories } from '../repositories/PostgresRepository.ts';
 import {
   pgApproveQuestionAnswer,
@@ -77,6 +78,36 @@ export function createV1Router(): Router {
       res.json(data);
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Erro ao sincronizar.' });
+    }
+  });
+
+  // --- Gamificação (medalhas) ---
+  router.get('/gamification/achievements', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const achievements = await repos.gamification.listAchievements(req.user!.uid);
+      res.json({ achievements });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Erro ao carregar medalhas.' });
+    }
+  });
+
+  router.put('/gamification/achievements/pinned', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const keys: unknown = req.body?.badgeKeys;
+      if (!Array.isArray(keys) || keys.some((key) => typeof key !== 'string')) {
+        res.status(400).json({ error: 'Informe uma lista válida de medalhas.' });
+        return;
+      }
+      const achievements = await repos.gamification.setPinnedAchievements(req.user!.uid, {
+        badgeKeys: keys,
+      });
+      res.json({ achievements });
+    } catch (err: any) {
+      if (err instanceof PinLimitError) {
+        res.status(409).json({ error: err.message });
+        return;
+      }
+      res.status(400).json({ error: err?.message || 'Erro ao fixar medalhas.' });
     }
   });
 

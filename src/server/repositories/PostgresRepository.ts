@@ -4,6 +4,7 @@ import type {
   IAiProvidersRepository,
   MockExamSubmitResult,
   PdfImportCommitPayload,
+  PinnedAchievementsUpdate,
   QuestionFilters,
   QuestionMutationPayload,
   UserPreferencesUpdate,
@@ -26,6 +27,10 @@ import type {
   UserRole,
 } from '../../types.ts';
 import { getPgDb } from '../db/client.ts';
+import {
+  pgListGamificationAchievements,
+  pgSetPinnedAchievements,
+} from '../gamification/service.ts';
 import {
   pgActivateStudyProfile,
   pgCommitPdfQuestions,
@@ -434,6 +439,11 @@ export class PostgresServerRepositoryAdapter {
     upvoteForumPost: pgUpvoteForumPost,
     listChatMessages: pgListChatMessages,
     saveChatMessage: pgSaveChatMessage,
+  };
+  readonly gamification = {
+    listAchievements: pgListGamificationAchievements,
+    setPinnedAchievements: (uid: string, payload: PinnedAchievementsUpdate) =>
+      pgSetPinnedAchievements(uid, payload.badgeKeys),
   };
 }
 
