@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { getPgDb } from '../db/client.ts';
 import {
   questionBatchesTable,
@@ -11,7 +11,13 @@ import {
   questionsTable,
   usersTable,
 } from '../db/schema.ts';
-import { canonicalQuestionKey, type QuestionStatus } from '../questions/curation.ts';
+import {
+  autoDedupThreshold,
+  canonicalQuestionKey,
+  DEDUP_SIMILARITY_THRESHOLD,
+  type QuestionStatus,
+  questionSimilarity,
+} from '../questions/curation.ts';
 
 const clamp = (value: unknown, fallback: string, min: number, max: number) => {
   const text = String(value ?? '').trim();
@@ -375,10 +381,26 @@ export async function pgListDuplicateCandidates(limitCount = 50) {
     .where(eq(questionDuplicatesTable.decision, 'pending'))
     .orderBy(desc(questionDuplicatesTable.score))
     .limit(limit);
+  const ids = [...new Set(rows.flatMap((row) => [row.questionId, row.candidateId]))];
+  const questionRows = ids.length
+    ? await db
+        .select({
+          id: questionsTable.id,
+          code: questionsTable.code,
+          statement: questionsTable.statement,
+        })
+        .from(questionsTable)
+        .where(inArray(questionsTable.id, ids))
+    : [];
+  const byId = new Map(questionRows.map((row) => [row.id, row]));
   return rows.map((row) => ({
     id: row.id,
     questionId: row.questionId,
     candidateId: row.candidateId,
+    questionCode: byId.get(row.questionId)?.code ?? row.questionId,
+    candidateCode: byId.get(row.candidateId)?.code ?? row.candidateId,
+    questionStatement: byId.get(row.questionId)?.statement ?? '',
+    candidateStatement: byId.get(row.candidateId)?.statement ?? '',
     score: row.score,
     decision: row.decision,
   }));
@@ -430,4 +452,154 @@ export async function pgDecideDuplicate(
       .set({ decision, decidedBy: reviewerId })
       .where(eq(questionDuplicatesTable.id, duplicateId));
   });
+}
+
+export interface DuplicateDetectionResult {
+  pending: number;
+  autoMerged: number;
+  pairs: { id: string; questionId: string; candidateId: string; score: number; decision: string }[];
+}
+
+type DuplicateQuestionRow = {
+  id: string;
+  board: string;
+  career: string;
+  subject: string;
+  statement: string;
+  optionsJson: { key: string; text: string }[];
+  version: number;
+  status: string;
+};
+
+/**
+ * Segunda passada de dedup: similaridade por trigramas dentro do mesmo escopo
+ * (board/career/subject). Acima do limiar alto, o candidato recém-ingressado é
+ * arquivado com trilha em `question_reviews`/`question_revisions`; abaixo dele,
+ * o par fica `pending` para decisão humana. Nenhum schema novo é necessário.
+ */
+export async function pgDetectDuplicateCandidates(input: {
+  questionIds: string[];
+  reviewerId?: string | null;
+  threshold?: number;
+  autoThreshold?: number;
+  maxCandidatesPerQuestion?: number;
+}): Promise<DuplicateDetectionResult> {
+  const result: DuplicateDetectionResult = { pending: 0, autoMerged: 0, pairs: [] };
+  const ids = [...new Set(input.questionIds)].slice(0, 200);
+  if (ids.length === 0) return result;
+
+  const threshold = input.threshold ?? DEDUP_SIMILARITY_THRESHOLD;
+  const autoThreshold = input.autoThreshold ?? autoDedupThreshold();
+  const maxCandidates = Math.max(10, Math.min(250, input.maxCandidatesPerQuestion ?? 120));
+  const db = getPgDb();
+
+  await db.transaction(async (tx) => {
+    const insertedRows = await tx
+      .select({
+        id: questionsTable.id,
+        board: questionsTable.board,
+        career: questionsTable.career,
+        subject: questionsTable.subject,
+        statement: questionsTable.statement,
+        optionsJson: questionsTable.optionsJson,
+        version: questionsTable.version,
+        status: questionsTable.status,
+      })
+      .from(questionsTable)
+      .where(inArray(questionsTable.id, ids));
+    const insertionOrder = new Map(insertedRows.map((item, index) => [item.id, index]));
+
+    for (const row of insertedRows) {
+      if (row.status === 'archived') continue;
+      const scoped = await tx
+        .select({
+          id: questionsTable.id,
+          board: questionsTable.board,
+          career: questionsTable.career,
+          subject: questionsTable.subject,
+          statement: questionsTable.statement,
+          optionsJson: questionsTable.optionsJson,
+          version: questionsTable.version,
+          status: questionsTable.status,
+        })
+        .from(questionsTable)
+        .where(
+          and(
+            eq(questionsTable.board, row.board),
+            eq(questionsTable.career, row.career),
+            eq(questionsTable.subject, row.subject),
+            ne(questionsTable.id, row.id),
+            ne(questionsTable.status, 'archived'),
+          ),
+        )
+        .orderBy(desc(questionsTable.createdAt))
+        .limit(maxCandidates);
+
+      // Inclui as outras questões do mesmo lote, que também podem ser próximas.
+      const pool = new Map<string, DuplicateQuestionRow>();
+      for (const other of insertedRows) {
+        if (other.id !== row.id && other.status !== 'archived') pool.set(other.id, other);
+      }
+      for (const other of scoped) pool.set(other.id, other);
+
+      for (const other of pool.values()) {
+        const score = questionSimilarity(row, other);
+        if (score < threshold) continue;
+
+        // Questão já existente fora do lote é sempre a original. Quando ambas
+        // chegaram no mesmo lote, a primeira da ordem de inserção é a original;
+        // a recém-ingressada é arquivada no merge para preservar o histórico.
+        const otherOrder = insertionOrder.get(other.id);
+        const rowOrder = insertionOrder.get(row.id);
+        const original =
+          otherOrder !== undefined && rowOrder !== undefined && rowOrder < otherOrder ? row : other;
+        const originalId = original.id;
+        const candidateId = originalId === row.id ? other.id : row.id;
+        if (candidateId === originalId) continue;
+
+        const [saved] = await tx
+          .insert(questionDuplicatesTable)
+          .values({ questionId: originalId, candidateId, score })
+          .onConflictDoNothing()
+          .returning({ id: questionDuplicatesTable.id });
+        if (!saved) continue;
+
+        let decision = 'pending';
+        if (score >= autoThreshold && input.reviewerId) {
+          const [candidate] = await tx
+            .select({ version: questionsTable.version, status: questionsTable.status })
+            .from(questionsTable)
+            .where(eq(questionsTable.id, candidateId))
+            .limit(1);
+          if (candidate && candidate.status !== 'archived') {
+            await commitDecision(
+              tx,
+              candidateId,
+              input.reviewerId,
+              'duplicate_merge',
+              saved.id,
+              candidate.version,
+              { status: 'archived' },
+            );
+            await tx
+              .update(questionDuplicatesTable)
+              .set({ decision: 'merge', decidedBy: input.reviewerId })
+              .where(eq(questionDuplicatesTable.id, saved.id));
+            decision = 'merge';
+            result.autoMerged += 1;
+          }
+        }
+        if (decision === 'pending') result.pending += 1;
+        result.pairs.push({
+          id: saved.id,
+          questionId: originalId,
+          candidateId,
+          score,
+          decision,
+        });
+      }
+    }
+  });
+
+  return result;
 }

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applyAnswerKeyToQuestions,
   chunkPdfText,
+  dedupeKey,
   dedupeQuestions,
   mergeDetectedMetadata,
   parseAnswerKey,
@@ -151,6 +152,23 @@ describe('dedupeQuestions e mergeDetectedMetadata', () => {
     expect(result.duplicates).toBe(1);
   });
 
+  it('usa hash completo do enunciado e opções ordenadas na chave de dedupe', () => {
+    const prefix = 'enunciado '.repeat(40);
+    const left = dedupeKey(`${prefix} final A`, [
+      { key: 'C', text: 'Certo' },
+      { key: 'E', text: 'Errado' },
+    ]);
+    const right = dedupeKey(`${prefix} final B`, [
+      { key: 'C', text: 'Certo' },
+      { key: 'E', text: 'Errado' },
+    ]);
+    expect(left).toHaveLength(64);
+    expect(left).not.toBe(right);
+    expect(dedupeKey('Questão um', [{ text: 'A' }, { text: 'B' }])).toBe(
+      dedupeKey('Questão um', [{ text: 'B' }, { text: 'A' }]),
+    );
+  });
+
   it('prefere dados detectados a valores do formulário em caso de empate', () => {
     const result = mergeDetectedMetadata([
       { board: 'Cebraspe', year: '2023', subject: 'Direito Penal' },
@@ -163,9 +181,9 @@ describe('dedupeQuestions e mergeDetectedMetadata', () => {
 });
 
 describe('parsePdfExtractionPayload', () => {
-  it('aceita mais de 15 questões, limita opções e usa metadados detectados', () => {
+  it('aceita até 12 questões por trecho, limita opções e usa metadados detectados', () => {
     const payload = {
-      questions: Array.from({ length: 40 }, (_, index) => ({
+      questions: Array.from({ length: 12 }, (_, index) => ({
         ...questionPayload(index + 1),
         subject: '',
         options: [
@@ -190,7 +208,7 @@ describe('parsePdfExtractionPayload', () => {
     };
 
     const result = parsePdfExtractionPayload(JSON.stringify(payload));
-    expect(result.questions).toHaveLength(40);
+    expect(result.questions).toHaveLength(12);
     expect(result.questions[0]!.options).toHaveLength(5);
     expect(result.questions[0]!.subject).toBe('Direito Penal');
     expect(result.detected.board).toBe('FGV');
@@ -198,7 +216,7 @@ describe('parsePdfExtractionPayload', () => {
 
   it('rejeita resposta acima do limite por trecho', () => {
     const payload = {
-      questions: Array.from({ length: 41 }, (_, index) => questionPayload(index + 1)),
+      questions: Array.from({ length: 13 }, (_, index) => questionPayload(index + 1)),
       detectedMetadata: {},
     };
     expect(() => parsePdfExtractionPayload(JSON.stringify(payload))).toThrow(/excede o limite/);
@@ -210,7 +228,7 @@ describe('extractQuestionsFromPdf', () => {
     generateContent.mockReset();
   });
 
-  function mockAiResponse(count = 40) {
+  function mockAiResponse(count = 12) {
     generateContent.mockImplementation(async () => ({
       text: JSON.stringify({
         questions: Array.from({ length: count }, (_, index) => questionPayload(index + 1)),
@@ -228,7 +246,7 @@ describe('extractQuestionsFromPdf', () => {
     }));
   }
 
-  it('extrai 40 itens com texto local e aplica o gabarito informado', async () => {
+  it('extrai 12 itens por chamada com texto local e aplica o gabarito informado', async () => {
     mockAiResponse();
     const pdf = makePdf([
       'PROVA TRF-1 2024 - 40 ITENS',
@@ -248,7 +266,7 @@ describe('extractQuestionsFromPdf', () => {
     });
 
     expect(result.textLayerUsed).toBe(true);
-    expect(result.questions).toHaveLength(40);
+    expect(result.questions).toHaveLength(12);
     expect(result.answerKeySource).toBe('provided');
     expect(result.questions[0]!.correctOption).toBe('C');
     expect(result.questions[1]!.correctOption).toBe('E');
@@ -288,7 +306,7 @@ describe('extractQuestionsFromPdf', () => {
   });
 
   it('usa o PDF inteiro quando não há camada de texto', async () => {
-    mockAiResponse(20);
+    mockAiResponse(12);
     const result = await extractQuestionsFromPdf(makePdf([]), {
       title: 'Prova escaneada',
       board: 'FGV',

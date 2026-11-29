@@ -71,6 +71,59 @@ export function canonicalQuestionKey(statement: unknown, options: unknown): stri
   return createHash('sha256').update(payload).digest('hex');
 }
 
+/** Limiar para enviar um par à fila humana; configurável apenas o auto-merge. */
+export const DEDUP_SIMILARITY_THRESHOLD = 0.85;
+export const AUTO_DEDUP_THRESHOLD_ENV = 'AUTO_DEDUP_THRESHOLD';
+const AUTO_DEDUP_THRESHOLD_DEFAULT = 0.97;
+
+/** Auto-merge exige quase identidade; nunca abaixo do limiar da fila. */
+export function autoDedupThreshold(): number {
+  const raw = Number(process.env[AUTO_DEDUP_THRESHOLD_ENV]);
+  if (!Number.isFinite(raw)) return AUTO_DEDUP_THRESHOLD_DEFAULT;
+  return Math.min(0.999, Math.max(DEDUP_SIMILARITY_THRESHOLD, raw));
+}
+
+function trigrams(text: string): Set<string> {
+  const padded = `  ${text} `;
+  const grams = new Set<string>();
+  for (let index = 0; index < padded.length - 2; index += 1) {
+    grams.add(padded.slice(index, index + 3));
+  }
+  return grams;
+}
+
+function jaccard(left: Set<string>, right: Set<string>): number {
+  if (left.size === 0 && right.size === 0) return 0;
+  let shared = 0;
+  for (const gram of left) if (right.has(gram)) shared += 1;
+  return shared / (left.size + right.size - shared);
+}
+
+export interface SimilarityQuestion {
+  statement: string;
+  options?: { key?: unknown; text?: unknown }[] | null;
+}
+
+/**
+ * Similaridade por trigramas no mesmo escopo editorial. O enunciado pesa 80%
+ * e as opções 20%, para que paráfrases leves sejam detectadas sem comparar
+ * questões de matérias diferentes (o chamador filtra board/career/subject).
+ */
+export function questionSimilarity(left: SimilarityQuestion, right: SimilarityQuestion): number {
+  const statementScore = jaccard(
+    trigrams(normalizeQuestionText(left.statement)),
+    trigrams(normalizeQuestionText(right.statement)),
+  );
+  const optionText = (question: SimilarityQuestion) =>
+    (Array.isArray(question.options) ? question.options : [])
+      .map((option) => normalizeQuestionText(option?.text ?? option?.key))
+      .filter(Boolean)
+      .sort()
+      .join(' ');
+  const optionScore = jaccard(trigrams(optionText(left)), trigrams(optionText(right)));
+  return Math.round((statementScore * 0.8 + optionScore * 0.2) * 1000) / 1000;
+}
+
 /** Rótulo pt-BR exibido ao aluno. A participação da IA é metadado interno. */
 export function sourceLabelFor(
   origin: string | null | undefined,

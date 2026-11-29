@@ -8,6 +8,7 @@ import type {
 } from '../../types.ts';
 import { getPostgresServerRepositories } from '../repositories/PostgresRepository.ts';
 import { pgRecordAiProviderTest } from '../repositories/postgres.ts';
+import { AiRequestCancelledError } from '../retry.ts';
 import {
   getCachedAiProviders,
   getProviderPreset,
@@ -277,7 +278,13 @@ async function callProvider(
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), provider.timeoutMs || DEFAULT_TIMEOUT_MS);
+  const onCancel = () => controller.abort();
+  request.signal?.addEventListener('abort', onCancel, { once: true });
+  const callTimeout = Math.min(
+    request.timeoutMs ?? Number.POSITIVE_INFINITY,
+    provider.timeoutMs || DEFAULT_TIMEOUT_MS,
+  );
+  const timeout = setTimeout(() => controller.abort(), callTimeout);
   try {
     if (provider.kind === 'gemini') {
       return await callGemini(provider, apiKey as string, request, controller.signal);
@@ -292,10 +299,14 @@ async function callProvider(
     }
     throw new Error('Configuração de provedor inválida.');
   } catch (error) {
+    if (request.signal?.aborted || error instanceof AiRequestCancelledError) {
+      throw new AiRequestCancelledError();
+    }
     markProviderUnhealthy(provider.slug);
     throw new Error(errorMessage(error, 'Falha na chamada do provedor.', apiKey ? [apiKey] : []));
   } finally {
     clearTimeout(timeout);
+    request.signal?.removeEventListener('abort', onCancel);
   }
 }
 
@@ -338,6 +349,7 @@ export async function generateWithFallback(
 
   let lastError = 'Nenhum provedor respondeu.';
   for (let index = 0; index < providers.length; index += 1) {
+    if (request.signal?.aborted) throw new AiRequestCancelledError();
     const provider = providers[index];
     if (!provider) continue;
     const startedAt = Date.now();
@@ -351,6 +363,7 @@ export async function generateWithFallback(
         attempts: index + 1,
       };
     } catch (error) {
+      if (error instanceof AiRequestCancelledError) throw error;
       lastError = errorMessage(error);
       console.error(
         `ai/router: provedor ${provider.slug} (${provider.model}) falhou: ${lastError}`,

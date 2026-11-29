@@ -64,6 +64,15 @@ interface PdfExtractResponse {
   textLayerUsed?: boolean;
 }
 
+interface ScrapeMetrics {
+  found: number;
+  duplicatesDiscarded: number;
+  failed: number;
+  retries: number;
+  durationMs: number;
+  partial: boolean;
+}
+
 const MAX_DRAFTS = 200;
 const PDF_BOARDS = ['FGV', 'Cebraspe', 'FCC', 'Vunesp', 'Cesgranrio', 'IBFC', 'IDECAN'];
 const PDF_CAREERS = ['Tribunais', 'Fiscal', 'Administrativo', 'Policial', 'Bancos', 'TI'];
@@ -269,6 +278,11 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
       inserted: number;
       status: 'ok' | 'error';
       error?: string | undefined;
+      duplicatesDiscarded?: number | undefined;
+      failed?: number | undefined;
+      retries?: number | undefined;
+      durationMs?: number | undefined;
+      partial?: boolean | undefined;
     }>
   >([]);
   const [scrapeHistoryPage, setScrapeHistoryPage] = useState(0);
@@ -289,6 +303,9 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   // Trava por ação: evita que um segundo clique dispare outra requisição cara
   // antes do React atualizar o estado de "busy".
   const actionLocks = useRef(new Set<string>());
+  // Cancelamento propagado até o provedor de IA (Fase C3).
+  const extractAbortRef = useRef<AbortController | null>(null);
+  const scrapeAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!isAdmin && mode !== 'pdf') {
@@ -361,6 +378,8 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     const firstFile = selectedFiles[0];
     if (!firstFile) return;
     const formTitle = title.trim() || firstFile.name.replace(/\.pdf$/i, '');
+    const abortController = new AbortController();
+    extractAbortRef.current = abortController;
     setExtracting(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -398,6 +417,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           const data = await apiFetch<PdfExtractResponse>('/api/pdfs/extract', {
             method: 'POST',
             body: formData,
+            signal: abortController.signal,
           });
 
           for (const item of data.questions || data.extracted || []) {
@@ -416,6 +436,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           textLayerUsed = textLayerUsed || Boolean(data.textLayerUsed);
           successes += 1;
         } catch (err: any) {
+          if (abortController.signal.aborted) break;
           failures.push(
             `${file?.name || 'arquivo desconhecido'}: ${err?.message || 'falha na extração'}`,
           );
@@ -423,7 +444,9 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
       }
 
       setErrorMsg(failures.length > 0 ? failures.join(' · ') : null);
-      if (successes > 0) {
+      if (abortController.signal.aborted) {
+        setStatusMsg('Extração cancelada pelo usuário.');
+      } else if (successes > 0) {
         setAnswerKeySource(keyProvided ? 'provided' : keySource || null);
         const details = [`${accumulated.length} questões extraídas de ${successes} PDF(s)`];
         if (duplicates > 0) details.push(`${duplicates} repetições removidas`);
@@ -434,6 +457,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         setStatusMsg(`${details.join(' · ')}. Revise e edite abaixo antes de gravar.`);
       }
     } finally {
+      extractAbortRef.current = null;
       actionLocks.current.delete('pdf:extract');
       setExtractProgress(null);
       setExtracting(false);
@@ -511,6 +535,8 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     setRunningScrapeId(payload.id);
     setErrorMsg(null);
     setStatusMsg(null);
+    const abortController = new AbortController();
+    scrapeAbortRef.current = abortController;
     try {
       const body: {
         mode?: 'single' | 'multiple';
@@ -571,6 +597,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
             commentary: string;
           }[];
           summary: string;
+          metrics?: ScrapeMetrics;
           error?: string;
         }>;
         questions?: {
@@ -584,9 +611,11 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           correctOption: string;
           commentary: string;
         }[];
+        metrics?: ScrapeMetrics;
       }>('/api/scraper/run', {
         method: 'POST',
         body: JSON.stringify(body),
+        signal: abortController.signal,
       });
 
       if (scraped.mode === 'multiple' && scraped.results) {
@@ -597,6 +626,11 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           inserted: number;
           status: 'ok' | 'error';
           error?: string | undefined;
+          duplicatesDiscarded?: number | undefined;
+          failed?: number | undefined;
+          retries?: number | undefined;
+          durationMs?: number | undefined;
+          partial?: boolean | undefined;
         }> = [];
         for (const result of scraped.results) {
           const found = result.questions.length;
@@ -607,6 +641,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
             career: result.career,
             summary: result.summary,
             questions: result.questions,
+            metrics: result.metrics,
           });
           const inserted = saved.insertedCount;
           totalInserted += inserted;
@@ -616,6 +651,12 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
             inserted,
             status: result.error ? 'error' : 'ok',
             error: result.error,
+            duplicatesDiscarded:
+              (result.metrics?.duplicatesDiscarded ?? 0) + (saved.duplicateCount ?? 0),
+            failed: result.metrics?.failed,
+            retries: result.metrics?.retries,
+            durationMs: result.metrics?.durationMs,
+            partial: result.metrics?.partial,
           });
         }
         setScrapeLog(logEntries);
@@ -637,6 +678,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           career: scraped.career ?? srcCareer,
           summary: scraped.summary ?? '',
           questions: scraped.questions ?? [],
+          metrics: scraped.metrics,
         });
 
         const found = scraped.questions?.length ?? 0;
@@ -646,6 +688,12 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
             found,
             inserted: saved.insertedCount,
             status: 'ok',
+            duplicatesDiscarded:
+              (scraped.metrics?.duplicatesDiscarded ?? 0) + (saved.duplicateCount ?? 0),
+            failed: scraped.metrics?.failed,
+            retries: scraped.metrics?.retries,
+            durationMs: scraped.metrics?.durationMs,
+            partial: scraped.metrics?.partial,
           },
         ]);
         setScrapedPreview(saved.questions);
@@ -656,8 +704,13 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         await loadMetadata();
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Erro ao executar coleta oficial.');
+      if (abortController.signal.aborted) {
+        setStatusMsg('Coleta cancelada pelo usuário.');
+      } else {
+        setErrorMsg(err?.message || 'Erro ao executar coleta oficial.');
+      }
     } finally {
+      scrapeAbortRef.current = null;
       actionLocks.current.delete('scraper:run');
       setRunningScrapeId(null);
     }
@@ -1090,6 +1143,15 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                       ? 'Extraindo em fila...'
                       : `Extrair Questões${selectedFiles.length > 1 ? ` (${selectedFiles.length} PDFs)` : ''}`}
                   </button>
+                  {extracting && (
+                    <button
+                      type="button"
+                      onClick={() => extractAbortRef.current?.abort()}
+                      className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <X className="w-4 h-4" /> Cancelar extração
+                    </button>
+                  )}
                 </div>
               </form>
 
@@ -1468,6 +1530,16 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                 </button>
               )}
 
+              {runningScrapeId !== null && (
+                <button
+                  type="button"
+                  onClick={() => scrapeAbortRef.current?.abort()}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer w-full"
+                >
+                  <X className="w-3.5 h-3.5" /> Cancelar coleta em andamento
+                </button>
+              )}
+
               <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                   Coleta Direta por URL Oficial Permitida
@@ -1648,6 +1720,10 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                           <th className="py-2.5 pr-4">Portal</th>
                           <th className="py-2.5 text-right">Encontradas</th>
                           <th className="py-2.5 text-right">Inseridas</th>
+                          <th className="py-2.5 text-right">Dups</th>
+                          <th className="py-2.5 text-right">Falhas</th>
+                          <th className="py-2.5 text-right">Retries</th>
+                          <th className="py-2.5 text-right">Tempo</th>
                           <th className="py-2.5">Status</th>
                         </tr>
                       </thead>
@@ -1663,7 +1739,24 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                             <td className="py-3 text-right font-mono-num text-emerald-600 dark:text-emerald-400">
                               {entry.inserted}
                             </td>
+                            <td className="py-3 text-right font-mono-num text-amber-600 dark:text-amber-400">
+                              {entry.duplicatesDiscarded ?? 0}
+                            </td>
+                            <td className="py-3 text-right font-mono-num text-slate-600 dark:text-slate-300">
+                              {entry.failed ?? 0}
+                            </td>
+                            <td className="py-3 text-right font-mono-num text-slate-600 dark:text-slate-300">
+                              {entry.retries ?? 0}
+                            </td>
+                            <td className="py-3 text-right font-mono-num text-slate-500 dark:text-slate-400">
+                              {entry.durationMs !== undefined ? `${entry.durationMs}ms` : '—'}
+                            </td>
                             <td className="py-3">
+                              {entry.partial && (
+                                <span className="mr-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                                  Parcial
+                                </span>
+                              )}
                               {entry.status === 'ok' ? (
                                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                                   <CheckCircle2 className="w-3 h-3" /> OK
