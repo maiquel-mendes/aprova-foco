@@ -174,6 +174,16 @@ export interface IQuestionRepository
   resetAnswer(questionId: string): Promise<{ ok: true }>;
 }
 
+/** Contadores opcionais da coleta, persistidos no resumo do job/lote. */
+export interface CollectionMetrics {
+  found?: number | undefined;
+  duplicatesDiscarded?: number | undefined;
+  failed?: number | undefined;
+  retries?: number | undefined;
+  durationMs?: number | undefined;
+  partial?: boolean | undefined;
+}
+
 export interface PdfImportCommitPayload {
   title: string;
   fileName: string;
@@ -200,6 +210,7 @@ export interface PdfImportCommitPayload {
     /** Confiança da IA na resposta inferida, entre 0 e 1. */
     answerConfidence?: number;
   }[];
+  metrics?: CollectionMetrics | undefined;
 }
 
 export interface IPdfImportRepository
@@ -214,7 +225,7 @@ export interface IPdfImportRepository
   commitExtracted(
     uid: string,
     payload: PdfImportCommitPayload,
-  ): Promise<{ insertedCount: number; user: UserProfile | null }>;
+  ): Promise<{ insertedCount: number; duplicateCount?: number; user: UserProfile | null }>;
   deleteImport(pdfId: string): Promise<void>;
 }
 
@@ -251,9 +262,11 @@ export interface IScraperRepository {
         correctOption: string;
         commentary: string;
       }[];
+      metrics?: CollectionMetrics | undefined;
     },
   ): Promise<{
     insertedCount: number;
+    duplicateCount?: number;
     questions: QuestionItem[];
     job: ScrapeJobHistory;
   }>;

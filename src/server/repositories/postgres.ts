@@ -81,6 +81,7 @@ import {
 import {
   loadQuestionForReview,
   pgArchiveQuestion,
+  pgDetectDuplicateCandidates,
   pgEnsureQuestionBatch,
   pgFinishQuestionBatch,
   pgSaveRawItems,
@@ -1321,8 +1322,18 @@ export async function pgCommitPdfQuestions(
       aiSuggestion?: string;
       answerConfidence?: number;
     }[];
+    metrics?:
+      | {
+          found?: number | undefined;
+          duplicatesDiscarded?: number | undefined;
+          failed?: number | undefined;
+          retries?: number | undefined;
+          durationMs?: number | undefined;
+          partial?: boolean | undefined;
+        }
+      | undefined;
   },
-): Promise<{ insertedCount: number; user: UserProfile | null }> {
+): Promise<{ insertedCount: number; duplicateCount: number; user: UserProfile | null }> {
   const db = getPgDb();
   const cleanBoard = clampStr(payload.board, 'FGV', 2, 40);
   const cleanCareer = clampStr(payload.career, 'Tribunais', 2, 60);
@@ -1352,7 +1363,11 @@ export async function pgCommitPdfQuestions(
     createdBy: userId,
   });
   if (batch.reused) {
-    return { insertedCount: 0, user: await pgFindUserById(userId) };
+    return {
+      insertedCount: 0,
+      duplicateCount: cleanItems.length,
+      user: await pgFindUserById(userId),
+    };
   }
 
   const [pdfRow] = await db
@@ -1372,6 +1387,7 @@ export async function pgCommitPdfQuestions(
   if (!pdfRow) throw new Error('Falha ao registrar importação de PDF.');
 
   let inserted = 0;
+  let duplicateCount = 0;
   if (cleanItems.length > 0) {
     const values = cleanItems.map((item, idx) => {
       const validOpts =
@@ -1433,20 +1449,56 @@ export async function pgCommitPdfQuestions(
         createdByUserId: userId,
       };
     });
-    const saved = await db
-      .insert(questionsTable)
-      .values(values)
-      .onConflictDoNothing()
-      .returning({ id: questionsTable.id });
-    inserted = saved.length;
-    await pgSaveRawItems(
-      batch.id,
-      values.map((value, index) => ({
-        sourceNumber: String(index + 1),
-        statement: value.statement,
-        payload: cleanItems[index],
-      })),
-    );
+    // B4/B3: a chave do PDF é completa e é checada no banco antes do insert.
+    const keys = values.map((value) => value.canonicalKey).filter((key): key is string => !!key);
+    const knownKeys = new Set<string>();
+    if (keys.length > 0) {
+      const rows = await db
+        .select({ key: questionsTable.canonicalKey })
+        .from(questionsTable)
+        .where(inArray(questionsTable.canonicalKey, keys));
+      for (const row of rows) if (row.key) knownKeys.add(row.key);
+    }
+    const seenKeys = new Set<string>();
+    const freshEntries = values
+      .map((value, index) => ({ value, item: cleanItems[index], sourceNumber: String(index + 1) }))
+      .filter(({ value }) => {
+        const key = value.canonicalKey;
+        if (!key) return true;
+        if (knownKeys.has(key) || seenKeys.has(key)) return false;
+        seenKeys.add(key);
+        return true;
+      });
+    duplicateCount = values.length - freshEntries.length;
+
+    if (freshEntries.length > 0) {
+      const saved = await db
+        .insert(questionsTable)
+        .values(freshEntries.map((entry) => entry.value))
+        .onConflictDoNothing()
+        .returning({ id: questionsTable.id });
+      inserted = saved.length;
+      await pgSaveRawItems(
+        batch.id,
+        freshEntries.map((entry) => ({
+          sourceNumber: entry.sourceNumber,
+          statement: entry.value.statement,
+          payload: entry.item ?? entry.value,
+        })),
+      );
+
+      const duplicateScan = await pgDetectDuplicateCandidates({
+        questionIds: saved.slice(0, 40).map((row) => row.id),
+        reviewerId: userId,
+      });
+      const mergedIds = new Set(
+        duplicateScan.pairs
+          .filter((pair) => pair.decision === 'merge')
+          .map((pair) => pair.candidateId),
+      );
+      inserted -= mergedIds.size;
+      duplicateCount += mergedIds.size;
+    }
   }
 
   await pgFinishQuestionBatch(batch.id, {
@@ -1461,7 +1513,7 @@ export async function pgCommitPdfQuestions(
     'Transformou um caderno PDF em questões comentadas no banco.',
   );
 
-  return { insertedCount: inserted, user: updatedUser };
+  return { insertedCount: inserted, duplicateCount, user: updatedUser };
 }
 
 /** Arquiva a origem sem cascatear para questões, tentativas ou auditoria. */
@@ -1565,9 +1617,21 @@ export async function pgSaveScrapedQuestions(
       commentary: string;
       answerConfidence?: number;
     }[];
+    /** Métricas da coleta, persistidas no resumo do job sem mudança de schema. */
+    metrics?:
+      | {
+          found?: number | undefined;
+          duplicatesDiscarded?: number | undefined;
+          failed?: number | undefined;
+          retries?: number | undefined;
+          durationMs?: number | undefined;
+          partial?: boolean | undefined;
+        }
+      | undefined;
   },
 ): Promise<{
   insertedCount: number;
+  duplicateCount: number;
   questions: QuestionItem[];
   job: ScrapeJobHistory;
 }> {
@@ -1597,66 +1661,134 @@ export async function pgSaveScrapedQuestions(
     createdBy: userId,
   });
 
+  const values = items.map((item, idx) => {
+    const validOpts =
+      Array.isArray(item.options) && item.options.length >= 2
+        ? item.options.slice(0, 5)
+        : [
+            { key: 'C', text: 'Certo' },
+            { key: 'E', text: 'Errado' },
+          ];
+    return {
+      code: `SCR-${cleanBoard.slice(0, 3).toUpperCase()}-${stamp}-${idx + 1}`,
+      board: cleanBoard,
+      career: cleanCareer,
+      subject: clampStr(item.subject, 'Conhecimentos Gerais', 2, 80),
+      topic: clampStr(item.topic, 'Edital Oficial', 2, 140),
+      organ: clampStr(item.organ, payload.sourceName, 2, 100),
+      year: 2025,
+      difficulty:
+        item.difficulty === 'Fácil' || item.difficulty === 'Difícil' ? item.difficulty : 'Média',
+      questionType: item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+      statement: clampStr(item.statement, 'Enunciado coletado.', 10, 5000),
+      optionsJson: validOpts,
+      correctOption: clampStr(
+        String(item.correctOption || validOpts[0]?.key || 'A').toUpperCase(),
+        'A',
+        1,
+        5,
+      ),
+      commentary: clampStr(item.commentary, 'Comentário estruturado na coleta.', 5, 5000),
+      sourceType: 'portal_scrape',
+      origin: 'official_exam',
+      sourceKind: 'concurso',
+      status: 'in_review' as const,
+      answerOrigin: 'ai_inferred' as const,
+      answerConfidence:
+        typeof item.answerConfidence === 'number' && Number.isFinite(item.answerConfidence)
+          ? Math.max(0, Math.min(1, item.answerConfidence))
+          : null,
+      canonicalKey: canonicalQuestionKey(item.statement, validOpts),
+      batchId: batch.id,
+      createdByUserId: userId,
+    };
+  });
+
   let insertedQuestions: QuestionItem[] = [];
-  if (!batch.reused && items.length > 0) {
-    const qRows = await db
-      .insert(questionsTable)
-      .values(
-        items.map((item, idx) => {
-          const validOpts =
-            Array.isArray(item.options) && item.options.length >= 2
-              ? item.options.slice(0, 5)
-              : [
-                  { key: 'C', text: 'Certo' },
-                  { key: 'E', text: 'Errado' },
-                ];
-          return {
-            code: `SCR-${cleanBoard.slice(0, 3).toUpperCase()}-${stamp}-${idx + 1}`,
-            board: cleanBoard,
-            career: cleanCareer,
-            subject: clampStr(item.subject, 'Conhecimentos Gerais', 2, 80),
-            topic: clampStr(item.topic, 'Edital Oficial', 2, 140),
-            organ: clampStr(item.organ, payload.sourceName, 2, 100),
-            year: 2025,
-            difficulty:
-              item.difficulty === 'Fácil' || item.difficulty === 'Difícil'
-                ? item.difficulty
-                : 'Média',
-            questionType: item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
-            statement: clampStr(item.statement, 'Enunciado coletado.', 10, 5000),
-            optionsJson: validOpts,
-            correctOption: clampStr(
-              String(item.correctOption || validOpts[0]?.key || 'A').toUpperCase(),
-              'A',
-              1,
-              5,
-            ),
-            commentary: clampStr(item.commentary, 'Comentário estruturado na coleta.', 5, 5000),
-            sourceType: 'portal_scrape',
-            origin: 'official_exam',
-            sourceKind: 'concurso',
-            status: 'in_review',
-            answerOrigin: 'ai_inferred',
-            answerConfidence:
-              typeof item.answerConfidence === 'number' && Number.isFinite(item.answerConfidence)
-                ? Math.max(0, Math.min(1, item.answerConfidence))
-                : null,
-            canonicalKey: canonicalQuestionKey(item.statement, validOpts),
-            batchId: batch.id,
-            createdByUserId: userId,
-          };
-        }),
-      )
-      .onConflictDoNothing()
-      .returning();
-    insertedQuestions = qRows.map((r) => mapQuestion(r, null, null, true));
+  let duplicateCount = 0;
+
+  if (batch.reused) {
+    // Lote idempotente: nada é reinserido; todas as questões são repetições.
+    duplicateCount = values.length;
+    await pgFinishQuestionBatch(batch.id, { imported: 0, rejected: 0 });
+  } else if (values.length > 0) {
+    // B3: checa a chave canônica no banco antes de inserir e contabiliza.
+    const keys = values.map((value) => value.canonicalKey).filter((key): key is string => !!key);
+    const knownKeys = new Set<string>();
+    if (keys.length > 0) {
+      const rows = await db
+        .select({ key: questionsTable.canonicalKey })
+        .from(questionsTable)
+        .where(inArray(questionsTable.canonicalKey, keys));
+      for (const row of rows) if (row.key) knownKeys.add(row.key);
+    }
+    const seenKeys = new Set<string>();
+    const freshEntries = values
+      .map((value, index) => ({ value, item: items[index], sourceNumber: String(index + 1) }))
+      .filter(({ value }) => {
+        const key = value.canonicalKey;
+        if (!key) return true;
+        if (knownKeys.has(key) || seenKeys.has(key)) return false;
+        seenKeys.add(key);
+        return true;
+      });
+    duplicateCount = values.length - freshEntries.length;
+
+    if (freshEntries.length > 0) {
+      const qRows = await db
+        .insert(questionsTable)
+        .values(freshEntries.map((entry) => entry.value))
+        .onConflictDoNothing()
+        .returning();
+      insertedQuestions = qRows.map((r) => mapQuestion(r, null, null, true));
+      await pgSaveRawItems(
+        batch.id,
+        freshEntries.map((entry) => ({
+          sourceNumber: entry.sourceNumber,
+          statement: entry.value.statement,
+          payload: entry.item ?? entry.value,
+        })),
+      );
+
+      // B1/B2: similaridade no mesmo escopo; merge óbvio é auditado.
+      const duplicateScan = await pgDetectDuplicateCandidates({
+        questionIds: qRows.slice(0, 40).map((row) => row.id),
+        reviewerId: userId,
+      });
+      const mergedIds = new Set(
+        duplicateScan.pairs
+          .filter((pair) => pair.decision === 'merge')
+          .map((pair) => pair.candidateId),
+      );
+      insertedQuestions = insertedQuestions.filter((question) => !mergedIds.has(question.id));
+      duplicateCount += mergedIds.size;
+    }
     await pgFinishQuestionBatch(batch.id, {
       imported: insertedQuestions.length,
-      rejected: items.length - insertedQuestions.length,
+      rejected: values.length - insertedQuestions.length,
     });
-  } else if (batch.reused) {
-    await pgFinishQuestionBatch(batch.id, { imported: 0, rejected: 0 });
   }
+
+  const metricNotes = payload.metrics
+    ? [
+        `${payload.metrics.found ?? 0} encontradas`,
+        `${duplicateCount} duplicatas`,
+        `${payload.metrics.failed ?? 0} falhas`,
+        `${payload.metrics.retries ?? 0} retries`,
+        `${payload.metrics.durationMs ?? 0}ms`,
+        payload.metrics.partial ? 'parcial' : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : duplicateCount > 0
+      ? `${duplicateCount} duplicatas descartadas`
+      : '';
+  const summaryText = clampStr(
+    [payload.summary, metricNotes].filter(Boolean).join(' | '),
+    'Coleta concluída.',
+    0,
+    600,
+  );
 
   const [jobRow] = await db
     .insert(scrapeJobsTable)
@@ -1668,7 +1800,7 @@ export async function pgSaveScrapedQuestions(
       career: cleanCareer,
       questionsImported: insertedQuestions.length,
       status: 'completed',
-      summary: clampStr(payload.summary, 'Coleta concluída.', 0, 600),
+      summary: summaryText,
     })
     .returning();
 
@@ -1676,6 +1808,7 @@ export async function pgSaveScrapedQuestions(
 
   return {
     insertedCount: insertedQuestions.length,
+    duplicateCount,
     questions: insertedQuestions,
     job: {
       id: jobRow.id,

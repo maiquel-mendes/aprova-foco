@@ -1,5 +1,6 @@
 import { PDFParse } from 'pdf-parse';
 import type { DetectedPdfMetadata } from '../types';
+import { canonicalQuestionKey } from './questions/curation.ts';
 
 export interface PdfPageText {
   page: number;
@@ -108,27 +109,28 @@ export function parseAnswerKey(rawText: string): Record<number, string> {
   return key;
 }
 
-/** Normaliza o enunciado apenas para detectar repetições entre trechos. */
-export function dedupeKey(statement: string): string {
-  return statement
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .slice(0, 300);
+/**
+ * Chave completa de dedupe: hash canônico do enunciado inteiro + opções
+ * ordenadas. Antes usávamos os primeiros 300 caracteres, que colidiam
+ * questões diferentes do mesmo trecho.
+ */
+export function dedupeKey(
+  statement: string,
+  options?: { text?: unknown; key?: unknown }[],
+): string {
+  return canonicalQuestionKey(statement, options ?? []);
 }
 
-export function dedupeQuestions<T extends { statement: string }>(
-  items: T[],
-): { questions: T[]; duplicates: number } {
+export function dedupeQuestions<
+  T extends { statement: string; options?: { text?: unknown; key?: unknown }[] },
+>(items: T[]): { questions: T[]; duplicates: number } {
   const seen = new Set<string>();
   const questions: T[] = [];
   let duplicates = 0;
 
   for (const item of items) {
-    const key = dedupeKey(item.statement);
-    if (!key || seen.has(key)) {
+    const key = dedupeKey(item.statement, item.options);
+    if (!item.statement.trim() || seen.has(key)) {
       duplicates += 1;
       continue;
     }
