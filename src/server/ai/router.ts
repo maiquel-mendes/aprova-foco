@@ -18,7 +18,7 @@ import {
   redactSecrets,
   toJsonSchema,
 } from './provider-config.ts';
-import { resolveProviderApiKey } from './provider-key.ts';
+import { type ProviderWithKey, resolveProviderApiKey } from './provider-key.ts';
 
 export type AiContentPart = { text: string } | { inlineData: { mimeType: string; data: string } };
 
@@ -422,27 +422,49 @@ function parseDiscoveredModels(payload: unknown): string[] {
 }
 
 /**
- * Descoberta de modelos feita no servidor com a chave recém-colada. Nunca grava,
- * loga ou devolve a chave; a origem é revalidada contra a allowlist anti-SSRF.
+ * Descoberta de modelos feita no servidor. Com `providerId`, a credencial e a
+ * configuração vêm do registro cifrado — nunca do cliente — e `secretRef` legado
+ * não é usado. Nunca grava, loga ou devolve a chave; a origem é revalidada
+ * novamente contra a allowlist anti-SSRF antes do fetch.
  */
 export async function discoverProviderModels(raw: unknown): Promise<AiProviderModelsResult> {
   const data = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const kind = String(data.kind ?? '') as AiProviderKind;
+  const providerId = String(data.providerId ?? '').trim();
+  let savedProvider: ProviderWithKey | null = null;
+  if (providerId) {
+    savedProvider = await getPostgresServerRepositories().aiProviders.findById(providerId);
+    if (!savedProvider) throw new Error('Provedor não encontrado.');
+    if (String(data.apiKey ?? '').trim()) {
+      throw new Error(
+        'Ao buscar modelos de um provedor salvo, a chave cifrada gravada é usada. Salve a nova chave antes de testá-la.',
+      );
+    }
+  }
+
+  // Com providerId, tipo/preset/URL gravados são a única fonte: uma URL enviada
+  // pelo cliente não pode redirecionar a chave salva para outra origem.
+  const kind = savedProvider ? savedProvider.kind : (String(data.kind ?? '') as AiProviderKind);
   if (kind !== 'gemini' && kind !== 'openai_compatible') {
     throw new Error('Tipo de provedor inválido.');
   }
-  const presetRaw = String(data.preset ?? '');
+  const presetRaw = savedProvider ? (savedProvider.preset ?? '') : String(data.preset ?? '');
   const preset = presetRaw ? getProviderPreset(presetRaw) : undefined;
   if (presetRaw && !preset) {
     throw new Error('Preset de provedor inválido.');
   }
-  const apiKey = String(data.apiKey ?? '').trim();
+  const apiKey = savedProvider
+    ? (resolveProviderApiKey(savedProvider) ?? '')
+    : String(data.apiKey ?? '').trim();
   if (apiKey) {
     if (apiKey.length > 512 || /[\r\n]/.test(apiKey)) {
       throw new Error('Chave de API inválida.');
     }
   } else if (preset ? preset.requiresApiKey : true) {
-    throw new Error('Informe a chave de API para este provedor.');
+    throw new Error(
+      savedProvider
+        ? 'Este provedor não tem chave cifrada salva. Cole a chave, salve o provedor e tente novamente; o secretRef legado não é usado na descoberta.'
+        : 'Informe a chave de API para este provedor.',
+    );
   }
 
   let source: string;
@@ -451,7 +473,10 @@ export async function discoverProviderModels(raw: unknown): Promise<AiProviderMo
     source = 'https://generativelanguage.googleapis.com/v1beta/models';
     headers = { 'x-goog-api-key': apiKey, Accept: 'application/json' };
   } else {
-    const baseUrl = String(data.baseUrl ?? '')
+    // Mesma regra de normalizeProviderInput: linha sem URL herda a do preset.
+    const baseUrl = String(
+      savedProvider ? (savedProvider.baseUrl ?? preset?.baseUrl ?? '') : (data.baseUrl ?? ''),
+    )
       .trim()
       .replace(/\/+$/, '');
     if (!isAllowedBaseUrl(baseUrl)) {

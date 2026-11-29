@@ -356,7 +356,10 @@ export interface IAiProvidersRepository {
   discoverModels(input: {
     kind: AiProviderKind;
     baseUrl?: string | null;
+    preset?: string | null;
     apiKey: string;
+    /** Edição: o servidor resolve a chave cifrada gravada e ignora apiKey/baseUrl do cliente. */
+    providerId?: string | null;
   }): Promise<AiProviderModelsResult>;
 }
 
