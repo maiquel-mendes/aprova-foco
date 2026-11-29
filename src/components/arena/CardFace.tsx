@@ -23,7 +23,6 @@ function subjectIcon(subject: string) {
   if (name.includes('técnico') || name.includes('informática')) return Target;
   return BookOpen;
 }
-
 export function CardFace({
   card,
   index,
@@ -37,7 +36,7 @@ export function CardFace({
 }: CardFaceProps) {
   const Icon = subjectIcon(card.subject);
   const verdict = revealed ? (correct ? ARENA_COPY.correct : ARENA_COPY.wrong) : null;
-
+  const seal = !revealed && multiplier ? `×${multiplier}` : '';
   return (
     <article
       className={`arena-card${revealed ? ' arena-card--revealed' : ''}${
@@ -52,6 +51,7 @@ export function CardFace({
           </span>
           <span className="arena-card__code font-mono-num">{card.code}</span>
           <span className="arena-card__difficulty">{card.difficulty}</span>
+          {seal ? <span title={ARENA_COPY.comboPotential}>{seal}</span> : null}
         </header>
 
         <p className="arena-card__statement">{card.statement}</p>

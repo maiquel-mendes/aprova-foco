@@ -12,6 +12,7 @@ arquivos_alterados:
   - src/App.tsx
   - src/components/arena/ArenaMessages.ts
   - src/components/arena/CardFace.tsx
+  - src/components/arena/combo-display.ts
   - src/components/arena/CardGameLobby.tsx
   - src/components/arena/CardGameResult.tsx
   - src/components/arena/CardGameTable.tsx
@@ -29,6 +30,7 @@ arquivos_alterados:
   - src/server/repositories/postgres.ts
   - src/server/routes/v1.ts
   - src/shared/gamification/arena.ts
+  - tests/client/arena-q7-copy.test.ts
   - tests/server/card-game-routes.test.ts
   - tests/server/card-game-scoring.test.ts
 verificacoes_executadas:
@@ -36,7 +38,7 @@ verificacoes_executadas:
   - npm run check
   - npm test
   - npm run build
-  - git diff --check main..HEAD
+  - git diff --check 94418a5..HEAD
   - node scripts/agentic-gate.mjs branch
   - node scripts/agentic-gate.mjs invariants
   - node scripts/agentic-gate.mjs manifesto
@@ -51,7 +53,7 @@ delegado_para_revisao: qa
 **Base:** `main` (`94418a5`)
 **Data:** 2026-11-29
 **Autor:** agente developer (OpenCode)
-**Fontes normativas:** `specs/arena-cartas-fase2.md` (PM), `plans/arena-cartas-fase2-plano.md` (Arquiteto), `docs/adr/0017-arena-de-cards.md`, decisões Q1–Q6 fechadas pelo Arquiteto.
+**Fontes normativas:** `specs/arena-cartas-fase2.md` (PM), `plans/arena-cartas-fase2-plano.md` (Arquiteto), `docs/adr/0017-arena-de-cards.md`, decisões Q1–Q7 (Q7 do CTO, pós-REVIEW, com o P2 do texto de teto).
 
 ## Objetivo
 
@@ -73,8 +75,9 @@ Entregar a Fase 2 (Arena de Cartas) do AprovaFoco: partida de 5 cartas com combo
 
 ### Interface e testes
 
-- `src/components/arena/*`: `CardGameView` (121) orquestra `lobby | playing | result | error | empty`; `CardGameLobby` (55), `CardGameTable` (107), `CardGameResult` (95), `CardFace` (92), `ComboMeter` (36), `XpCeilingBadge` (23), `ArenaMessages` (45) e `arena.css` (75). Tokens próprios, virada 3D com uma transição, pulso único, foco visível, `aria-live`, `role="status"`, `aria-label` nas cartas, `prefers-reduced-motion`, dark mode e layout sem scroll horizontal a partir de 320px. Sem lib nova.
+- `src/components/arena/*`: `CardGameView` (121) orquestra `lobby | playing | result | error | empty`; `CardGameLobby` (55), `CardGameTable` (110), `CardGameResult` (93), `CardFace` (92), `ComboMeter` (32), `XpCeilingBadge` (23), `ArenaMessages` (45), `combo-display.ts` (13) e `arena.css` (75). Tokens próprios, virada 3D com uma transição, pulso único, foco visível, `aria-live`, `role="status"`, `aria-label` nas cartas, `prefers-reduced-motion`, dark mode e layout sem scroll horizontal a partir de 320px. Sem lib nova.
 - `src/App.tsx` (549 linhas): entrada `arena` em `ActiveSection`, item de navegação desktop/mobile e um bloco de renderização com `uid` da sessão.
+- `tests/client/arena-q7-copy.test.ts` (55 linhas): helper puro `comboMeterLabel` e textos `ARENA_COPY` de potencial/final; confere que a mesa importa `multiplierForCombo` do módulo puro do servidor e não reimplementa a escada; confere a chave única do teto. Sem rede, segredos, gabarito ou veredito antecipado.
 - `tests/server/card-game-scoring.test.ts` (105 linhas) e `tests/server/card-game-routes.test.ts` (369 linhas): seed reprodutível, escada de combo, score sem teto, tetos 60/100, expiração, validação, start sem gabarito, `userId` forjado, score forjado, duplo finish, rollback do avaliador, pool < 5, teto por `now()` do servidor e 401 sem sessão. PGlite em memória, sem rede, sem segredos.
 
 ## Decisões registradas
@@ -87,6 +90,7 @@ Entregar a Fase 2 (Arena de Cartas) do AprovaFoco: partida de 5 cartas com combo
 6. **`postgres.ts` com zero linhas de delta.** A única alteração é a visibilidade de `addXpAndCheckStreak` (`async function` → `export async function`): 2843 linhas antes e depois. Foi necessária para reaproveitar o crédito de XP sem reimplementar a regra; nenhuma linha foi acrescentada, removida ou reescrita.
 7. **Sem dependências/env novos.** `package.json` e `.env.example` intactos; apenas SVG/CSS inline já disponíveis no projeto.
 8. **`REVIEW.md` não é escrito pelo autor.** O `agent:check` fica pendente somente do parecer do QA, conforme ADR-0014.
+9. **Q7 aplicada sem nova rota e sem vazar gabarito.** `CardGameTable` usa `multiplierForCombo(answered)` (função pura do servidor) para o medidor e o selo da carta; `combo-display.ts` concentra o rótulo puro do medidor, com `comboPotential`/`comboLive` durante a partida e `comboFinal`/`bestCombo` no resultado. Nenhum veredito de acerto/erro em tempo real; o erro zera o combo só no `finish`. O P2 do teto usa `ARENA_COPY.ceilingReached`, que referencia `ARENA_MESSAGES.noXpToday` — uma única fonte para o texto, sem literal no componente.
 
 ## Contagem de linhas e limites
 
@@ -103,8 +107,9 @@ Entregar a Fase 2 (Arena de Cartas) do AprovaFoco: partida de 5 cartas com combo
 | `src/server/gamification/card-game-service.ts` | — | 153 | 160 | novo |
 | `src/server/repositories/card-game-runs.ts` | — | 215 | 220 | novo |
 | `src/shared/gamification/arena.ts` | — | 67 | 80 | novo |
-| componentes `src/components/arena/*` | — | 23–121 | 180 cada | novos |
+| componentes `src/components/arena/*` | — | 13–121 | 180 cada | novos; limites específicos: `CardGameTable` 110/121, `CardFace` 92/92, `ComboMeter` 32/36, `ArenaMessages` 45/45, `CardGameResult` 93/95 |
 | `src/components/arena/arena.css` | — | 75 | 180 | novo |
+| `tests/client/arena-q7-copy.test.ts` | — | 55 | 300 | novo, puro e hermético |
 | `tests/server/card-game-scoring.test.ts` | — | 105 | 300 | novo |
 | `tests/server/card-game-routes.test.ts` | — | 369 | 300 | 9 cenários de integração em PGlite; acima do genérico CC1, registrado para o QA |
 | `drizzle/meta/0007_snapshot.json` | — | 3258 | gerado | artefato automático do `drizzle-kit`, não editado à mão |
@@ -114,17 +119,17 @@ Entregar a Fase 2 (Arena de Cartas) do AprovaFoco: partida de 5 cartas com combo
 
 - `npm run typecheck` — sem erros (TS estrito).
 - `npm run check` — sem erros; 32 infos `useLiteralKeys` pré-existentes, nenhuma nesta entrega.
-- `npm test` — 35 arquivos, 250 testes aprovados; suite nova com 16 testes aprovados.
+- `npm test` — 36 arquivos, 254 testes aprovados (251 anteriores + 3 do teste Q7/P2); primeira execução teve 3 timeouts intermitentes em testes pré-existentes de PGlite/rate-limit, rerun completo sem timeouts.
 - `npm run build` — build de produção concluído (apenas aviso pré-existente de chunk > 500 kB).
-- `git diff --check main..HEAD` — sem erros de whitespace.
+- `git diff --check 94418a5..HEAD` — sem erros de whitespace.
 - `node scripts/agentic-gate.mjs branch|invariants|manifesto` — OK.
 - `npm run agent:check` — executado; depende apenas do `REVIEW.md` do QA, que não é escrito pelo autor.
 
 ## Como reproduzir
 
-1. `npm test -- tests/server/card-game-scoring.test.ts tests/server/card-game-routes.test.ts` — 16 testes verdes, sem rede.
+1. `npm test -- tests/server/card-game-scoring.test.ts tests/server/card-game-routes.test.ts tests/client/arena-q7-copy.test.ts` — 19 testes verdes, sem rede.
 2. No app autenticado, abrir **Arena de Cartas** pelo menu: lobby mostra regras e teto do dia; com menos de 5 questões aprovadas o botão fica desabilitado com explicação.
-3. Iniciar partida: 5 cartas sem gabarito; escolher alternativas, avançar e validar. O resultado traz acertos, maior combo, score, XP e teto restante; segunda chamada ao `finish` não credita XP.
+3. Iniciar partida: 5 cartas sem gabarito; escolher alternativas, avançar e validar. O medidor e o selo mostram o multiplicador **potencial** da escada, sem dizer se acertou; o resultado traz acertos, maior combo, score, XP e teto restante, confirmados pelo servidor. Segunda chamada ao `finish` não credita XP.
 4. Em dark mode e a 320px, conferir ausência de corte/scroll horizontal; com `prefers-reduced-motion`, viradas e pulsos desligados.
 
 ## Pendência

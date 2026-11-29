@@ -1,4 +1,4 @@
-/** Textos pt-BR da Arena em um só lugar: estados curtos e sem jargão. */
+import { ARENA_MESSAGES } from '../../shared/gamification/arena';
 export const ARENA_COPY = {
   eyebrow: 'Modo lúdico · 5 cartas',
   title: 'Arena de Cartas',
@@ -17,11 +17,12 @@ export const ARENA_COPY = {
   finishing: 'Validando…',
   card: 'Carta',
   of: 'de',
-  chosen: 'Alternativa escolhida',
   difficulty: 'Dificuldade',
   combo: 'Combo',
   comboIdle: 'Combo em disputa',
-  comboLive: 'Sequência aquecida — não perca o fôlego!',
+  comboPotential: 'Multiplicador potencial — confirmado pelo servidor no fim',
+  comboLive: 'Escada em alta — valor potencial, confirmado no fim',
+  comboFinal: 'Combo confirmado no resultado',
   resultTitle: 'Partida encerrada',
   score: 'Pontuação',
   hits: 'Acertos',
@@ -38,8 +39,7 @@ export const ARENA_COPY = {
   retry: 'Tentar de novo',
   network: 'Falha de conexão com o servidor.',
   waiting: 'Aguarde a validação do servidor.',
+  ceilingReached: ARENA_MESSAGES.noXpToday,
 } as const;
-
-export function xpText(awarded: number, remaining: number): string {
-  return `${awarded}/100 XP · ${remaining} ${ARENA_COPY.remaining}`;
-}
+export const xpText = (awarded: number, remaining: number): string =>
+  `${awarded}/100 XP · ${remaining} ${ARENA_COPY.remaining}`;

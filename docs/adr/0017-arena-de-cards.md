@@ -1,6 +1,6 @@
 # 0017 — Arena de Cartas: pontuação no servidor e fronteiras de módulo
 
-- **Status:** Proposto (rascunho do Arquiteto; entra como `docs/adr/0017-arena-de-cards.md` no primeiro commit da branch, via `git mv`)
+- **Status:** Aceito
 - **Data:** 2026-11-29
 - **Relacionados:** [0016](./0016-gamificacao-medalhas-e-arena-de-cards.md) (decisões 7–9), [0001](./0001-backend-unico-better-auth.md), [0010](./0010-estado-aluno-offline.md), [0014](./0014-artefatos-entrega-por-branch.md), [contexto do projeto](../agents/00-contexto-projeto.md), [papel do Arquiteto](../agents/01-arquiteto.md), `../../specs/arena-cartas-fase2.md`, `../../plans/arena-cartas-fase2-plano.md`
 
@@ -10,7 +10,7 @@
 
 A Fase 0+1 da gamificação está publicada (`94418a5`, CI #5 verde): catálogo de medalhas em código, avaliador idempotente, ilustração por composição em `MedalBadge.tsx`. O ADR 0016 já fixou as bases da Arena — `start` sorteia cinco questões aprovadas sem gabarito, `finish` recebe só `answers[]` e o servidor recalcula, run de uso único com TTL de 30 min, teto de 100 XP/dia e 60 XP/partida com `now()` do servidor, sem power-ups e sem ranking global.
 
-O que o 0016 **não** decidiu é onde esse código mora. Essa é a pergunta real desta entrega, porque o repositório tem três arquivos no limite: `src/server/repositories/postgres.ts` (2.843 linhas), `src/server/routes/v1.ts` (915) e `src/App.tsx` (544). O requisito do usuário é explícito — arquivos longos não crescem, nada de duplicação. Além disso a spec do PM (`specs/arena-cartas-fase2.md`) deixou seis perguntas abertas (Q1–Q6) que só podem ser fechadas junto com a fronteira de módulos, já que ambas determinam o desenho.
+O que o 0016 **não** decidiu é onde esse código mora. Essa é a pergunta real desta entrega, porque o repositório tem três arquivos no limite: `src/server/repositories/postgres.ts` (2.843 linhas), `src/server/routes/v1.ts` (915) e `src/App.tsx` (544). O requisito do usuário é explícito — arquivos longos não crescem, nada de duplicação. Além disso a spec do PM (`specs/arena-cartas-fase2.md`) deixou seis perguntas abertas (Q1–Q6) que só podem ser fechadas junto com a fronteira de módulos, já que ambas determinam o desenho. Após a implementação, o REVIEW da Arena levantou um P1 em UX2 (`ComboMeter` fixo em zero) que levou à decisão Q7 do CTO, registrada abaixo como decisão 11.
 
 ## Decisão
 
@@ -44,6 +44,9 @@ O que o 0016 **não** decidiu é onde esse código mora. Essa é a pergunta real
 10. **Exceções de tamanho são nomeadas e limitadas.**
     Três arquivos existentes podem crescer, com teto e justificativa no plano: `v1.ts` (+22), `contracts.ts` (+12), `App.tsx` (+12). Qualquer outro aumento exige aprovação individual do Arquiteto. É o preço de manter contrato único e navegação única em vez de abrir uma segunda arquitetura para uma feature.
 
+11. **Q7 (CTO, pós-REVIEW) — combo visível sem gabarito e sem terceira rota.**
+    O REVIEW da Arena reprovou com P1: `src/components/arena/CardGameTable.tsx:44` deixava `<ComboMeter combo={0} multiplier={1} />`, sem feedback de combo durante a partida (UX2). A correção **não** cria endpoint de feedback: uma terceira rota mudaria `IGamificationRepository` e, ao dizer "acertou/errou" antes do `finish`, quebraria R1. Também **não** revela acerto em tempo real. A mesa passa a mostrar o **multiplicador potencial** da escada calculado no cliente com `multiplierForCombo(answered)` — função pura já exportada por `card-game.ts` — indexado pelo número de cartas respondidas, com rótulo explícito em pt-BR (`ARENA_COPY`) de que é potencial e será confirmado pelo servidor no fim. O resultado segue com combo/score **reais e autoritativos** do `finish`; o erro zera o combo **no resultado**, onde o gabarito final é conhecido. Neto: zero nova rota, zero vazamento de gabarito, reaproveitamento de função pura existente. A correção é feita pelo Dev e reavaliada pelo QA antes de qualquer integração.
+
 ## Consequências
 
 **Positivas.** A economia de XP nasce auditável: score só existe no servidor, run de uso único, teto com relógio do servidor. O scoring puro é testável sem banco e calibragem vira diff de constante. `postgres.ts` e as regras de XP/medalha continuam com um dono só, então a Arena não cria uma segunda verdade de progressão. A UI pode ser bonita sem biblioteca nova e sem arquivo gigante.
@@ -60,7 +63,12 @@ O que o 0016 **não** decidiu é onde esse código mora. Essa é a pergunta real
 - **`IArenaRepository` separado do `IGamificationRepository`.** Rejeitada: quebraria o contrato único e obrigaria a UI a conhecer dois pontos de entrada para a mesma área.
 - **Persistir progresso/`score` agregado em tabela nova para o weekly.** Rejeitada: `card_game_runs.score` com o índice existente já responde à agregação; tabela nova seria otimização sem medição.
 - **Biblioteca de animação (framer-motion e similares).** Rejeitada: dependência nova, peso no bundle, e a virada de carta cabe em CSS.
+- **Endpoint leve de combo/feedback durante a partida (alternativa (a) do REVIEW).** Rejeitada pelo CTO em Q7: terceira rota, mudança de contrato e, ao anunciar acerto/erro antes do `finish`, furaria R1 ("gabarito só no fim").
+- **Revelar acerto/erro em tempo real no cliente (alternativa (b) com veredito).** Rejeitada: o gabarito não volta no `start` e nenhuma heurística de cliente pode substituir o servidor sem vazar resposta. O cliente mostra só o multiplicador potencial.
+- **Revisar UX2 para "combo revelado somente no resultado" (alternativa (c) do REVIEW).** Rejeitada: o usuário pediu jogo bonito e criativo como requisito; Q7 entrega feedback visual durante a partida sem sacrificar R1.
 
 ## Critérios de aceitação vinculados (da spec)
 
-R1–R14 (regras e autoridade do servidor), CC1–CC6 (clean code: sem duplicação, arquivos dentro do limite, contrato único), UX1–UX7 (jogo bonito, acessível, responsivo a 320 px) e G1–G4 (entrega por branch, manifesto, REVIEW, `agent:check`) permanecem em `specs/arena-cartas-fase2.md`. Q1–Q6 estão fechadas lá e no plano; este ADR registra o *porquê* arquitetural delas.
+R1–R14 (regras e autoridade do servidor), CC1–CC6 (clean code: sem duplicação, arquivos dentro do limite, contrato único), UX1–UX7 (jogo bonito, acessível, responsivo a 320 px) e G1–G4 (entrega por branch, manifesto, REVIEW, `agent:check`) permanecem em `specs/arena-cartas-fase2.md`. Q1–Q6 e Q7 estão fechadas lá e no plano; este ADR registra o *porquê* arquitetural delas. UX2 passa a valer conforme Q7 (multiplicador potencial durante a partida; combo/erro reais só no resultado).
+
+**P2 decididos pelo CTO:** teste de rotas de 369 linhas fica (9 cenários coesos); `biome-ignore-all format` em `arena.css` fica (sem regra escondida); texto de teto duplicado em `CardGameResult.tsx:66` deve ser corrigido pelo Dev para reaproveitar a mensagem compartilhada, sem literal duplicado.

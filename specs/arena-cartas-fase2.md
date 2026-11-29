@@ -2,7 +2,7 @@
 
 - **Autor:** PM
 - **Data:** 2026-11-29
-- **Status:** Proposta para implementação — **Q1–Q6 fechadas pelo Arquiteto em 2026-11-29** (ver §7)
+- **Status:** **Implementada** — Q1–Q6 fechadas pelo Arquiteto em 2026-11-29; **Q7 fechada pelo CTO em 2026-11-29** após o P1 do REVIEW (ver §7). Correção de Q7 e P2s pendentes de implementação pelo Dev e nova revisão do QA; o status corresponde ao ciclo de entrega, não a uma aprovação de merge.
 - **Fontes normativas:** `plans/gamificacao-medalhas-e-jogo-de-cards.md` (seções 0, 2-D4, 5, 6-Fase 2, 8, 10) e `docs/adr/0016-gamificacao-medalhas-e-arena-de-cards.md` (decisões 7, 8, 9); CTO: teto **100 XP/dia** e **60 XP/partida**, XP real só no `finish` validado, `score` separado para o placar, ranking global fora.
 - **Requisitos do usuário (não negociáveis):** (1) **"jogo bonito, temos que ser criativos"** — requisito de produto; (2) **clean code**: evitar repetição, arquivos longos proibidos, reaproveitar funções, manutenção fácil — requisito de engenharia. Ambos entram como critérios de aceitação explícitos (seção 6, blocos CC e UX).
 - **Base:** `main`/`origin/main` em `94418a5`, CI #5 verde. Fase 0+1 publicada. Entrega em **branch separada sobre a main**, mesmo pipeline (Dev → QA, manifesto + REVIEW + `agent:check`).
@@ -91,8 +91,14 @@ Nova seção `arena` em `App.tsx` (mesma mecânica das demais). **Sem monolito**
 Identidade visual própria, **SVG/CSS e tokens do projeto** — sem lib nova, sem imagem externa:
 
 - **Cartas com personalidade:** dor/trás com padrão geométrico por disciplina (glifos já existentes no catálogo reaproveitados: alvo para precisão, livro para domínio, etc.), verso com badge de dificuldade. Reverso comum cria suspense: a carta vira ao responder (uma transição CSS, respeitando `prefers-reduced-motion`).
-- **Combo visível:** `ComboMeter` com chama/glifo que esquenta a cor a cada acerto em sequência; multiplicador aparece como selo na carta ("×2"). Acerto no combo ≥3 ganha micro-feedback (pulso único, não animação contínua).
-- **Texto e tom pt-BR:** "Começar partida", "Combo ×2 — não perca o fôlego!", "Teto de hoje: 40/100 XP", "Pontuação pendente de validação" não se aplica aqui (offline é Fase 3) — todos os estados têm frase curta e clara.
+- **Combo visível (Q7):** `ComboMeter` com chama/glifo que esquenta a cor conforme as cartas respondidas; multiplicador aparece como selo na carta ("×2") calculado por `multiplierForCombo(answered)`. É **potencial**, não veredito: o rótulo acompanha o medidor. Sem bufo/estímulo por "acerto" durante a partida — isso revelaria gabarito. Micro-feedback de pulso único fica reservado ao resultado, onde o acerto é conhecido.
+- **Texto e tom pt-BR (`ARENA_COPY` em `src/components/arena/ArenaMessages.ts`):** "Começar partida", "Teto de hoje: 40/100 XP", "Resposta registrada. O gabarito aparece no fim." — frases curtas e sem jargão. **Textos obrigatórios da correção Q7**, todos centralizados em `ARENA_COPY` (nunca literais inline):
+  - `comboPotential: 'Multiplicador potencial — confirmado pelo servidor no fim'` (rótulo visível junto ao `ComboMeter` durante a partida);
+  - `comboLive` passa a dizer `'Escada em alta — valor potencial, confirmado no fim'` (substitui o texto antigo "Sequência aquecida — não perca o fôlego!", que sugeria acerto real);
+  - `comboIdle: 'Combo em disputa'` permanece;
+  - `comboFinal: 'Combo confirmado no resultado'` para o medidor do resultado, onde os valores são autoritativos.
+  - Fonte única também para o teto: reaproveitar `noXpToday`/`ARENA_COPY` correspondente, sem duplicar literal em `CardGameResult.tsx` (P2).
+  - "Pontuação pendente de validação" não se aplica aqui (offline é Fase 3).
 - **Estados completos:** início (lobby), jogando, resultado, **erro** (rede, run expirado, teto diário esgotado) e **vazio** (menos de 5 questões aprovadas: botão desabilitado com explicação).
 - **Acessibilidade:** foco visível navegável, `aria-live` para o resultado de cada carta, contraste AA nos tokens, `prefers-reduced-motion` desliga viradas/pulsos, dark mode nativo, responsivo a partir de 320px.
 
@@ -131,7 +137,7 @@ Formato **Dado / Quando / Então**, com comando de validação quando aplicável
 ### Bloco UX — Jogo bonito e criativo (requisito do usuário)
 
 - **UX1 — Identidade visual própria.** As cartas têm face e verso próprios (padrão geométrico por disciplina com glifos do catálogo, badge de dificuldade) e a virada da carta é animada por CSS puro; nenhuma imagem externa.
-- **UX2 — Feedback de combo/multiplicador.** Durante a partida, acertos em sequência atualizam o `ComboMeter` (cor/escaqueado pela escada) e o selo de multiplicador na carta ("×2"); erro zera o combo com feedback claro.
+- **UX2 — Multiplicador potencial durante a partida; combo real só no resultado (Q7).** Durante a partida, o `ComboMeter` recebe `combo={answered}` (número de cartas já respondidas) e usa `multiplierForCombo` de `src/server/gamification/card-game.ts` para mostrar o **multiplicador potencial** da escada — cor/escala e selo na carta ("×2") evoluem com as respostas. O rótulo em pt-BR diz explicitamente que se trata de valor **potencial**, que **não revela acerto nem erro** e que será **confirmado pelo servidor no `finish`**. Nenhum veredito de acerto ou erro em tempo real (R1 continua intacto: gabarito só no fim). No resultado, o `ComboMeter`/`CardGameResult` mostram o combo e o score **reais e autoritativos**; é ali que o erro zera a sequência, com feedback claro, e onde o gabarito final é conhecido. Verificação: asserção de que `start` e a mesa não contêm gabarito, que o rótulo de potencial está presente e que o resultado usa os valores do servidor.
 - **UX3 — Estados completos em pt-BR.** Início (regras curtas + XP disponível no dia), jogando, resultado (acertos, maior combo, score, XP ganho, teto restante), erro (run expirado, rede, teto esgotado — mensagens pt-BR) e vazio (menos de 5 questões aprovadas: iniciar desabilitado com explicação).
 - **UX4 — Acessibilidade.** Foco visível e navegável por teclado; `aria-live` no resultado de cada carta e no resultado final; contraste AA; `prefers-reduced-motion` desliga virada/pulsos; `role`/`aria-label` nas cartas.
 - **UX5 — Dark mode e 320px.** Em dark mode e em largura de 320px, lobby, mesa e resultado ficam sem corte, sem scroll horizontal e com contraste mantido.
@@ -163,7 +169,7 @@ Formato **Dado / Quando / Então**, com comando de validação quando aplicável
 
 ### Perguntas fechadas pelo Arquiteto (2026-11-29)
 
-Decisões definitivas, registradas também em `plans/arena-cartas-fase2-plano.md` e `plans/adr-0017-arena-cartas.rascunho.md`. O Dev implementa esta seção; não reabre Q1–Q6 sem nova decisão do CTO.
+Decisões definitivas, registradas também em `plans/arena-cartas-fase2-plano.md` e `docs/adr/0017-arena-de-cards.md`. O Dev implementa esta seção; não reabre Q1–Q7 sem nova decisão do CTO.
 
 - **Q1 — Escada de multiplicador e XP bruto: FECHADO.** Multiplicadores `×1, ×1.5, ×2, ×2.5, ×3`, indexados pelo combo **antes** do acerto corrente (`combo 0→×1, 1→×1.5, 2→×2, 3→×2.5, ≥4→×3`); erro zera o combo. XP bruto por acerto = `round(10 × multiplicador)` em número inteiro; soma truncada a **60 XP** por partida e a **100 XP/dia**. `SCORE_STEP_XP = 10`, `COMBO_MULTIPLIERS` e os tetos são **constantes nomeadas exportadas** de `card-game.ts`, nunca literais inline. `score` é inteiro separado: `10 × multiplicador` por acerto, sem aplicar os tetos de XP (os tetos limitam só XP). **Escopo do teto diário:** os 100 XP/dia contam **apenas XP da Arena** (`xp_awarded` dos runs finalizados no dia, janela calculada com `now()` do servidor); XP de questões, simulados e ofensiva não é descontado — alterar isso mudaria a economia da Fase 1 e está fora do escopo.
 - **Q2 — Pool do sorteio: FECHADO.** Pool = **todas** as questões do usuário com `status = 'approved'` e com `correctOption` e alternativas válidas; **`DISTINCT` por `canonicalQuestionKey` quando presente**, senão por `id`. **Sem viés** por disciplina, dificuldade, acertos anteriores ou banca nesta entrega — viés exige decisão de produto e telemetry que ainda não existem. Ordem canônica do pool por `id` (UUID estável) antes de aplicar a seed, para que a mesma seed reproduza a mesma partida mesmo após inserção de novas questões no fim da lista.
@@ -172,13 +178,31 @@ Decisões definitivas, registradas também em `plans/arena-cartas-fase2-plano.md
 - **Q5 — Índice da 0007 e weekly: FECHADO — basta, com ressalva.** `card_game_runs(finished_at, user_id)` atende à agregação semanal da Fase 3 por `user_id` e faixa de `finished_at`; o `score` já gravado no run dispensa tabela nova. **Ressalva:** o índice não ordena por `score`; se o placar semanal precisar de `ORDER BY score DESC` com filtro de data, a Fase 3 Avalia o custo e, se necessário, cria índice próprio — isso **não** autoriza acrescentar índice na 0007. Nesta entrega, `score` aparece só no resultado da partida; nenhum endpoint semanal.
 - **Q6 — Evento `card_game_score` no avaliador: FECHADO — registrar, sem medalha ativa.** `finish` chama `evaluateAchievements(userId, { kind: 'card_game_score', score }, tx)` na mesma transação do XP. O avaliador já tem o tipo no catálogo; nenhuma medalha nova entra nas 12 ativas e nenhuma é concedida agora. Não criar ramo novo no avaliador: reaproveitar a chamada existente e tratar o evento como *no-op* até que uma definição use o critério.
 
+### Q7 (CTO, 2026-11-29) — ComboMeter durante a partida, sem nova rota e sem vazar gabarito
+
+**Origem:** P1 do REVIEW da Arena (`src/components/arena/CardGameTable.tsx:44` — `<ComboMeter combo={0} multiplier={1} />` fixo; UX2 não atendida).
+
+**Decisão definitiva do CTO:**
+
+1. **Não criar endpoint de feedback.** Uma terceira rota terceirizaria a fronteira de API, mudaria o contrato (`IGamificationRepository`) e, ao anunciar "acertou/errou" antes do `finish`, furaria R1 ("gabarito só no fim"). **Zero nova rota.**
+2. **Não revelar acerto em tempo real.** Nenhuma mensagem de acerto/erro durante a partida — nem no `ComboMeter`, nem no selo da carta, nem em `aria-live`.
+3. **Multiplicador potencial no cliente.** Durante a partida, `CardGameTable` calcula o multiplicador da escada com a **função pura já exportada** `multiplierForCombo` de `src/server/gamification/card-game.ts`, indexada pelo número de cartas respondidas (`combo={answered}`). Reaproveitar a função existente — **sem reimplementar a escada no cliente**.
+4. **Rótulo explícito em pt-BR.** O medidor exibe que o valor é **potencial** e será **confirmado pelo servidor no fim** (textos centralizados em `ARENA_COPY`, seção 5). O selo da carta acompanha o mesmo significado.
+5. **Resultado continua autoritativo.** Combo/score reais vêm do `finish` e aparecem no resultado. O erro **só zera o combo no resultado**, onde o gabarito final é conhecido; é lá que o feedback claro de erro passa a valer (trecho antes em UX2, agora deslocado para o resultado).
+6. **Neto:** zero nova rota, zero vazamento de gabarito, reaproveitamento de função pura existente. O Dev implementa e o QA reavalia; este documento é a fonte normativa.
+
+**P2 decididos pelo CTO no mesmo ciclo:**
+- `tests/server/card-game-routes.test.ts` (369 linhas) **fica**: 9 cenários coesos de integração, justificativa aceita; sem divisão.
+- `biome-ignore-all format` em `arena.css` **fica**: conferido, sem regra escondida.
+- Texto de teto duplicado em `CardGameResult.tsx:66` **deve ser corrigido pelo Dev**: reaproveitar a mensagem compartilhada (`ARENA_COPY`/`ARENA_MESSAGES`), sem duplicar literal.
+
 ---
 
 ## 8. Definições
 
 - **Run:** uma partida da Arena (`card_game_runs`), com `seed`, 5 questões, respostas e resultado; uso único.
 - **Seed:** semente do sorteio, registrada para auditoria e reprodução.
-- **Combo:** sequência de acertos consecutivos; **Multiplicador:** fator aplicado ao XP bruto por acerto conforme o combo.
+- **Combo:** sequência **real** de acertos consecutivos, conhecida só no `finish`; **Multiplicador:** fator aplicado ao XP bruto por acerto conforme o combo. **Multiplicador potencial:** valor derivado de `multiplierForCombo(answered)` mostrado durante a partida como estimativa da escada — não é veredito de acerto e não é usado para XP.
 - **Teto:** limite de XP da Arena — 60 por partida, 100 por dia, com o dia definido por `now()` do servidor.
 - **Carta:** representação visual de uma questão na partida; o gabarito nunca sai do servidor no `start`.
 - **Scoring puro:** funções de cálculo sem acesso a banco/rotas, em `src/server/gamification/card-game.ts`.

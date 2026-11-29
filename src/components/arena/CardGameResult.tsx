@@ -62,9 +62,7 @@ export function CardGameResult({
       </div>
 
       <XpCeilingBadge awarded={ceiling} remaining={result.xpRemainingToday} compact />
-      {result.xpAwarded === 0 ? (
-        <p className="arena-note">Teto de hoje atingido: a pontuação conta, o XP não.</p>
-      ) : null}
+      {result.xpAwarded === 0 ? <p className="arena-note">{ARENA_COPY.ceilingReached}</p> : null}
 
       <ul className="arena-rounds">
         {result.rounds.map((round, index) => (

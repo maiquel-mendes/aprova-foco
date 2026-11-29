@@ -1,5 +1,5 @@
 import { Flame } from 'lucide-react';
-import { ARENA_COPY } from './ArenaMessages';
+import { comboMeterLabel } from './combo-display';
 
 interface ComboMeterProps {
   combo: number;
@@ -10,11 +10,7 @@ interface ComboMeterProps {
 /** Escala de 5 degraus: cor e brilho acompanham o multiplicador da rodada. */
 export function ComboMeter({ combo, multiplier, final = false }: ComboMeterProps) {
   const level = Math.min(5, Math.max(1, Math.round(multiplier * 2)));
-  const label = final
-    ? `${ARENA_COPY.bestCombo}: ${combo} · ×${multiplier}`
-    : combo > 0
-      ? `${ARENA_COPY.combo} ${combo} · ×${multiplier} — ${ARENA_COPY.comboLive}`
-      : ARENA_COPY.comboIdle;
+  const label = comboMeterLabel(combo, multiplier, final);
 
   return (
     <div

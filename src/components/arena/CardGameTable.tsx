@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { useState } from 'react';
+import { multiplierForCombo } from '../../server/gamification/card-game';
 import type { ArenaCard, CardGameAnswer } from '../../shared/gamification/arena';
 import { ARENA_COPY } from './ArenaMessages';
 import { CardFace } from './CardFace';
@@ -18,6 +19,7 @@ export function CardGameTable({ cards, onFinish, onCancel, busy = false }: CardG
   const [picks, setPicks] = useState<Record<string, string>>({});
   const card = cards[index]!;
   const answered = Object.keys(picks).length;
+  const potentialMultiplier = multiplierForCombo(answered);
   const isLast = index === cards.length - 1;
   const canAdvance = Boolean(picks[card.questionId]) && !busy;
 
@@ -41,7 +43,7 @@ export function CardGameTable({ cards, onFinish, onCancel, busy = false }: CardG
           <p className="arena-eyebrow">{ARENA_COPY.eyebrow}</p>
           <h2 className="arena-title arena-title--sm">{ARENA_COPY.title}</h2>
         </div>
-        <ComboMeter combo={0} multiplier={1} />
+        <ComboMeter combo={answered} multiplier={potentialMultiplier} />
       </header>
 
       <div className="arena-table__progress" aria-live="polite">
@@ -69,6 +71,7 @@ export function CardGameTable({ cards, onFinish, onCancel, busy = false }: CardG
         index={index}
         total={cards.length}
         chosen={picks[card.questionId] ?? null}
+        multiplier={potentialMultiplier}
         disabled={busy}
         onChoose={(optionKey) =>
           setPicks((current) => ({ ...current, [card.questionId]: optionKey }))
