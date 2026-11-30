@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { TrilhaAnswerRecord, TrilhaTile } from '../../shared/games/trilha.ts';
 
 export const usersTable = pgTable(
   'users',
@@ -451,6 +452,35 @@ export const cardGameRunsTable = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('card_game_runs_finished_user_idx').on(table.finishedAt, table.userId)],
+);
+
+export const trilhaRunsTable = pgTable(
+  'trilha_runs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => usersTable.id, { onDelete: 'cascade' }),
+    status: text('status').notNull().default('open'),
+    seed: text('seed').notNull(),
+    subject: text('subject'),
+    tiles: jsonb('tiles').$type<TrilhaTile[]>().notNull(),
+    position: integer('position').notNull().default(1),
+    questionIds: uuid('question_ids').array().notNull(),
+    bonusQuestionIds: uuid('bonus_question_ids').array().notNull(),
+    pendingBonus: boolean('pending_bonus').notNull().default(false),
+    completed: boolean('completed').notNull().default(false),
+    answers: jsonb('answers').$type<TrilhaAnswerRecord[]>().notNull(),
+    correctCount: integer('correct_count').notNull().default(0),
+    wrongCount: integer('wrong_count').notNull().default(0),
+    maxCombo: integer('max_combo').notNull().default(0),
+    score: integer('score').notNull().default(0),
+    xpAwarded: integer('xp_awarded').notNull().default(0),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('trilha_runs_finished_user_idx').on(table.finishedAt, table.userId)],
 );
 
 export const forumPostsTable = pgTable('forum_posts', {
