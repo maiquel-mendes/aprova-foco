@@ -96,7 +96,6 @@ export interface UserPreferencesUpdate {
   preferredTheme?: 'light' | 'dark';
   dailyGoal?: number;
   pushEnabled?: boolean;
-  planTier?: string;
 }
 
 export interface IUserRepository

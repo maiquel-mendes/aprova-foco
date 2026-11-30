@@ -80,6 +80,7 @@ import {
   normalizeSearchText,
   sourceLabelFor,
 } from '../questions/curation.ts';
+import { assertOwnedStudyProfile } from './profile-ownership.ts';
 import {
   loadQuestionForReview,
   pgArchiveQuestion,
@@ -429,7 +430,6 @@ export async function pgUpdatePreferences(
     preferredTheme?: 'light' | 'dark';
     dailyGoal?: number;
     pushEnabled?: boolean;
-    planTier?: string;
   },
 ): Promise<UserProfile> {
   const db = getPgDb();
@@ -452,13 +452,6 @@ export async function pgUpdatePreferences(
   }
   if (typeof updates.pushEnabled === 'boolean') {
     patch.pushEnabled = updates.pushEnabled;
-  }
-  if (
-    updates.planTier === 'free' ||
-    updates.planTier === 'premium_monthly' ||
-    updates.planTier === 'premium_trial'
-  ) {
-    patch.planTier = updates.planTier;
   }
 
   const [updated] = await db
@@ -1060,6 +1053,7 @@ export async function pgSubmitAttempt(
   await db.transaction(async (tx) => {
     // Serializa por questão e por usuário: duas abas não podem creditar XP duas vezes.
     await lockPracticePair(tx, userId, questionId);
+    await assertOwnedStudyProfile(payload.profileId, userId, tx);
 
     const conditions = [eq(questionsTable.id, questionId)];
     // Gabarito/comentário de itens em curadoria não podem vazar por UUID.
