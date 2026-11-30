@@ -3,33 +3,28 @@ import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import type { CardGameAnswer, CardGameRunResult } from '../../shared/gamification/arena.ts';
 import { getPgDb } from '../db/client.ts';
 import { cardGameRunsTable, questionsTable } from '../db/schema.ts';
-import { RUN_TTL_MINUTES } from '../gamification/card-game.ts';
+import {
+  applyDailyCeiling,
+  dayBounds,
+  RUN_TTL_MINUTES,
+  type RunScore,
+} from '../gamification/card-game.ts';
 import { type AchievementEvent, evaluateAchievements } from '../gamification/evaluator.ts';
 import { addXpAndCheckStreak } from './postgres.ts';
 
-type Executor = ReturnType<typeof getPgDb>;
+type Db = ReturnType<typeof getPgDb>;
+type QueryExecutor = Pick<Db, 'select' | 'insert' | 'update' | 'execute'>;
+type Selector = Pick<Db, 'select'>;
 type AnswerRecord = CardGameAnswer & { correct: boolean; multiplier: number };
 export type ArenaRun = Omit<typeof cardGameRunsTable.$inferSelect, 'answers'> & {
   answers: AnswerRecord[] | null;
 };
 type FinishRecord = Omit<CardGameRunResult, 'xpRemainingToday'>;
-export type ArenaQuestion = {
-  id: string;
-  code: string;
-  subject: string;
-  topic: string;
-  difficulty: string;
-  statement: string;
-  options: { key: string; text: string }[];
-  correctOption: string;
-};
 
 export interface ArenaFinishInput {
   answers: AnswerRecord[];
-  score: number;
-  correctCount: number;
-  maxCombo: number;
-  xpAwarded: number;
+  /** Pontuação pura; o teto diário é aplicado dentro da transação. */
+  scoring: RunScore;
 }
 
 function cutoff(): Date {
@@ -52,57 +47,52 @@ function toResult(run: ArenaRun, replayed: boolean): FinishRecord {
   };
 }
 
-/** Pool aprovado, deduplicado por chave canônica (ou id), com gabarito válido. */
-export async function pgListArenaPool(
-  _userId: string,
-  executor: Executor = getPgDb(),
-): Promise<ArenaQuestion[]> {
-  const rows = await executor
-    .select({
-      id: questionsTable.id,
-      code: questionsTable.code,
-      subject: questionsTable.subject,
-      topic: questionsTable.topic,
-      difficulty: questionsTable.difficulty,
-      statement: questionsTable.statement,
-      options: questionsTable.optionsJson,
-      correctOption: questionsTable.correctOption,
-      canonicalKey: questionsTable.canonicalKey,
-    })
-    .from(questionsTable)
-    .where(eq(questionsTable.status, 'approved'));
-  const seen = new Set<string>();
-  return rows.filter((row) => {
-    const key = row.canonicalKey ?? row.id;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return row.options.length >= 2 && row.options.some((opt) => opt.key === row.correctOption);
-  }) as ArenaQuestion[];
+/** Filtro de posse reaproveitado na consulta, expiração e claim atômico. */
+function ownRun(runId: string, userId: string) {
+  return and(eq(cardGameRunsTable.id, runId), eq(cardGameRunsTable.userId, userId));
+}
+
+function ownedRun(executor: Selector, runId: string, userId: string) {
+  return executor.select().from(cardGameRunsTable).where(ownRun(runId, userId)).limit(1);
+}
+
+/** Primeira instrução: serializa o teto diário por usuário até o commit. */
+async function dailyState(
+  executor: QueryExecutor,
+  userId: string,
+): Promise<{ awardedToday: number; remaining: number }> {
+  await executor.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+  const { start, end } = dayBounds();
+  const awardedToday = await pgSumXpAwardedToday(userId, start, end, executor);
+  return { awardedToday, remaining: applyDailyCeiling(0, awardedToday).remaining };
 }
 
 /** Reaproveita a run aberta na janela e expira as antigas antes de criar outra. */
-export async function pgStartCardGameRun(
+export async function pgFindOpenCardGameRun(
   userId: string,
-  questionIds: string[],
-  seed: string,
-  reuse = true,
-  executor: Executor = getPgDb(),
-): Promise<ArenaRun> {
+  executor: QueryExecutor = getPgDb(),
+): Promise<ArenaRun | null> {
   const owner = eq(cardGameRunsTable.userId, userId);
   const open = eq(cardGameRunsTable.status, 'open');
   await executor
     .update(cardGameRunsTable)
     .set({ status: 'expired' })
     .where(and(owner, open, lt(cardGameRunsTable.startedAt, cutoff())));
-  if (reuse) {
-    const [found] = await executor
-      .select()
-      .from(cardGameRunsTable)
-      .where(and(owner, open, gte(cardGameRunsTable.startedAt, cutoff())))
-      .orderBy(desc(cardGameRunsTable.startedAt))
-      .limit(1);
-    if (found) return found as ArenaRun;
-  }
+  const [found] = await executor
+    .select()
+    .from(cardGameRunsTable)
+    .where(and(owner, open, gte(cardGameRunsTable.startedAt, cutoff())))
+    .orderBy(desc(cardGameRunsTable.startedAt))
+    .limit(1);
+  return found ? (found as ArenaRun) : null;
+}
+
+export async function pgStartCardGameRun(
+  userId: string,
+  questionIds: string[],
+  seed: string,
+  executor: QueryExecutor = getPgDb(),
+): Promise<ArenaRun> {
   const [created] = await executor
     .insert(cardGameRunsTable)
     .values({ userId, questionIds, seed, status: 'open', startedAt: new Date() })
@@ -110,17 +100,13 @@ export async function pgStartCardGameRun(
   return created as ArenaRun;
 }
 
-/** Gabaritos ficam só no servidor, buscados pelo id gravado na run. */
+/** Gabaritos ficam só no servidor, buscados pelos id gravados na run. */
 export async function pgGetCardGameRun(
   runId: string,
   userId: string,
-  executor: Executor = getPgDb(),
+  executor: Selector = getPgDb(),
 ) {
-  const [row] = await executor
-    .select()
-    .from(cardGameRunsTable)
-    .where(and(eq(cardGameRunsTable.id, runId), eq(cardGameRunsTable.userId, userId)))
-    .limit(1);
+  const [row] = await ownedRun(executor, runId, userId);
   if (!row) return null;
   const run = row as ArenaRun;
   if (run.questionIds.length === 0) return { run, secrets: [] };
@@ -145,18 +131,12 @@ export async function pgGetCardGameRun(
 export async function pgExpireCardGameRun(
   runId: string,
   userId: string,
-  executor: Executor = getPgDb(),
+  executor: QueryExecutor = getPgDb(),
 ): Promise<void> {
   await executor
     .update(cardGameRunsTable)
     .set({ status: 'expired' })
-    .where(
-      and(
-        eq(cardGameRunsTable.id, runId),
-        eq(cardGameRunsTable.userId, userId),
-        eq(cardGameRunsTable.status, 'open'),
-      ),
-    );
+    .where(and(ownRun(runId, userId), eq(cardGameRunsTable.status, 'open')));
 }
 
 /** Dia UTC do servidor: soma só XP concedido pela Arena. */
@@ -164,7 +144,7 @@ export async function pgSumXpAwardedToday(
   userId: string,
   start: Date,
   end: Date,
-  executor: Executor = getPgDb(),
+  executor: Selector = getPgDb(),
 ): Promise<number> {
   const [row] = await executor
     .select({ total: sql<number>`coalesce(sum(${cardGameRunsTable.xpAwarded}), 0)::int` })
@@ -180,36 +160,57 @@ export async function pgSumXpAwardedToday(
   return Number(row?.total ?? 0);
 }
 
-/** UPDATE ... RETURNING garante uso único; replay devolve o resultado gravado. */
+/** Replay devolve o resultado gravado e o teto restante da transação, sem XP. */
+export async function pgReplayCardGameRun(
+  runId: string,
+  userId: string,
+  executor: Db = getPgDb(),
+): Promise<CardGameRunResult | null> {
+  return executor.transaction(async (tx) => {
+    const { remaining } = await dailyState(tx, userId);
+    const [original] = await ownedRun(tx, runId, userId);
+    return original
+      ? { ...toResult(original as ArenaRun, true), xpRemainingToday: remaining }
+      : null;
+  });
+}
+
+/** UPDATE ... RETURNING garante uso único; teto e XP são decididos na transação. */
 export async function pgFinishCardGameRun(
   runId: string,
   userId: string,
   input: ArenaFinishInput,
-  executor: Executor = getPgDb(),
-): Promise<FinishRecord | null> {
+  executor: Db = getPgDb(),
+): Promise<CardGameRunResult | null> {
   return executor.transaction(async (tx) => {
-    const owner = and(eq(cardGameRunsTable.id, runId), eq(cardGameRunsTable.userId, userId));
+    const { awardedToday } = await dailyState(tx, userId);
+    const { granted, remaining } = applyDailyCeiling(input.scoring.xpAwarded, awardedToday);
     const [claimed] = await tx
       .update(cardGameRunsTable)
       .set({
         status: 'finished',
         answers: input.answers,
-        correctCount: input.correctCount,
-        maxCombo: input.maxCombo,
-        score: input.score,
-        xpAwarded: input.xpAwarded,
+        correctCount: input.scoring.correctCount,
+        maxCombo: input.scoring.maxCombo,
+        score: input.scoring.score,
+        xpAwarded: granted,
         finishedAt: new Date(),
       })
-      .where(and(owner, eq(cardGameRunsTable.status, 'open')))
+      .where(and(ownRun(runId, userId), eq(cardGameRunsTable.status, 'open')))
       .returning();
     if (!claimed) {
-      const [original] = await tx.select().from(cardGameRunsTable).where(owner).limit(1);
-      return original ? toResult(original as ArenaRun, true) : null;
+      const [original] = await ownedRun(tx, runId, userId);
+      return original
+        ? { ...toResult(original as ArenaRun, true), xpRemainingToday: remaining }
+        : null;
     }
-    if (input.xpAwarded > 0) await addXpAndCheckStreak(userId, input.xpAwarded, tx);
+    if (granted > 0) await addXpAndCheckStreak(userId, granted, tx);
     // Evento no-op: nenhuma medalha ativa usa `card_game_score` nesta entrega.
-    const event = { kind: 'card_game_score', score: input.score } as unknown as AchievementEvent;
+    const event = {
+      kind: 'card_game_score',
+      score: input.scoring.score,
+    } as unknown as AchievementEvent;
     await evaluateAchievements(userId, event, tx);
-    return toResult(claimed as ArenaRun, false);
+    return { ...toResult(claimed as ArenaRun, false), xpRemainingToday: remaining };
   });
 }

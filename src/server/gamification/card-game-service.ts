@@ -6,6 +6,11 @@ import {
   type CardGameRunResult,
   type CardGameStartResult,
 } from '../../shared/gamification/arena.ts';
+import {
+  type ArenaQuestion,
+  pgDrawArenaQuestionIds,
+  pgHydrateArenaCards,
+} from '../repositories/arena-pool-query.ts';
 import * as runs from '../repositories/card-game-runs.ts';
 import * as rules from './card-game.ts';
 
@@ -37,7 +42,7 @@ export function errorResponse(error: unknown): { status: number; body: { error: 
 }
 
 /** Carta pública: nunca leva gabarito, comentário ou resposta correta. */
-function toCard(question: runs.ArenaQuestion): ArenaCard {
+function toCard(question: ArenaQuestion): ArenaCard {
   return {
     questionId: question.id,
     code: question.code,
@@ -49,54 +54,36 @@ function toCard(question: runs.ArenaQuestion): ArenaCard {
   };
 }
 
-function storedResult(run: runs.ArenaRun): Omit<CardGameRunResult, 'xpRemainingToday'> {
-  return {
-    runId: run.id,
-    score: run.score ?? 0,
-    correctCount: run.correctCount ?? 0,
-    maxCombo: run.maxCombo ?? 0,
-    xpAwarded: run.xpAwarded,
-    rounds: (run.answers ?? []).map(({ questionId, correct, multiplier }) => ({
-      questionId,
-      correct,
-      multiplier,
-    })),
-    replayed: true,
-  };
-}
-
 async function awardedToday(userId: string): Promise<number> {
   const { start, end } = rules.dayBounds();
   return runs.pgSumXpAwardedToday(userId, start, end);
 }
 
 export async function startCardGame(userId: string): Promise<CardGameStartResult> {
-  const pool = await runs.pgListArenaPool(userId);
-  if (pool.length < rules.HAND_SIZE) {
-    throw new ArenaError('empty_pool', ARENA_MESSAGES.emptyPool);
-  }
-
-  const seed = rules.createSeed();
-  const selected = rules.drawQuestions(
-    pool.map((question) => question.id),
-    seed,
-  );
-  const byId = new Map(pool.map((question) => [question.id, question] as const));
-  let run = await runs.pgStartCardGameRun(userId, selected, seed);
-  if (run.questionIds.some((id) => !byId.has(id))) {
-    await runs.pgExpireCardGameRun(run.id, userId);
-    run = await runs.pgStartCardGameRun(userId, selected, seed, false);
-  }
-  const cards = run.questionIds.map((id) => byId.get(id)).filter(Boolean);
-  if (cards.length !== rules.HAND_SIZE) {
-    throw new ArenaError('not_found', ARENA_MESSAGES.notFound);
+  // A run aberta é reaproveitada antes de qualquer sorteio (R10).
+  let run = await runs.pgFindOpenCardGameRun(userId);
+  let cards: ArenaQuestion[];
+  if (run) {
+    cards = await pgHydrateArenaCards(run.questionIds);
+    if (cards.length !== run.questionIds.length) {
+      throw new ArenaError('not_found', ARENA_MESSAGES.notFound);
+    }
+  } else {
+    const seed = rules.createSeed();
+    const ids = await pgDrawArenaQuestionIds(seed);
+    if (ids.length < rules.HAND_SIZE) {
+      throw new ArenaError('empty_pool', ARENA_MESSAGES.emptyPool);
+    }
+    cards = await pgHydrateArenaCards(ids);
+    if (cards.length !== ids.length) throw new ArenaError('not_found', ARENA_MESSAGES.notFound);
+    run = await runs.pgStartCardGameRun(userId, ids, seed);
   }
 
   const xpAwardedToday = await awardedToday(userId);
   return {
     runId: run.id,
     seed: run.seed,
-    cards: cards.map((card) => toCard(card as runs.ArenaQuestion)),
+    cards: cards.map(toCard),
     xpAwardedToday,
     xpRemainingToday: rules.applyDailyCeiling(0, xpAwardedToday).remaining,
   };
@@ -110,12 +97,10 @@ export async function finishCardGame(
   const found = await runs.pgGetCardGameRun(runId, userId);
   if (!found) throw new ArenaError('not_found', ARENA_MESSAGES.notFound);
   const { run, secrets } = found;
-  const alreadyAwarded = await awardedToday(userId);
   if (run.status === 'finished') {
-    return {
-      ...storedResult(run),
-      xpRemainingToday: rules.applyDailyCeiling(0, alreadyAwarded).remaining,
-    };
+    const replay = await runs.pgReplayCardGameRun(run.id, userId);
+    if (!replay) throw new ArenaError('not_found', ARENA_MESSAGES.notFound);
+    return replay;
   }
   if (run.status === 'expired' || rules.isRunExpired(run.startedAt)) {
     await runs.pgExpireCardGameRun(run.id, userId);
@@ -137,17 +122,10 @@ export async function finishCardGame(
     correct: isCorrect(answer),
     multiplier: scoring.rounds[index]!.multiplier,
   }));
-  const granted = rules.applyDailyCeiling(scoring.xpAwarded, alreadyAwarded).granted;
   const record = await runs.pgFinishCardGameRun(run.id, userId, {
     answers: graded,
-    score: scoring.score,
-    correctCount: scoring.correctCount,
-    maxCombo: scoring.maxCombo,
-    xpAwarded: granted,
+    scoring,
   });
   if (!record) throw new ArenaError('not_found', ARENA_MESSAGES.notFound);
-  return {
-    ...record,
-    xpRemainingToday: rules.MAX_XP_PER_DAY - alreadyAwarded - granted,
-  };
+  return record;
 }

@@ -15,6 +15,8 @@ import {
   pgListReviewQueue,
 } from '../repositories/question-curation.ts';
 import { withRetry } from '../retry.ts';
+import { arenaRunId } from './helpers/arena-params.ts';
+import { sessionAuthor } from './helpers/session-author.ts';
 
 const ALLOWED_ROOMS = new Set(['geral', 'tribunais', 'fiscal', 'policial', 'bancos-ti']);
 
@@ -125,7 +127,7 @@ export function createV1Router(): Router {
     requireAuth,
     async (req: AuthRequest, res) => {
       try {
-        res.json(await arena.finishCardGame(req.user!.uid, String(req.params.runId), req.body));
+        res.json(await arena.finishCardGame(req.user!.uid, arenaRunId(req.params.runId), req.body));
       } catch (err) {
         const { status, body } = arena.errorResponse(err);
         res.status(status).json(body);
@@ -868,11 +870,8 @@ export function createV1Router(): Router {
 
   router.post('/forum', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const post = await repos.community.createForumPost(
-        req.user!.uid,
-        req.body?.authorName || req.user!.name || req.user!.email || 'Estudante',
-        req.body || {},
-      );
+      const author = sessionAuthor(req);
+      const post = await repos.community.createForumPost(author.uid, author.name, req.body || {});
       res.status(201).json({ post });
     } catch (err: any) {
       res.status(400).json({ error: err?.message || 'Erro ao publicar.' });
@@ -883,7 +882,7 @@ export function createV1Router(): Router {
     try {
       const post = await repos.community.replyForumPost(
         String(req.params.postId),
-        req.body?.authorName || req.user!.name || req.user!.email || 'Estudante',
+        sessionAuthor(req).name,
         String(req.body?.text || ''),
       );
       res.json({ post });
@@ -920,10 +919,11 @@ export function createV1Router(): Router {
       return res.status(400).json({ error: 'Sala inválida.' });
     }
     try {
+      const author = sessionAuthor(req);
       const message = await repos.community.saveChatMessage(
-        req.user!.uid,
-        req.body?.authorName || req.user!.name || req.user!.email || 'Estudante',
-        Number(req.body?.authorLevel) || 1,
+        author.uid,
+        author.name,
+        author.level,
         room,
         String(req.body?.message || ''),
       );
