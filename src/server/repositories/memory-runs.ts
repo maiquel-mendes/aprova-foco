@@ -177,15 +177,22 @@ export async function pgGetMemorySecrets(
     .from(questionsTable)
     .leftJoin(questionSourcesTable, eq(questionsTable.batchId, questionSourcesTable.id))
     .where(inArray(questionsTable.id, [...questionIds]));
-  return rows.map((row) => ({
-    questionId: row.id,
-    statement: row.statement,
-    answer: answerText(row.options, row.correctOption),
-    correctOption: row.correctOption,
-    subject: row.subject,
-    topic: row.topic,
-    source: sourceOf(row),
-  }));
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return questionIds.flatMap((id) => {
+    const row = byId.get(id);
+    if (!row) return [];
+    return [
+      {
+        questionId: row.id,
+        statement: row.statement,
+        answer: answerText(row.options, row.correctOption),
+        correctOption: row.correctOption,
+        subject: row.subject,
+        topic: row.topic,
+        source: sourceOf(row),
+      },
+    ];
+  });
 }
 
 /** O par é montado só no servidor e a resposta pública não carrega o gabarito. */

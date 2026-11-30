@@ -146,4 +146,99 @@ describe('rotas da Memória', () => {
       expect(again.xpAwarded).toBe(first.xpAwarded);
     });
   });
+
+  it('flip correto/incorreto atualiza estado e rejeita viradas inválidas', async () => {
+    await withServer(async (baseUrl) => {
+      const game = await start(baseUrl, SUBJECT);
+      const statement = game.cards.find((c: any) => c.side === 'statement');
+      const answerText = statement.text.replace('Enunciado ', 'Resposta ');
+      const matchingAnswer = game.cards.find(
+        (c: any) => c.side === 'answer' && c.text === answerText,
+      );
+      const otherStatement = game.cards.find(
+        (c: any) => c.side === 'statement' && c.cardId !== statement.cardId,
+      );
+      const wrongAnswer = game.cards.find((c: any) => c.side === 'answer' && c.text !== answerText);
+
+      const ok = await post(baseUrl, `/${game.runId}/flip`, {
+        cardIds: [statement.cardId, matchingAnswer.cardId],
+        source: 'forjado-no-cliente',
+      });
+      expect(ok.status).toBe(200);
+      const okBody = (await ok.json()) as any;
+      expect(okBody.correct).toBe(true);
+      expect(okBody.matchedPairs).toBe(1);
+      expect(okBody.flips).toBe(1);
+
+      const wrong = await post(baseUrl, `/${game.runId}/flip`, {
+        cardIds: [otherStatement.cardId, wrongAnswer.cardId],
+      });
+      expect(wrong.status).toBe(200);
+      const wrongBody = (await wrong.json()) as any;
+      expect(wrongBody.correct).toBe(false);
+      expect(wrongBody.matchedPairs).toBe(1);
+      expect(wrongBody.flips).toBe(2);
+
+      const third = await post(baseUrl, `/${game.runId}/flip`, {
+        cardIds: [otherStatement.cardId, wrongAnswer.cardId, statement.cardId],
+      });
+      expect(third.status).toBe(400);
+
+      const reused = await post(baseUrl, `/${game.runId}/flip`, {
+        cardIds: [statement.cardId, matchingAnswer.cardId],
+      });
+      expect(reused.status).toBe(400);
+      expect(((await reused.json()) as any).error).toBe(MEMORY_MESSAGES.invalidFlip);
+    });
+  });
+
+  it('rejeita run de outro usuário e partida expirada', async () => {
+    await withServer(async (baseUrl) => {
+      const game = await start(baseUrl, SUBJECT);
+      state.sessionUserId = OTHER_ID;
+      const other = await post(baseUrl, `/${game.runId}/flip`, {
+        cardIds: [game.cards[0].cardId, game.cards[1].cardId],
+      });
+      expect(other.status).toBe(404);
+
+      state.sessionUserId = USER_ID;
+      await testDb.db
+        .update(schema.memoryRunsTable)
+        .set({ startedAt: new Date(Date.now() - 31 * 60_000) })
+        .where(eq(schema.memoryRunsTable.id, game.runId));
+      const expired = await post(baseUrl, `/${game.runId}/flip`, {
+        cardIds: [game.cards[0].cardId, game.cards[1].cardId],
+      });
+      expect(expired.status).toBe(410);
+      expect(((await expired.json()) as any).error).toBe(MEMORY_MESSAGES.expired);
+    });
+  });
+
+  it('omite source ausente e completa fluxo start->flips->finish', async () => {
+    await withServer(async (baseUrl) => {
+      const started = await post(baseUrl, '/start');
+      expect(started.status).toBe(200);
+      const game = (await started.json()) as any;
+      const noSource = game.cards.find(
+        (c: any) => c.text === 'Enunciado 9' || c.text === 'Resposta 9',
+      );
+      expect(noSource?.source).toBeUndefined();
+
+      const statements = game.cards.filter((c: any) => c.side === 'statement');
+      for (const statement of statements) {
+        const answerText = statement.text.replace('Enunciado ', 'Resposta ');
+        const answer = game.cards.find((c: any) => c.side === 'answer' && c.text === answerText);
+        const flip = await post(baseUrl, `/${game.runId}/flip`, {
+          cardIds: [statement.cardId, answer.cardId],
+        });
+        expect(flip.status).toBe(200);
+      }
+      const finish = await post(baseUrl, `/${game.runId}/finish`);
+      expect(finish.status).toBe(200);
+      const body = (await finish.json()) as any;
+      expect(body.matchedPairs).toBe(8);
+      expect(body.flips).toBe(8);
+      expect(body.replayed).toBe(false);
+    });
+  });
 });

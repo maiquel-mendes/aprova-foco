@@ -17,6 +17,7 @@ import * as runs from '../repositories/memory-runs.ts';
 import { createSeed, isRunExpired } from './card-game.ts';
 import {
   buildMemoryCards,
+  buildMemoryPairMap,
   formatSource,
   isMatchingPair,
   MEMORY_POOL_SIZE,
@@ -155,14 +156,15 @@ export async function flipMemory(
     }
     const ids = payload?.cardIds ?? [];
     const used = new Set(run.answers.flatMap((answer) => [answer.cardA, answer.cardB]));
-    const pairMap = new Map<string, { questionId: string; side: 'statement' | 'answer' }>();
-    for (const card of runs.publicCards(secrets)) {
-      const position = run.cardIds.indexOf(card.cardId);
-      if (position >= 0) {
-        pairMap.set(card.cardId, { questionId: card.questionId, side: card.side });
-      }
-    }
-    if (ids.length !== 2 || ids[0] === ids[1] || used.has(ids[0]!) || used.has(ids[1]!)) {
+    const pairMap = buildMemoryPairMap(secrets.map(toInput), run.seed);
+    if (
+      ids.length !== 2 ||
+      ids[0] === ids[1] ||
+      used.has(ids[0]!) ||
+      used.has(ids[1]!) ||
+      !pairMap.has(ids[0]!) ||
+      !pairMap.has(ids[1]!)
+    ) {
       throw new MemoryError('invalid_flip', MEMORY_MESSAGES.invalidFlip);
     }
     const correct = isMatchingPair(pairMap, ids[0]!, ids[1]!);

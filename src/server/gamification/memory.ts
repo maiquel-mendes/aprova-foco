@@ -39,27 +39,59 @@ export function cardIdFor(seed: string, index: number): string {
   return `${seed}:${index}`;
 }
 
+interface MemoryPairCard {
+  questionId: string;
+  side: 'statement' | 'answer';
+  card: Omit<MemoryCard, 'cardId'>;
+}
+
 /** 16 cartas (8 pares) na ordem embaralhada pela seed; gabarito fica fora do payload. */
 export function buildMemoryCards(
   questions: readonly MemoryQuestionInput[],
   seed: string,
 ): MemoryCard[] {
-  const cards: MemoryCard[] = [];
-  for (const question of questions) {
-    const base = { subject: question.subject, topic: question.topic };
-    cards.push({ cardId: '', side: 'statement', text: question.statement, ...base });
-    cards.push({
-      cardId: '',
-      side: 'answer',
-      text: question.answer,
-      ...base,
-      ...(question.source ? { source: question.source } : {}),
-    });
-  }
-  return shuffleBySeed(cards, seed).map((card, index) => ({
+  return buildMemoryPairCards(questions, seed).map(({ card }, index) => ({
     ...card,
     cardId: cardIdFor(seed, index),
   }));
+}
+
+function buildMemoryPairCards(
+  questions: readonly MemoryQuestionInput[],
+  seed: string,
+): MemoryPairCard[] {
+  const cards: MemoryPairCard[] = [];
+  for (const question of questions) {
+    const base = { subject: question.subject, topic: question.topic };
+    cards.push({
+      questionId: question.id,
+      side: 'statement',
+      card: { side: 'statement', text: question.statement, ...base },
+    });
+    cards.push({
+      questionId: question.id,
+      side: 'answer',
+      card: {
+        side: 'answer',
+        text: question.answer,
+        ...base,
+        ...(question.source ? { source: question.source } : {}),
+      },
+    });
+  }
+  return shuffleBySeed(cards, seed);
+}
+
+/** Mapa determinístico cardId -> par, usado só no servidor para validar viradas. */
+export function buildMemoryPairMap(
+  questions: readonly MemoryQuestionInput[],
+  seed: string,
+): Map<string, { questionId: string; side: 'statement' | 'answer' }> {
+  const pairMap = new Map<string, { questionId: string; side: 'statement' | 'answer' }>();
+  buildMemoryPairCards(questions, seed).forEach((entry, index) => {
+    pairMap.set(cardIdFor(seed, index), { questionId: entry.questionId, side: entry.side });
+  });
+  return pairMap;
 }
 
 /** Duas cartas: uma de cada lado da mesma questão, ainda não resolvidas. */
