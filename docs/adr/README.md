@@ -23,6 +23,7 @@ Decisões de arquitetura e infraestrutura. Cada ADR é curto e registra contexto
 | [0017](./0017-arena-de-cards.md) | Arena de Cartas: pontuação no servidor e fronteiras de módulo | Proposto | 2026-11-29 |
 | [0018](./0018-security-hardening.md) | Hardening de segurança P2: teto atômico, pool limitado e defesa perimetral | Aceito | 2026-11-29 |
 | [0019](./0019-hub-de-jogos-e-trilha.md) | Hub de Jogos e Trilha do Concurso | Proposto | 2026-11-30 |
+| [0020](./0020-jogo-da-memoria.md) | Jogo da Memória: pares pergunta → resposta | Proposto | 2026-11-30 |
 
 ## Convenção
 
