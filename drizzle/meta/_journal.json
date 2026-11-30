@@ -64,6 +64,13 @@
       "when": 1796005831486,
       "tag": "0008_trilha_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796051043800,
+      "tag": "0009_memory_runs",
+      "breakpoints": true
     }
   ]
 }

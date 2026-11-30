@@ -23,6 +23,7 @@ import { securityHeaders } from './middleware/security-headers.ts';
 import { PdfValidationError, validatePdfBuffer } from './pdf-validation.ts';
 import { sanitizePromptData } from './prompt-safety.ts';
 import { API_RATE_LIMIT_RULES, createRateLimiter, createSessionRateLimiter } from './rate-limit.ts';
+import { createMemoryRouter } from './routes/memory-routes.ts';
 import { createTrilhaRouter } from './routes/trilha-routes.ts';
 import { createV1Router } from './routes/v1.ts';
 import { scrapeMultipleSources, scrapeOfficialPortalQuestions } from './scraper.ts';
@@ -175,6 +176,7 @@ export function createAppServer(): AppServerBundle {
   }
 
   // Trilha montada antes do router legado: v1.ts permanece intocável (937/937).
+  app.use('/api/v1/gamification/memory', createMemoryRouter());
   app.use('/api/v1/gamification/trilha', createTrilhaRouter());
   app.use('/api/v1', createV1Router());
 

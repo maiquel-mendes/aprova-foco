@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { MemoryAnswerRecord } from '../../shared/games/memory.ts';
 import type { TrilhaAnswerRecord, TrilhaTile } from '../../shared/games/trilha.ts';
 
 export const usersTable = pgTable(
@@ -481,6 +482,33 @@ export const trilhaRunsTable = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('trilha_runs_finished_user_idx').on(table.finishedAt, table.userId)],
+);
+
+/** Terceiro jogo do hub: 16 cartas por seed; gabarito e fonte nunca são gravados aqui. */
+export const memoryRunsTable = pgTable(
+  'memory_runs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => usersTable.id, { onDelete: 'cascade' }),
+    status: text('status').notNull().default('open'),
+    seed: text('seed').notNull(),
+    subject: text('subject'),
+    cardIds: text('card_ids').array().notNull(),
+    questionIds: uuid('question_ids').array().notNull().default([]),
+    answers: jsonb('answers').$type<MemoryAnswerRecord[]>().notNull().default([]),
+    flips: integer('flips').notNull().default(0),
+    matchedPairs: integer('matched_pairs').notNull().default(0),
+    wrongCount: integer('wrong_count').notNull().default(0),
+    maxCombo: integer('max_combo').notNull().default(0),
+    score: integer('score').notNull().default(0),
+    xpAwarded: integer('xp_awarded').notNull().default(0),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('memory_runs_finished_user_idx').on(table.finishedAt, table.userId)],
 );
 
 export const forumPostsTable = pgTable('forum_posts', {

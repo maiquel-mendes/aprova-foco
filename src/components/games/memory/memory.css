@@ -1,0 +1,95 @@
+/* Tabuleiro da Memória: virada CSS, foco visível, 320px e dark. */
+.memory {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.memory__header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.memory__lobby,
+.memory__play {
+  display: grid;
+  gap: 14px;
+}
+.memory__status,
+.memory__feedback {
+  margin: 0;
+  color: var(--games-muted);
+}
+.memory-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.memory-card {
+  min-height: 120px;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--games-line);
+  border-radius: 14px;
+  background: var(--games-panel);
+  color: var(--games-ink);
+  cursor: pointer;
+  perspective: 800px;
+}
+.memory-card__inner {
+  display: grid;
+  min-height: 120px;
+  padding: 10px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, var(--games-soft), var(--games-panel));
+}
+.memory-card--open .memory-card__inner,
+.memory-card--done .memory-card__inner {
+  background: var(--games-panel);
+  border: 1px solid var(--games-accent);
+}
+.memory-card--done .memory-card__inner {
+  border-color: var(--games-hit);
+}
+.memory-card__back {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  text-align: left;
+}
+.memory-card__back b {
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--games-accent);
+}
+.memory-card__text {
+  font-size: clamp(0.75rem, 2vw, 0.92rem);
+  line-height: 1.35;
+}
+.memory-card__source {
+  color: var(--games-muted);
+  font-size: 0.7rem;
+}
+.memory-card:disabled {
+  cursor: default;
+  opacity: 0.95;
+}
+@media (max-width: 640px) {
+  .memory-board {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 400px) {
+  .memory-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .memory *,
+  .memory *::before,
+  .memory *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,4 +1,11 @@
 import type {
+  MemoryFinishResult,
+  MemoryFlipPayload,
+  MemoryFlipResult,
+  MemoryStartInput,
+  MemoryStartResult,
+} from '../../shared/games/memory.ts';
+import type {
   TrilhaAnswerPayload,
   TrilhaAnswerResult,
   TrilhaFinishResult,
@@ -16,4 +23,12 @@ export interface ITrilhaRepository {
     payload: TrilhaAnswerPayload,
   ): Promise<TrilhaAnswerResult>;
   finishTrilha(uid: string, runId: string): Promise<TrilhaFinishResult>;
+}
+
+/** Contrato HTTP da Memória; `uid` é resolvido pela sessão, nunca enviado pelo cliente. */
+export interface IMemoryRepository {
+  listMemorySubjects(uid: string): Promise<string[]>;
+  startMemory(uid: string, input: MemoryStartInput): Promise<MemoryStartResult>;
+  flipMemory(uid: string, runId: string, payload: MemoryFlipPayload): Promise<MemoryFlipResult>;
+  finishMemory(uid: string, runId: string): Promise<MemoryFinishResult>;
 }

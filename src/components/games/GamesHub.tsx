@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { getRepositories } from '../../repositories';
 import { GAMES_COPY } from '../../shared/games/games-copy.ts';
 import { CardGameView } from '../arena/CardGameView';
+import { MemoryView } from './memory/MemoryView';
 import { TrilhaView } from './trilha/TrilhaView';
 import './games.css';
 
@@ -11,7 +12,7 @@ type Game = 'arena' | 'trilha' | 'memoria' | 'bingo';
 const GAMES = [
   { id: 'arena', icon: Gamepad2, ready: true },
   { id: 'trilha', icon: Route, ready: true },
-  { id: 'memoria', icon: Brain, ready: false },
+  { id: 'memoria', icon: Brain, ready: true },
   { id: 'bingo', icon: Grid3x3, ready: false },
 ] as const;
 
@@ -78,6 +79,8 @@ export function GamesHub({ uid }: { uid: string }) {
       <div className="games-hub__body">
         {active === 'arena' ? (
           <CardGameView uid={uid} />
+        ) : active === 'memoria' ? (
+          <MemoryView uid={uid} subjects={subjects} onBack={() => setActive('arena')} />
         ) : status === 'loading' ? (
           <p aria-live="polite">{GAMES_COPY.loading}</p>
         ) : status === 'error' ? (

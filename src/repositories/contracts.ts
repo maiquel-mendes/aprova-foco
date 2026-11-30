@@ -29,7 +29,7 @@ import type {
   UserRole,
 } from '../types';
 import type { BaseRepository, RepositoryContext } from './BaseRepository';
-import type { ITrilhaRepository } from './contracts/games';
+import type { IMemoryRepository, ITrilhaRepository } from './contracts/games';
 
 export type { AchievementDefinition } from '../shared/gamification/catalog';
 export type { BaseRepository, RepositoryContext } from './BaseRepository';
@@ -412,4 +412,5 @@ export interface IAppRepositories {
   readonly community: ICommunityRepository;
   readonly gamification: IGamificationRepository;
   readonly trilha: ITrilhaRepository;
+  readonly memory: IMemoryRepository;
 }
