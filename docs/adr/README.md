@@ -21,7 +21,7 @@ Decisões de arquitetura e infraestrutura. Cada ADR é curto e registra contexto
 | [0015](./0015-gestao-provedores-ia.md) | Gestão de provedores de IA em área dedicada "Configurações > IA" | Aceito | 2026-11-28 |
 | [0016](./0016-gamificacao-medalhas-e-arena-de-cards.md) | Gamificação: medalhas ilustradas, progresso e Arena de Cartas | Aceito | 2026-11-28 |
 | [0017](./0017-arena-de-cards.md) | Arena de Cartas: pontuação no servidor e fronteiras de módulo | Proposto | 2026-11-29 |
-| [0018](./0018-security-hardening.md) | Hardening de segurança P2: teto atômico, pool limitado e defesa perimetral | Proposto | 2026-11-29 |
+| [0018](./0018-security-hardening.md) | Hardening de segurança P2: teto atômico, pool limitado e defesa perimetral | Aceito | 2026-11-29 |
 
 ## Convenção
 

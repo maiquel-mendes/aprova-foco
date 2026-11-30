@@ -1,6 +1,6 @@
 # 0018 — Hardening de segurança P2: teto atômico, pool limitado e defesa perimetral
 
-- **Status:** Proposto (rascunho do Arquiteto; entra como `docs/adr/0018-security-hardening.md` no primeiro commit da entrega, via `git mv`, pelo Dev)
+- **Status:** Aceito
 - **Data:** 2026-11-29
 - **Relacionados:** [0017](./0017-arena-de-cards.md) (Arena, decisões 1–12), [0016](./0016-gamificacao-medalhas-e-arena-de-cards.md), [0007](./0007-logs-dev-tempo-real.md) (logs de dev), [0014](./0014-artefatos-entrega-por-branch.md), [contexto do projeto](../agents/00-contexto-projeto.md), `../../specs/arena-cartas-fase2.md`, `../../plans/p2-security-hardening-plano.md`
 
