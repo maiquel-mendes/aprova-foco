@@ -108,6 +108,8 @@ describe('rotas de logs de dev', () => {
         body: JSON.stringify(body),
       });
 
+    expect((await post({ source: 'browser', message: 'sem sessão' })).status).toBe(401);
+    setSession('user-1', 'user');
     expect((await post({ source: 'backend', level: 'error', message: 'forjado' })).status).toBe(
       204,
     );

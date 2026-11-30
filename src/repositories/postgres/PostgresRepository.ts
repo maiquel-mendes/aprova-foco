@@ -1,5 +1,10 @@
 import { apiFetch } from '../../lib/api';
 import type {
+  CardGameFinishPayload,
+  CardGameRunResult,
+  CardGameStartResult,
+} from '../../shared/gamification/arena';
+import type {
   AchievementBadge,
   AdminUserItem,
   AiProviderItem,
@@ -602,6 +607,17 @@ export class PostgresRepositoryAdapter implements IAppRepositories {
         { method: 'PUT', body: JSON.stringify(payload) },
       );
       return res.achievements;
+    },
+    async startCardGame() {
+      return apiFetch<CardGameStartResult>('/api/v1/gamification/card-game/start', {
+        method: 'POST',
+      });
+    },
+    async finishCardGame(_uid, runId, payload: CardGameFinishPayload) {
+      return apiFetch<CardGameRunResult>(
+        `/api/v1/gamification/card-game/${encodeURIComponent(runId)}/finish`,
+        { method: 'POST', body: JSON.stringify(payload) },
+      );
     },
   };
 }

@@ -19,6 +19,7 @@ import {
   generateAdaptiveDiagnosis,
   generateQuestionTutorReply,
 } from './gemini.ts';
+import { securityHeaders } from './middleware/security-headers.ts';
 import { PdfValidationError, validatePdfBuffer } from './pdf-validation.ts';
 import { sanitizePromptData } from './prompt-safety.ts';
 import { API_RATE_LIMIT_RULES, createRateLimiter, createSessionRateLimiter } from './rate-limit.ts';
@@ -55,6 +56,7 @@ export interface AppServerBundle {
  */
 export function createAppServer(): AppServerBundle {
   const app = express();
+  app.use(securityHeaders);
 
   // O Vite em middleware mode serve arquivos da raiz do projeto. Bloqueie o
   // NDJSON antes de qualquer middleware: o painel continua restrito a admin.

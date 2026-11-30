@@ -1,4 +1,4 @@
-import type { NextFunction, Request, Response } from 'express';
+import type { Request, Response } from 'express';
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.ts';
 import {
@@ -43,7 +43,7 @@ export function createDevLogRouter(): Router {
     });
   });
 
-  router.post('/', (req: Request, res: Response, _next: NextFunction) => {
+  router.post('/', requireAuth, (req: Request, res: Response) => {
     const ip = req.socket.remoteAddress || 'unknown';
     if (!consumeIngestQuota(ip)) {
       return res.status(429).json({ error: 'Muitos eventos de log.' });

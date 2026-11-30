@@ -50,6 +50,13 @@
       "when": 1795953240868,
       "tag": "0006_gamification_medals",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795959418128,
+      "tag": "0007_card_game_runs",
+      "breakpoints": true
     }
   ]
 }
