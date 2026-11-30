@@ -6,12 +6,13 @@ import {
   type CardGameRunResult,
   type CardGameStartResult,
 } from '../../shared/gamification/arena.ts';
-import {
-  type ArenaQuestion,
-  pgDrawArenaQuestionIds,
-  pgHydrateArenaCards,
-} from '../repositories/arena-pool-query.ts';
 import * as runs from '../repositories/card-game-runs.ts';
+import {
+  type GameQuestion,
+  pgDrawGameQuestionIds,
+  pgHydrateGameCards,
+} from '../repositories/game-pool-query.ts';
+import { pgSumGameXpAwardedToday } from '../repositories/game-xp.ts';
 import * as rules from './card-game.ts';
 
 export type ArenaErrorCode = 'empty_pool' | 'invalid_answers' | 'expired' | 'not_found';
@@ -42,7 +43,7 @@ export function errorResponse(error: unknown): { status: number; body: { error: 
 }
 
 /** Carta pública: nunca leva gabarito, comentário ou resposta correta. */
-function toCard(question: ArenaQuestion): ArenaCard {
+function toCard(question: GameQuestion): ArenaCard {
   return {
     questionId: question.id,
     code: question.code,
@@ -56,25 +57,25 @@ function toCard(question: ArenaQuestion): ArenaCard {
 
 async function awardedToday(userId: string): Promise<number> {
   const { start, end } = rules.dayBounds();
-  return runs.pgSumXpAwardedToday(userId, start, end);
+  return pgSumGameXpAwardedToday(userId, start, end);
 }
 
 export async function startCardGame(userId: string): Promise<CardGameStartResult> {
   // A run aberta é reaproveitada antes de qualquer sorteio (R10).
   let run = await runs.pgFindOpenCardGameRun(userId);
-  let cards: ArenaQuestion[];
+  let cards: GameQuestion[];
   if (run) {
-    cards = await pgHydrateArenaCards(run.questionIds);
+    cards = await pgHydrateGameCards(run.questionIds);
     if (cards.length !== run.questionIds.length) {
       throw new ArenaError('not_found', ARENA_MESSAGES.notFound);
     }
   } else {
     const seed = rules.createSeed();
-    const ids = await pgDrawArenaQuestionIds(seed);
+    const ids = await pgDrawGameQuestionIds(seed);
     if (ids.length < rules.HAND_SIZE) {
       throw new ArenaError('empty_pool', ARENA_MESSAGES.emptyPool);
     }
-    cards = await pgHydrateArenaCards(ids);
+    cards = await pgHydrateGameCards(ids);
     if (cards.length !== ids.length) throw new ArenaError('not_found', ARENA_MESSAGES.notFound);
     run = await runs.pgStartCardGameRun(userId, ids, seed);
   }

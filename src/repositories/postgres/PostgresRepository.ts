@@ -1,5 +1,10 @@
 import { apiFetch } from '../../lib/api';
 import type {
+  TrilhaAnswerResult,
+  TrilhaFinishResult,
+  TrilhaStartResult,
+} from '../../shared/games/trilha';
+import type {
   CardGameFinishPayload,
   CardGameRunResult,
   CardGameStartResult,
@@ -49,6 +54,7 @@ import type {
   UserPreferencesUpdate,
   WorkspaceSyncResult,
 } from '../contracts';
+import type { ITrilhaRepository } from '../contracts/games';
 
 export abstract class PostgresRepository<
   TEntity,
@@ -617,6 +623,29 @@ export class PostgresRepositoryAdapter implements IAppRepositories {
       return apiFetch<CardGameRunResult>(
         `/api/v1/gamification/card-game/${encodeURIComponent(runId)}/finish`,
         { method: 'POST', body: JSON.stringify(payload) },
+      );
+    },
+  };
+  readonly trilha: ITrilhaRepository = {
+    async listTrilhaSubjects(_uid) {
+      return apiFetch<string[]>('/api/v1/gamification/trilha/subjects');
+    },
+    async startTrilha(_uid, input) {
+      return apiFetch<TrilhaStartResult>('/api/v1/gamification/trilha/start', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+    },
+    async answerTrilha(_uid, runId, payload) {
+      return apiFetch<TrilhaAnswerResult>(
+        `/api/v1/gamification/trilha/${encodeURIComponent(runId)}/answer`,
+        { method: 'POST', body: JSON.stringify(payload) },
+      );
+    },
+    async finishTrilha(_uid, runId) {
+      return apiFetch<TrilhaFinishResult>(
+        `/api/v1/gamification/trilha/${encodeURIComponent(runId)}/finish`,
+        { method: 'POST' },
       );
     },
   };

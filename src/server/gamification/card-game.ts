@@ -3,13 +3,19 @@
  * Toda calibragem de economia vive nas constantes exportadas abaixo.
  */
 import type { CardGameAnswer } from '../../shared/gamification/arena.ts';
+import { MAX_XP_PER_RUN, RUN_TTL_MINUTES } from './economy.ts';
+
+export {
+  applyDailyCeiling,
+  dayBounds,
+  MAX_XP_PER_DAY,
+  MAX_XP_PER_RUN,
+  RUN_TTL_MINUTES,
+} from './economy.ts';
 
 export const HAND_SIZE = 5;
 export const COMBO_MULTIPLIERS = [1, 1.5, 2, 2.5, 3] as const;
 export const SCORE_STEP_XP = 10;
-export const MAX_XP_PER_RUN = 60;
-export const MAX_XP_PER_DAY = 100;
-export const RUN_TTL_MINUTES = 30;
 
 const RUN_TTL_MS = RUN_TTL_MINUTES * 60_000;
 
@@ -101,25 +107,9 @@ export function scoreRun(correctFlags: readonly boolean[]): RunScore {
   };
 }
 
-/** Teto diário conta só XP da Arena; o dia vem de `now()` no servidor. */
-export function applyDailyCeiling(
-  xp: number,
-  alreadyAwardedToday: number,
-): { granted: number; remaining: number } {
-  const available = Math.max(0, MAX_XP_PER_DAY - Math.max(0, alreadyAwardedToday));
-  const granted = Math.max(0, Math.min(Math.max(0, xp), available));
-  return { granted, remaining: available - granted };
-}
-
 export function isRunExpired(startedAt: Date | string, now = new Date()): boolean {
   const started = startedAt instanceof Date ? startedAt.getTime() : Date.parse(startedAt);
   return Number.isFinite(started) && now.getTime() - started > RUN_TTL_MS;
-}
-
-/** Janela UTC do dia do servidor, usada no finish — nunca vinda do cliente. */
-export function dayBounds(now = new Date()): { start: Date; end: Date } {
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  return { start, end: new Date(start.getTime() + 86_400_000) };
 }
 
 /** Conjunto exato de 5 respostas, sem duplicatas e com alternativas válidas. */

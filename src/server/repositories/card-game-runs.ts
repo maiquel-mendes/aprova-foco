@@ -1,15 +1,12 @@
 /** Persistência da Arena: consultas e transação atômica do finish. */
-import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt } from 'drizzle-orm';
 import type { CardGameAnswer, CardGameRunResult } from '../../shared/gamification/arena.ts';
 import { getPgDb } from '../db/client.ts';
 import { cardGameRunsTable, questionsTable } from '../db/schema.ts';
-import {
-  applyDailyCeiling,
-  dayBounds,
-  RUN_TTL_MINUTES,
-  type RunScore,
-} from '../gamification/card-game.ts';
+import { RUN_TTL_MINUTES, type RunScore } from '../gamification/card-game.ts';
+import { applyDailyCeiling } from '../gamification/economy.ts';
 import { type AchievementEvent, evaluateAchievements } from '../gamification/evaluator.ts';
+import { dailyGameState } from './game-xp.ts';
 import { addXpAndCheckStreak } from './postgres.ts';
 
 type Db = ReturnType<typeof getPgDb>;
@@ -54,17 +51,6 @@ function ownRun(runId: string, userId: string) {
 
 function ownedRun(executor: Selector, runId: string, userId: string) {
   return executor.select().from(cardGameRunsTable).where(ownRun(runId, userId)).limit(1);
-}
-
-/** Primeira instrução: serializa o teto diário por usuário até o commit. */
-async function dailyState(
-  executor: QueryExecutor,
-  userId: string,
-): Promise<{ awardedToday: number; remaining: number }> {
-  await executor.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
-  const { start, end } = dayBounds();
-  const awardedToday = await pgSumXpAwardedToday(userId, start, end, executor);
-  return { awardedToday, remaining: applyDailyCeiling(0, awardedToday).remaining };
 }
 
 /** Reaproveita a run aberta na janela e expira as antigas antes de criar outra. */
@@ -139,27 +125,6 @@ export async function pgExpireCardGameRun(
     .where(and(ownRun(runId, userId), eq(cardGameRunsTable.status, 'open')));
 }
 
-/** Dia UTC do servidor: soma só XP concedido pela Arena. */
-export async function pgSumXpAwardedToday(
-  userId: string,
-  start: Date,
-  end: Date,
-  executor: Selector = getPgDb(),
-): Promise<number> {
-  const [row] = await executor
-    .select({ total: sql<number>`coalesce(sum(${cardGameRunsTable.xpAwarded}), 0)::int` })
-    .from(cardGameRunsTable)
-    .where(
-      and(
-        eq(cardGameRunsTable.userId, userId),
-        eq(cardGameRunsTable.status, 'finished'),
-        gte(cardGameRunsTable.finishedAt, start),
-        lt(cardGameRunsTable.finishedAt, end),
-      ),
-    );
-  return Number(row?.total ?? 0);
-}
-
 /** Replay devolve o resultado gravado e o teto restante da transação, sem XP. */
 export async function pgReplayCardGameRun(
   runId: string,
@@ -167,7 +132,7 @@ export async function pgReplayCardGameRun(
   executor: Db = getPgDb(),
 ): Promise<CardGameRunResult | null> {
   return executor.transaction(async (tx) => {
-    const { remaining } = await dailyState(tx, userId);
+    const { remaining } = await dailyGameState(tx, userId);
     const [original] = await ownedRun(tx, runId, userId);
     return original
       ? { ...toResult(original as ArenaRun, true), xpRemainingToday: remaining }
@@ -183,7 +148,7 @@ export async function pgFinishCardGameRun(
   executor: Db = getPgDb(),
 ): Promise<CardGameRunResult | null> {
   return executor.transaction(async (tx) => {
-    const { awardedToday } = await dailyState(tx, userId);
+    const { awardedToday } = await dailyGameState(tx, userId);
     const { granted, remaining } = applyDailyCeiling(input.scoring.xpAwarded, awardedToday);
     const [claimed] = await tx
       .update(cardGameRunsTable)
