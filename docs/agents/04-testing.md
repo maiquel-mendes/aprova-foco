@@ -27,7 +27,7 @@ Ampliar a base de testes iniciada com Vitest 5.1.2 (script `test`, suíte de `va
 ## 3. Arquivos de verdade
 
 1. `docs/agents/00-contexto-projeto.md` — seções 2, 4, 5, 6, 7, 9.
-2. `package.json` (scripts) e `tsconfig.json` (sem `strict`; atenção aos tipos).
+2. `package.json` (scripts) e `tsconfig.json` (**`strict` ativo** + `noUncheckedIndexedAccess`, `noImplicitReturns`, `noFallthroughCasesInSwitch`, `noUnusedLocals`, `noUnusedParameters`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `forceConsistentCasingInFileNames`, `noEmit`; `npm run typecheck` = `npm run lint` = `tsc --noEmit`; sem `@ts-nocheck`/`@ts-ignore`/`@ts-expect-error`; `allowJs`/`skipLibCheck` não afrouxam `strict`).
 3. `src/server/auth/{roles,headers,origins}.ts` — bootstrap, conversão de headers e allowlist/CSRF.
 4. `src/server/scraper.ts` — `validateOfficialScrapeUrl`, allowlist, bloqueio de IPs privados.
 5. `src/repositories/contracts.ts`, `BaseRepository.ts`, `index.ts` — contratos para testes de coerência cliente/servidor.
