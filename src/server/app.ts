@@ -4,8 +4,8 @@ import express, { type Express, type RequestHandler } from 'express';
 import multer from 'multer';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
-  AuthPrincipal,
-  AuthRequest,
+  type AuthPrincipal,
+  type AuthRequest,
   requireAuth,
   requireRole,
   resolveSessionPrincipal,

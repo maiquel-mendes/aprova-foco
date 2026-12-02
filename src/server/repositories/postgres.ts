@@ -665,7 +665,7 @@ export async function pgQueryQuestions(
   if (filters.sourceKind && filters.sourceKind !== 'Todos') {
     baseConditions.push(eq(questionsTable.sourceKind, filters.sourceKind));
   }
-  if (filters.search && filters.search.trim()) {
+  if (filters.search?.trim()) {
     const term = normalizeSearchText(filters.search.trim()).slice(0, 200);
     if (term) {
       baseConditions.push(

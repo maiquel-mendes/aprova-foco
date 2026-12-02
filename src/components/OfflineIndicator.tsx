@@ -1,5 +1,5 @@
 import { RefreshCw, WifiOff } from 'lucide-react';
-import React from 'react';
+import type React from 'react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 interface OfflineIndicatorProps {

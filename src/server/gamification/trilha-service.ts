@@ -190,7 +190,7 @@ export async function answerTrilha(
 ): Promise<TrilhaAnswerResult> {
   return getPgDb().transaction(async (tx) => {
     const found = await runs.pgGetTrilhaRun(runId, userId, tx);
-    if (!found || found.run.status !== 'open') throw notFound();
+    if (found?.run.status !== 'open') throw notFound();
     const { run, secrets } = found;
     if (isRunExpired(run.startedAt)) {
       await runs.pgExpireTrilhaRun(run.id, userId, tx);

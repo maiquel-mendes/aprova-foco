@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { AuthRequest, requireAuth, requireRole } from '../../middleware/auth.ts';
+import { type AuthRequest, requireAuth, requireRole } from '../../middleware/auth.ts';
 import type { AiProviderItem } from '../../types.ts';
 import { discoverProviderModels, generateWithFallback } from '../ai/router.ts';
 import { isGoogleSignInEnabled } from '../auth/index.ts';

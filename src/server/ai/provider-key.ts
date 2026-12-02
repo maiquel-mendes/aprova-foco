@@ -76,7 +76,7 @@ export type ProviderWithKey = AiProviderItem & { apiKeyCiphertext?: string | nul
 export function resolveProviderApiKey(provider: ProviderWithKey): string | null {
   if (provider.id === 'env-default') {
     const legacy = process.env.GEMINI_API_KEY;
-    return legacy && legacy.trim() ? legacy : null;
+    return legacy?.trim() ? legacy : null;
   }
   return decryptProviderKey(provider.apiKeyCiphertext);
 }

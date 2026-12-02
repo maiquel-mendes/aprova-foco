@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { connectionLabel } from '../lib/ai-provider-ordering';
 import type { AiProviderItem } from '../types';
 

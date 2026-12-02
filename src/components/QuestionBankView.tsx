@@ -13,7 +13,8 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { apiFetch } from '../lib/api';
 import { loadOfflineQuestions, queueOfflineAttempt, saveOfflineQuestions } from '../lib/offlineDb';

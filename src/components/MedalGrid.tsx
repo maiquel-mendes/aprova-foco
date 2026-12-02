@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import {
   type AchievementFilterState,
   DEFAULT_ACHIEVEMENT_FILTERS,
