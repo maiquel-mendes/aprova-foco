@@ -170,11 +170,16 @@ export const API_RATE_LIMIT_RULES: RateLimitRule[] = [
     windowMs: 60_000,
   },
   {
+    name: 'scraper-run',
+    matches: (path, method) =>
+      method.toUpperCase() === 'POST' && /^\/api\/scraper\/run\/?$/.test(path),
+    limit: 4,
+    ipLimit: 12,
+    windowMs: 60_000,
+  },
+  {
     name: 'ai-heavy',
-    matches: (path) =>
-      path.startsWith('/api/pdfs/extract') ||
-      path.startsWith('/api/scraper/run') ||
-      path.startsWith('/api/ai/'),
+    matches: (path) => path.startsWith('/api/pdfs/extract') || path.startsWith('/api/ai/'),
     limit: 20,
     windowMs: 60_000,
   },

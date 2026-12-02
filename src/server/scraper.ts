@@ -1,10 +1,10 @@
 import { Type } from '@google/genai';
 import * as cheerio from 'cheerio';
-import { generateWithFallback } from './ai/router.ts';
+import { AiRouterError, generateWithFallback } from './ai/router.ts';
 import { type ExtractedQuestionItem, parseQuestionItems } from './gemini.ts';
 import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from './prompt-safety.ts';
 import { canonicalQuestionKey } from './questions/curation.ts';
-import { AiRequestCancelledError, isRetryableAiError, withRetry } from './retry.ts';
+import { AiRequestCancelledError } from './retry.ts';
 
 export interface OfficialSourcePreset {
   id: string;
@@ -127,9 +127,8 @@ export function validateOfficialScrapeUrl(rawUrl: string): URL {
 
 export class ScrapeSecurityError extends Error {}
 
-/** Cada chamada de IA pede no máximo 5 questões; após timeout, tenta 2. */
+/** Cada chamada de IA pede no máximo 5 questões; falha transitória vira parcial. */
 export const BATCH_SIZE_SCRAPE = 5;
-export const ADAPTIVE_BATCH_SIZE_SCRAPE = 2;
 export const MAX_SCRAPE_QUESTIONS = 20;
 export const SCRAPER_AI_TIMEOUT_MS = 30_000;
 const DEFAULT_SCRAPER_CONCURRENCY = 2;
@@ -143,10 +142,6 @@ function envInt(name: string, fallback: number, min: number, max: number): numbe
 /** Concorrência configurável por env; padrão 2 para não competir por rate limit. */
 export function scraperConcurrency(): number {
   return envInt('SCRAPER_CONCURRENCY', DEFAULT_SCRAPER_CONCURRENCY, 1, 6);
-}
-
-function scrapeRetryBaseMs(): number {
-  return envInt('SCRAPER_RETRY_BASE_MS', 500, 0, 4000);
 }
 
 function pause(ms: number, signal?: AbortSignal): Promise<void> {
@@ -167,13 +162,21 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** Causa dominante da coleta parcial, sem expor a mensagem crua do provedor. */
+export type ScrapePartialReason = 'none' | 'quarantine' | 'configuration' | 'transient';
+
 export interface ScrapeSourceMetrics {
   found: number;
   duplicatesDiscarded: number;
   failed: number;
+  /** Tentativas adicionais de provedor dentro do fallback (não varreduras completas). */
   retries: number;
   durationMs: number;
   partial: boolean;
+  /** Chamadas interrompidas porque todos os provedores estavam em quarentena. */
+  circuitBreaks: number;
+  /** Distingue quarentena, erro de configuração/contrato e falha transitória. */
+  partialReason: ScrapePartialReason;
 }
 
 const MAX_SCRAPE_REDIRECTS = 3;
@@ -410,6 +413,8 @@ export async function scrapeOfficialPortalQuestions(
     retries: 0,
     durationMs: 0,
     partial: false,
+    circuitBreaks: 0,
+    partialReason: 'none',
   };
 
   let pageText = '';
@@ -435,29 +440,19 @@ export async function scrapeOfficialPortalQuestions(
     fetchNote = `Portal oficial com proteção externa de requisição direta; aplicado catálogo estruturado recente da banca ${params.board}.`;
   }
 
-  const generateBatch = (count: number, usedStatements: string[]) =>
-    withRetry(
-      async () => {
-        const response = await generateWithFallback({
-          prompt: buildScrapePrompt(params, finalUrl, fetchNote, pageText, count, usedStatements),
-          jsonSchema: SCRAPE_QUESTION_SCHEMA,
-          application: 'questoes',
-          timeoutMs: SCRAPER_AI_TIMEOUT_MS,
-          signal,
-        });
-        return parseQuestionItems(response.text);
-      },
-      {
-        attempts: 3,
-        baseMs: scrapeRetryBaseMs(),
-        maxMs: 4000,
-        signal,
-        shouldRetry: isRetryableAiError,
-        onRetry: () => {
-          metrics.retries += 1;
-        },
-      },
-    );
+  // ADR-0004: o fallback já tenta cada provedor uma vez, sem retry interno.
+  // Repetir a varredura inteira multiplicava chamadas durante incidentes.
+  const generateBatch = async (count: number, usedStatements: string[]) => {
+    const response = await generateWithFallback({
+      prompt: buildScrapePrompt(params, finalUrl, fetchNote, pageText, count, usedStatements),
+      jsonSchema: SCRAPE_QUESTION_SCHEMA,
+      application: 'questoes',
+      timeoutMs: SCRAPER_AI_TIMEOUT_MS,
+      signal,
+    });
+    metrics.retries += Math.max(0, response.attempts - 1);
+    return parseQuestionItems(response.text);
+  };
 
   const questions: ExtractedQuestionItem[] = [];
   const seen = new Set<string>();
@@ -466,35 +461,42 @@ export async function scrapeOfficialPortalQuestions(
 
   while (remaining > 0) {
     const count = Math.min(BATCH_SIZE_SCRAPE, remaining);
-    let generated: ExtractedQuestionItem[] | null = null;
+    let generated: ExtractedQuestionItem[];
 
     try {
       generated = await generateBatch(count, usedStatements);
     } catch (error) {
       if (error instanceof AiRequestCancelledError) throw error;
-      // Após falha transitória, tenta um lote menor antes de desistir da fonte.
-      if (count > ADAPTIVE_BATCH_SIZE_SCRAPE) {
-        metrics.retries += 1;
-        try {
-          generated = await generateBatch(ADAPTIVE_BATCH_SIZE_SCRAPE, usedStatements);
-        } catch (fallbackError) {
-          if (fallbackError instanceof AiRequestCancelledError) throw fallbackError;
-          generated = null;
+      if (error instanceof AiRouterError) {
+        const failedAttempts = error.attemptLog.filter((attempt) => attempt.outcome === 'failed');
+        const failed = failedAttempts.length;
+        metrics.retries += Math.max(0, failed - 1);
+        if (
+          failed === 0 &&
+          error.attemptLog.some((attempt) => attempt.outcome === 'skipped_unhealthy')
+        ) {
+          metrics.circuitBreaks += 1;
+          metrics.partialReason = 'quarantine';
+        } else if (failedAttempts.every((attempt) => attempt.retryable === false)) {
+          // Erro permanente (configuração/schema/chave) não entra em quarentena:
+          // o admin precisa ver a causa real, não "falha transitória".
+          if (metrics.partialReason !== 'quarantine') metrics.partialReason = 'configuration';
+        } else if (metrics.partialReason !== 'quarantine') {
+          metrics.partialReason = 'transient';
         }
+      } else if (metrics.partialReason === 'none') {
+        metrics.partialReason = 'transient';
       }
-      if (!generated) {
-        metrics.failed += count;
-        metrics.partial = true;
-        remaining -= count;
-        continue;
-      }
+      metrics.failed += count;
+      metrics.partial = true;
+      remaining -= count;
+      continue;
     }
 
-    // Lote adaptativo pode devolver menos itens que o solicitado: a diferença
-    // é falha parcial, não duplicata.
     if (generated.length < count) {
       metrics.failed += count - generated.length;
       metrics.partial = true;
+      if (metrics.partialReason !== 'quarantine') metrics.partialReason = 'transient';
     }
 
     for (const item of generated) {
@@ -520,9 +522,13 @@ export async function scrapeOfficialPortalQuestions(
     notes.push(`${metrics.duplicatesDiscarded} repetições removidas na coleta.`);
   }
   if (metrics.partial) {
-    notes.push(
-      `Coleta parcial: ${metrics.failed} questões não geradas após retry e lote reduzido.`,
-    );
+    const reason =
+      metrics.partialReason === 'quarantine'
+        ? 'provedores temporariamente em quarentena'
+        : metrics.partialReason === 'configuration'
+          ? 'falha de configuração ou contrato da IA'
+          : 'falha transitória dos provedores';
+    notes.push(`Coleta parcial: ${metrics.failed} questões não geradas por ${reason}.`);
   }
   return {
     fetchedTextLength: pageText.length,
@@ -570,6 +576,8 @@ export async function scrapeMultipleSources(
                 retries: 0,
                 durationMs: Date.now() - startedAt,
                 partial: true,
+                circuitBreaks: 0,
+                partialReason: 'none',
               } satisfies ScrapeSourceMetrics,
             },
           );
@@ -587,6 +595,8 @@ export async function scrapeMultipleSources(
         retries: 0,
         durationMs: 0,
         partial: true,
+        circuitBreaks: 0,
+        partialReason: 'none',
       };
       if (settled.status === 'fulfilled') {
         results.push(settled.value);

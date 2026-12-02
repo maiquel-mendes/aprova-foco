@@ -12,6 +12,8 @@ vi.mock('@google/genai', async (importOriginal) => {
   };
 });
 
+import { PROVIDER_HALF_OPEN_AFTER_MS } from '../../src/server/ai/provider-config.ts';
+import { resetProviderHealthForTests } from '../../src/server/ai/router.ts';
 import {
   fetchOfficialPortalHtml,
   scrapeOfficialPortalQuestions,
@@ -266,7 +268,7 @@ describe('scrapeOfficialPortalQuestions', () => {
   });
 });
 
-describe('scrapeOfficialPortalQuestions — sub-lotes e retry', () => {
+describe('scrapeOfficialPortalQuestions — sub-lotes e resiliência da IA', () => {
   const params = {
     sourceName: 'Portal Oficial',
     sourceUrl: 'https://www.cebraspe.org.br/concursos',
@@ -298,10 +300,10 @@ describe('scrapeOfficialPortalQuestions — sub-lotes e retry', () => {
 
   beforeEach(() => {
     generateContent.mockReset();
+    resetProviderHealthForTests();
     // Chave fictícia apenas para selecionar o provedor Gemini mockado.
     vi.stubEnv('GEMINI_API_KEY', 'chave-ficticia-de-teste');
     vi.stubEnv('DATABASE_URL', '');
-    vi.stubEnv('SCRAPER_RETRY_BASE_MS', '0');
   });
 
   afterEach(() => {
@@ -333,29 +335,78 @@ describe('scrapeOfficialPortalQuestions — sub-lotes e retry', () => {
     });
   });
 
-  it('reduz o lote para 2 após timeouts e registra coleta parcial', async () => {
-    generateContent
-      .mockRejectedValueOnce(new Error('provider timeout'))
-      .mockRejectedValueOnce(new Error('provider timeout'))
-      .mockRejectedValueOnce(new Error('provider timeout'))
-      .mockResolvedValueOnce({
-        text: JSON.stringify([makeItem(1), makeItem(2)]),
-      });
+  it('não repete a varredura de provedores após falha transitória', async () => {
+    generateContent.mockRejectedValueOnce(new Error('provider timeout'));
 
     const result = await scrapeOfficialPortalQuestions(
       { ...params, quantity: 5 },
       fakeFetch([new Response('<html><body>Editais de concursos</body></html>')]),
     );
 
-    expect(generateContent).toHaveBeenCalledTimes(4);
-    expect(promptOf(generateContent.mock.calls[3]![0])).toMatch(/exatamente 2 questões/);
-    expect(result.questions).toHaveLength(2);
+    expect(generateContent).toHaveBeenCalledTimes(1);
+    expect(result.questions).toHaveLength(0);
     expect(result.metrics).toMatchObject({
-      found: 2,
-      failed: 3,
-      retries: 3,
+      found: 0,
+      failed: 5,
+      retries: 0,
+      circuitBreaks: 0,
       partial: true,
     });
-    expect(result.summary).toMatch(/Coleta parcial: 3 questões não geradas/);
+    expect(result.summary).toMatch(/Coleta parcial: 5 questões não geradas por falha transitória/);
+  });
+
+  it('distingue erro permanente de configuração da falha transitória', async () => {
+    generateContent.mockRejectedValue(new Error('schema inválido'));
+
+    const result = await scrapeOfficialPortalQuestions(
+      { ...params, quantity: 4 },
+      fakeFetch([new Response('<html><body>Editais de concursos</body></html>')]),
+    );
+
+    expect(result.metrics).toMatchObject({
+      partial: true,
+      partialReason: 'configuration',
+      circuitBreaks: 0,
+    });
+    expect(result.summary).toMatch(/falha de configuração ou contrato da IA/);
+    expect(result.summary).not.toMatch(/falha transitória/);
+  });
+
+  it('para de chamar a IA quando todos os provedores entram em quarentena', async () => {
+    const failingFetch = () =>
+      fakeFetch([new Response('<html><body>Editais de concursos</body></html>')]);
+    generateContent.mockRejectedValueOnce(new Error('429 rate limit'));
+
+    const first = await scrapeOfficialPortalQuestions({ ...params, quantity: 4 }, failingFetch());
+    const second = await scrapeOfficialPortalQuestions({ ...params, quantity: 4 }, failingFetch());
+
+    expect(generateContent).toHaveBeenCalledTimes(1);
+    expect(first.metrics.circuitBreaks).toBe(0);
+    expect(second.metrics).toMatchObject({ failed: 4, circuitBreaks: 1, partial: true });
+    expect(second.summary).toMatch(/provedores temporariamente em quarentena/);
+  });
+
+  it('faz uma única sonda de half-open e limpa a quarentena após sucesso', async () => {
+    const failingFetch = () =>
+      fakeFetch([new Response('<html><body>Editais de concursos</body></html>')]);
+    generateContent
+      .mockRejectedValueOnce(new Error('provider timeout'))
+      .mockResolvedValueOnce({ text: JSON.stringify([makeItem(1)]) });
+
+    await scrapeOfficialPortalQuestions({ ...params, quantity: 4 }, failingFetch());
+    expect(generateContent).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + PROVIDER_HALF_OPEN_AFTER_MS + 1);
+      const recovered = await scrapeOfficialPortalQuestions(
+        { ...params, quantity: 4 },
+        failingFetch(),
+      );
+      expect(generateContent).toHaveBeenCalledTimes(2);
+      expect(recovered.metrics).toMatchObject({ found: 1, failed: 3, circuitBreaks: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

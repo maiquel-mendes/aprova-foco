@@ -126,8 +126,11 @@ export const MAX_PROVIDERS = 30;
 export const MAX_FALLBACK_ATTEMPTS = 6;
 export const PROVIDER_CACHE_TTL_MS = 15_000;
 
-/** Um minuto de "quarentena" para provedor que falhou nas tentativas recentes. */
+/** Quarentena de provedor que falhou com erro transitório recente. */
 export const PROVIDER_UNHEALTHY_FOR_MS = 3 * 60 * 1000;
+
+/** Após este intervalo, um único provedor é sondado (half-open) antes da recuperação total. */
+export const PROVIDER_HALF_OPEN_AFTER_MS = 20_000;
 
 /** Provedores comuns: o admin cola a chave (ou apenas a URL, quando sem chave). */
 export interface AiProviderPreset {

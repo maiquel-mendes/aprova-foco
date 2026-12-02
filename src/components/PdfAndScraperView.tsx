@@ -72,6 +72,8 @@ interface ScrapeMetrics {
   retries: number;
   durationMs: number;
   partial: boolean;
+  circuitBreaks?: number;
+  partialReason?: 'none' | 'quarantine' | 'configuration' | 'transient';
 }
 
 const MAX_DRAFTS = 200;
@@ -284,6 +286,8 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
       retries?: number | undefined;
       durationMs?: number | undefined;
       partial?: boolean | undefined;
+      circuitBreaks?: number | undefined;
+      partialReason?: 'none' | 'quarantine' | 'configuration' | 'transient' | undefined;
     }>
   >([]);
   const [scrapeHistoryPage, setScrapeHistoryPage] = useState(0);
@@ -632,6 +636,8 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           retries?: number | undefined;
           durationMs?: number | undefined;
           partial?: boolean | undefined;
+          circuitBreaks?: number | undefined;
+          partialReason?: 'none' | 'quarantine' | 'configuration' | 'transient' | undefined;
         }> = [];
         for (const result of scraped.results) {
           const found = result.questions.length;
@@ -658,13 +664,36 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
             retries: result.metrics?.retries,
             durationMs: result.metrics?.durationMs,
             partial: result.metrics?.partial,
+            circuitBreaks: result.metrics?.circuitBreaks,
+            partialReason: result.metrics?.partialReason,
           });
         }
         setScrapeLog(logEntries);
         setScrapedPreview([]);
-        setStatusMsg(
-          `Coleta múltipla finalizada: ${totalInserted} questões incorporadas de ${scraped.results.length} fontes.`,
-        );
+        const failedSources = logEntries.filter((entry) => entry.status === 'error').length;
+        const partialSources = logEntries.filter(
+          (entry) => entry.status === 'ok' && (entry.partial || (entry.failed ?? 0) > 0),
+        ).length;
+        if (failedSources > 0 || partialSources > 0) {
+          const parts = [`${totalInserted} questões incorporadas`];
+          if (partialSources > 0) {
+            parts.push(
+              `${partialSources} ${partialSources === 1 ? 'fonte parcial' : 'fontes parciais'}`,
+            );
+          }
+          if (failedSources > 0) {
+            parts.push(
+              `${failedSources} ${failedSources === 1 ? 'fonte falhou' : 'fontes falharam'}`,
+            );
+          }
+          setStatusMsg(
+            `Coleta múltipla concluída com avisos: ${parts.join('; ')}. Veja o log abaixo.`,
+          );
+        } else {
+          setStatusMsg(
+            `Coleta múltipla finalizada: ${totalInserted} questões incorporadas de ${scraped.results.length} fontes.`,
+          );
+        }
         onQuestionsAdded();
         await loadMetadata();
       } else {
@@ -695,12 +724,28 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
             retries: scraped.metrics?.retries,
             durationMs: scraped.metrics?.durationMs,
             partial: scraped.metrics?.partial,
+            circuitBreaks: scraped.metrics?.circuitBreaks,
+            partialReason: scraped.metrics?.partialReason,
           },
         ]);
         setScrapedPreview(saved.questions);
-        setStatusMsg(
-          `Coleta finalizada: ${saved.insertedCount} questões incorporadas ao banco a partir de ${srcName || 'fonte oficial'}.`,
-        );
+        const missing = scraped.metrics?.failed ?? 0;
+        if (scraped.metrics?.partial || missing > 0) {
+          const reason =
+            (scraped.metrics?.circuitBreaks ?? 0) > 0 ||
+            scraped.metrics?.partialReason === 'quarantine'
+              ? 'provedores temporariamente em quarentena'
+              : scraped.metrics?.partialReason === 'configuration'
+                ? 'falha de configuração ou contrato da IA'
+                : 'falha transitória dos provedores';
+          setStatusMsg(
+            `Coleta parcial: ${saved.insertedCount} questões incorporadas e ${missing} não geradas por ${reason}. Nada foi publicado sem revisão.`,
+          );
+        } else {
+          setStatusMsg(
+            `Coleta finalizada: ${saved.insertedCount} questões incorporadas ao banco a partir de ${srcName || 'fonte oficial'}.`,
+          );
+        }
         onQuestionsAdded();
         await loadMetadata();
       }
