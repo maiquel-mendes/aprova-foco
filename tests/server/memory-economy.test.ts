@@ -59,12 +59,6 @@ describe('economia da Memória', () => {
     await testDb.db
       .insert(schema.usersTable)
       .values({ id: USER_ID, email: 'eco@example.test', role: 'user', xp: 90 });
-    const source = (
-      await testDb.db
-        .insert(schema.questionSourcesTable)
-        .values({ sourceType: 'manual', title: 'Fonte' })
-        .returning()
-    )[0]!;
     await testDb.db.insert(schema.questionsTable).values(
       Array.from({ length: 8 }, (_, index) => ({
         id: `30000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
@@ -85,7 +79,6 @@ describe('economia da Memória', () => {
         commentary: 'c',
         status: 'approved',
         canonicalKey: `eco-${index + 1}`,
-        sourceId: source.id,
       })),
     );
   });

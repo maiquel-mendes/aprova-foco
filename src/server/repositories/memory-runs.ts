@@ -2,7 +2,12 @@
 import { and, desc, eq, gte, inArray, lt } from 'drizzle-orm';
 import type { MemoryFinishResult } from '../../shared/games/memory.ts';
 import { getPgDb } from '../db/client.ts';
-import { memoryRunsTable, questionSourcesTable, questionsTable } from '../db/schema.ts';
+import {
+  memoryRunsTable,
+  questionBatchesTable,
+  questionSourcesTable,
+  questionsTable,
+} from '../db/schema.ts';
 import { RUN_TTL_MINUTES } from '../gamification/economy.ts';
 import type { MemorySource } from '../gamification/memory.ts';
 
@@ -128,14 +133,6 @@ export interface MemorySecret {
   source: MemorySource | null;
 }
 
-export interface MemoryPublicCard {
-  cardId: string;
-  side: 'statement' | 'answer';
-  questionId: string;
-  text: string;
-  source: MemorySource | null;
-}
-
 function answerText(options: { key: string; text: string }[], correct: string): string {
   return options.find((option) => option.key === correct)?.text ?? '';
 }
@@ -175,7 +172,8 @@ export async function pgGetMemorySecrets(
       sourceKind: questionsTable.sourceKind,
     })
     .from(questionsTable)
-    .leftJoin(questionSourcesTable, eq(questionsTable.batchId, questionSourcesTable.id))
+    .leftJoin(questionBatchesTable, eq(questionsTable.batchId, questionBatchesTable.id))
+    .leftJoin(questionSourcesTable, eq(questionBatchesTable.sourceId, questionSourcesTable.id))
     .where(inArray(questionsTable.id, [...questionIds]));
   const byId = new Map(rows.map((row) => [row.id, row]));
   return questionIds.flatMap((id) => {
@@ -193,26 +191,6 @@ export async function pgGetMemorySecrets(
       },
     ];
   });
-}
-
-/** O par é montado só no servidor e a resposta pública não carrega o gabarito. */
-export function publicCards(secrets: readonly MemorySecret[]): MemoryPublicCard[] {
-  return secrets.flatMap((secret) => [
-    {
-      cardId: '',
-      side: 'statement' as const,
-      questionId: secret.questionId,
-      text: secret.statement,
-      source: null,
-    },
-    {
-      cardId: '',
-      side: 'answer' as const,
-      questionId: secret.questionId,
-      text: secret.answer,
-      source: secret.source,
-    },
-  ]);
 }
 
 /** Um SELECT por finish: o id vem da run, nunca do corpo do cliente. */

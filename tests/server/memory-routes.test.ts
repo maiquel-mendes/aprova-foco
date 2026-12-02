@@ -67,6 +67,15 @@ async function seed() {
     .insert(schema.questionSourcesTable)
     .values({ sourceType: 'manual', title: 'CF/88', board: 'STF', year: 1988 })
     .returning();
+  const [batch] = await testDb.db
+    .insert(schema.questionBatchesTable)
+    .values({
+      sourceId: source!.id,
+      idempotencyKey: 'memoria-lote',
+      origin: 'manual',
+      sourceKind: 'concurso',
+    })
+    .returning();
   await testDb.db.insert(schema.questionsTable).values(
     Array.from({ length: 10 }, (_, index) => ({
       id: `20000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
@@ -87,7 +96,7 @@ async function seed() {
       commentary: 'Comentário secreto',
       status: 'approved',
       canonicalKey: `memoria-${index + 1}`,
-      sourceId: index < 8 ? source!.id : null,
+      batchId: index < 8 ? batch!.id : null,
     })),
   );
 }
@@ -150,15 +159,24 @@ describe('rotas da Memória', () => {
   it('flip correto/incorreto atualiza estado e rejeita viradas inválidas', async () => {
     await withServer(async (baseUrl) => {
       const game = await start(baseUrl, SUBJECT);
+      // O enunciado N pareia com a resposta N: derivar o número evita depender da seed.
+      const numberOf = (text: string) => text.split(' ')[1];
       const statement = game.cards.find((c: any) => c.side === 'statement');
-      const answerText = statement.text.replace('Enunciado ', 'Resposta ');
+      const stNumber = numberOf(statement.text);
       const matchingAnswer = game.cards.find(
-        (c: any) => c.side === 'answer' && c.text === answerText,
+        (c: any) => c.side === 'answer' && numberOf(c.text) === stNumber,
       );
       const otherStatement = game.cards.find(
-        (c: any) => c.side === 'statement' && c.cardId !== statement.cardId,
+        (c: any) => c.side === 'statement' && numberOf(c.text) !== stNumber,
       );
-      const wrongAnswer = game.cards.find((c: any) => c.side === 'answer' && c.text !== answerText);
+      const otherNumber = numberOf(otherStatement.text);
+      // Par errado garantido: questão diferente do enunciado e da resposta correta.
+      const wrongAnswer = game.cards.find(
+        (c: any) =>
+          c.side === 'answer' && numberOf(c.text) !== stNumber && numberOf(c.text) !== otherNumber,
+      );
+      expect(matchingAnswer).toBeDefined();
+      expect(wrongAnswer).toBeDefined();
 
       const ok = await post(baseUrl, `/${game.runId}/flip`, {
         cardIds: [statement.cardId, matchingAnswer.cardId],
@@ -184,11 +202,29 @@ describe('rotas da Memória', () => {
       });
       expect(third.status).toBe(400);
 
+      // Erro não queima as cartas: o mesmo par errado pode ser virado de novo.
+      const retry = await post(baseUrl, `/${game.runId}/flip`, {
+        cardIds: [otherStatement.cardId, wrongAnswer.cardId],
+      });
+      expect(retry.status).toBe(200);
+      expect(((await retry.json()) as any).correct).toBe(false);
+
       const reused = await post(baseUrl, `/${game.runId}/flip`, {
         cardIds: [statement.cardId, matchingAnswer.cardId],
       });
       expect(reused.status).toBe(400);
       expect(((await reused.json()) as any).error).toBe(MEMORY_MESSAGES.invalidFlip);
+    });
+  });
+
+  it('exibe a fonte do registro na carta de resposta', async () => {
+    await withServer(async (baseUrl) => {
+      const game = await start(baseUrl, SUBJECT);
+      const withSource = game.cards.filter((card: any) => card.source);
+      expect(withSource.length).toBeGreaterThan(0);
+      expect(withSource.every((card: any) => card.side === 'answer')).toBe(true);
+      expect(withSource[0].source).toBe('CF/88 · STF · 1988');
+      expect(JSON.stringify(game)).not.toContain('correctOption');
     });
   });
 

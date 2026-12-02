@@ -155,7 +155,12 @@ export async function flipMemory(
       throw new MemoryError('expired', MEMORY_MESSAGES.expired);
     }
     const ids = payload?.cardIds ?? [];
-    const used = new Set(run.answers.flatMap((answer) => [answer.cardA, answer.cardB]));
+    // Só pares corretos saem do tabuleiro; erro devolve as cartas para a posição original.
+    const used = new Set(
+      run.answers
+        .filter((answer) => answer.correct)
+        .flatMap((answer) => [answer.cardA, answer.cardB]),
+    );
     const pairMap = buildMemoryPairMap(secrets.map(toInput), run.seed);
     if (
       ids.length !== 2 ||
