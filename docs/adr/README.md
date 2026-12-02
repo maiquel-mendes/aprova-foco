@@ -25,6 +25,7 @@ Decisões de arquitetura e infraestrutura. Cada ADR é curto e registra contexto
 | [0019](./0019-hub-de-jogos-e-trilha.md) | Hub de Jogos e Trilha do Concurso | Proposto | 2026-11-30 |
 | [0020](./0020-jogo-da-memoria.md) | Jogo da Memória: pares pergunta → resposta | Proposto | 2026-11-30 |
 | [0021](./0021-endurecimento-biome-em-estagios.md) | Endurecimento do Biome em estágios (tipagem forte, limpeza incremental) | Proposto | 2026-12-02 |
+| [0022](./0022-resiliencia-coleta-oficial-ia.md) | Resiliência da coleta oficial com circuit breaker de provedores de IA | Aceito | 2026-12-02 |
 
 ## Convenção
 

@@ -8,12 +8,13 @@ import type {
 } from '../../types.ts';
 import { getPostgresServerRepositories } from '../repositories/PostgresRepository.ts';
 import { pgRecordAiProviderTest } from '../repositories/postgres.ts';
-import { AiRequestCancelledError } from '../retry.ts';
+import { AiRequestCancelledError, isRetryableAiError } from '../retry.ts';
 import {
   getCachedAiProviders,
   getProviderPreset,
   isAllowedBaseUrl,
   MAX_FALLBACK_ATTEMPTS,
+  PROVIDER_HALF_OPEN_AFTER_MS,
   PROVIDER_PRESETS_WITHOUT_KEY,
   PROVIDER_UNHEALTHY_FOR_MS,
   redactSecrets,
@@ -23,12 +24,34 @@ import { type ProviderWithKey, resolveProviderApiKey } from './provider-key.ts';
 
 export type AiContentPart = { text: string } | { inlineData: { mimeType: string; data: string } };
 
+export interface AiGenerationAttempt {
+  provider: string;
+  model: string;
+  outcome: 'ok' | 'failed' | 'skipped_unhealthy';
+  error?: string;
+  latencyMs?: number;
+  /** Classificação do erro no momento da falha: orienta o chamador sem expor detalhes. */
+  retryable?: boolean;
+}
+
+/** Erro do roteador com o log de tentativas, sem expor chave ou ciphertext. */
+export class AiRouterError extends Error {
+  readonly attemptLog: AiGenerationAttempt[];
+
+  constructor(message: string, attemptLog: AiGenerationAttempt[]) {
+    super(message);
+    this.name = 'AiRouterError';
+    this.attemptLog = attemptLog;
+  }
+}
+
 export interface AiGenerationResult {
   text: string;
   provider: string;
   model: string;
   latencyMs: number;
   attempts: number;
+  attemptLog: AiGenerationAttempt[];
 }
 
 const DEFAULT_MODEL = 'gemini-4-hydrogen';
@@ -245,25 +268,51 @@ async function callOpenAiCompatible(
   return text;
 }
 
-/** Provedores que falharam nas tentativas recentes, com timestamp de recuperação. */
-const unhealthyProviders = new Map<string, number>();
+interface UnhealthyProvider {
+  failedAt: number;
+  until: number;
+}
+
+/** Provedores que falharam nas tentativas recentes, com janela de half-open. */
+const unhealthyProviders = new Map<string, UnhealthyProvider>();
 
 /** Marca um provedor como indisponível temporariamente (health-aware). */
 function markProviderUnhealthy(slug: string): void {
-  unhealthyProviders.set(slug, Date.now() + PROVIDER_UNHEALTHY_FOR_MS);
+  const now = Date.now();
+  unhealthyProviders.set(slug, {
+    failedAt: now,
+    until: now + PROVIDER_UNHEALTHY_FOR_MS,
+  });
+}
+
+/** Remove quarentena após sucesso: o provedor voltou a responder. */
+function markProviderHealthy(slug: string): void {
+  unhealthyProviders.delete(slug);
 }
 
 /** Remove a quarentena de provedores cujo tempo já expirou. */
 function clearExpiredUnhealthy(): void {
   const now = Date.now();
-  for (const [slug, until] of unhealthyProviders) {
-    if (until <= now) unhealthyProviders.delete(slug);
+  for (const [slug, state] of unhealthyProviders) {
+    if (state.until <= now) unhealthyProviders.delete(slug);
   }
 }
 
 function isProviderUnhealthy(slug: string): boolean {
-  const until = unhealthyProviders.get(slug);
-  return Boolean(until && until > Date.now());
+  const state = unhealthyProviders.get(slug);
+  return Boolean(state && state.until > Date.now());
+}
+
+function isProviderHalfOpen(slug: string): boolean {
+  const state = unhealthyProviders.get(slug);
+  return Boolean(
+    state && state.until > Date.now() && Date.now() - state.failedAt >= PROVIDER_HALF_OPEN_AFTER_MS,
+  );
+}
+
+/** Limpa a quarentena em memória; uso restrito a testes e reinício controlado. */
+export function resetProviderHealthForTests(): void {
+  unhealthyProviders.clear();
 }
 
 async function callProvider(
@@ -302,7 +351,11 @@ async function callProvider(
     if (request.signal?.aborted || error instanceof AiRequestCancelledError) {
       throw new AiRequestCancelledError();
     }
-    markProviderUnhealthy(provider.slug);
+    // Apenas falhas transitórias entram em quarentena: erro de configuração ou
+    // de schema não melhora com tempo e não deve bloquear o provedor por minutos.
+    if (isRetryableAiError(error)) {
+      markProviderUnhealthy(provider.slug);
+    }
     throw new Error(errorMessage(error, 'Falha na chamada do provedor.', apiKey ? [apiKey] : []));
   } finally {
     clearTimeout(timeout);
@@ -312,13 +365,17 @@ async function callProvider(
 
 /**
  * Tenta cada provedor elegível uma vez; falha transitória avança para o próximo.
- * Health-aware: provedores em quarentena são pulados. Filtro por aplicação:
- * quando informado, considera somente provedores que atendem aquela aplicação
- * (ou que não restringem aplicações).
+ * Circuit breaker: provedores em quarentena são pulados, um provedor que volta a
+ * responder sai da quarentena e, se todos estiverem doentes, a chamada falha
+ * rápido em vez de repetir a varredura completa. O log de tentativas permite ao
+ * chamador auditar o consumo sem expor chaves. Filtro por aplicação: quando
+ * informado, considera somente provedores que atendem aquela aplicação (ou que
+ * não restringem aplicações).
  */
 export async function generateWithFallback(
   request: AiGenerationRequest,
 ): Promise<AiGenerationResult> {
+  if (request.signal?.aborted) throw new AiRequestCancelledError();
   clearExpiredUnhealthy();
   const needsInlinePdf = Boolean(request.parts?.some((part) => 'inlineData' in part));
   let eligible = orderAiProviders(await resolveAiProviders()).filter(
@@ -334,16 +391,40 @@ export async function generateWithFallback(
         provider.applications.includes(app),
     );
   }
-  // Pulando provedores em quarentena (health-aware), mas mantém eles como último
-  // recurso se todos estiverem doentes.
-  const healthy = eligible.filter((provider) => !isProviderUnhealthy(provider.slug));
-  const candidates = healthy.length > 0 ? healthy : eligible;
-  const providers = candidates.slice(0, MAX_FALLBACK_ATTEMPTS);
+  const attemptLog: AiGenerationAttempt[] = [];
+  const healthy: AiProviderItem[] = [];
+  const halfOpen: AiProviderItem[] = [];
+  for (const provider of eligible) {
+    if (isProviderUnhealthy(provider.slug)) {
+      attemptLog.push({
+        provider: provider.slug,
+        model: provider.model,
+        outcome: 'skipped_unhealthy',
+      });
+      if (isProviderHalfOpen(provider.slug)) halfOpen.push(provider);
+      continue;
+    }
+    healthy.push(provider);
+  }
+
+  // Com todos em quarentena, uma única sonda (half-open) decidirá se o
+  // provedor recuperou; nunca mais de uma chamada por requisição nesse estado.
+  const providers =
+    healthy.length > 0 ? healthy.slice(0, MAX_FALLBACK_ATTEMPTS) : halfOpen.slice(0, 1);
   if (providers.length === 0) {
-    throw new Error(
-      needsInlinePdf
-        ? 'Nenhum provedor habilitado aceita PDF sem camada de texto; configure um provedor Gemini.'
-        : 'Nenhum provedor de IA habilitado com chave configurada.',
+    if (eligible.length === 0) {
+      throw new Error(
+        needsInlinePdf
+          ? 'Nenhum provedor habilitado aceita PDF sem camada de texto; configure um provedor Gemini.'
+          : 'Nenhum provedor de IA habilitado com chave configurada.',
+      );
+    }
+    // Cancelamento tem prioridade sobre o fast-fail: o chamador precisa distinguir
+    // "usuário desistiu" de "provedores indisponíveis" para não marcar falha falsa.
+    if (request.signal?.aborted) throw new AiRequestCancelledError();
+    throw new AiRouterError(
+      'Todos os provedores elegíveis estão temporariamente em quarentena após falhas recentes. Aguarde alguns minutos ou revise a configuração dos provedores.',
+      attemptLog,
     );
   }
 
@@ -355,22 +436,41 @@ export async function generateWithFallback(
     const startedAt = Date.now();
     try {
       const text = await callProvider(provider, request);
+      markProviderHealthy(provider.slug);
+      attemptLog.push({
+        provider: provider.slug,
+        model: provider.model,
+        outcome: 'ok',
+        latencyMs: Date.now() - startedAt,
+      });
       return {
         text,
         provider: provider.slug,
         model: provider.model,
         latencyMs: Date.now() - startedAt,
         attempts: index + 1,
+        attemptLog,
       };
     } catch (error) {
       if (error instanceof AiRequestCancelledError) throw error;
       lastError = errorMessage(error);
+      attemptLog.push({
+        provider: provider.slug,
+        model: provider.model,
+        outcome: 'failed',
+        error: lastError,
+        latencyMs: Date.now() - startedAt,
+        retryable: isRetryableAiError(error),
+      });
       console.error(
         `ai/router: provedor ${provider.slug} (${provider.model}) falhou: ${lastError}`,
       );
     }
   }
-  throw new Error(`Todos os provedores de IA falharam. Último erro: ${lastError}`);
+  throw new AiRouterError(
+    `Todos os provedores de IA falharam. Último erro: ${lastError}`,
+    attemptLog,
+  );
 }
 
 /**

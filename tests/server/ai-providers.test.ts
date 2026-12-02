@@ -39,15 +39,18 @@ vi.stubEnv('AI_PROVIDER_ENCRYPTION_SECRET', 'test-encryption-secret-32-chars-min
 
 const { encryptProviderKey } = await import('../../src/server/ai/provider-key.ts');
 const {
+  AiRouterError,
   discoverProviderModels,
   generateWithFallback,
   orderAiProviders,
+  resetProviderHealthForTests,
   resolveAiProviders,
   testAiProvider,
 } = await import('../../src/server/ai/router.ts');
 const {
   getCachedAiProviders,
   getConfiguredLocalBaseUrls,
+  PROVIDER_HALF_OPEN_AFTER_MS,
   invalidateProviderCache,
   isAllowedBaseUrl,
   isAllowedProviderBaseUrl,
@@ -91,8 +94,13 @@ function openAiResponse(text = '{"ok":true}'): Response {
   });
 }
 
+function generateContentCalls(): number {
+  return state.generateContent.mock.calls.length;
+}
+
 beforeEach(() => {
   state.providers = [];
+  resetProviderHealthForTests();
   state.generateContent.mockReset();
   state.fetchMock.mockReset();
   state.fetchMock.mockResolvedValue(openAiResponse());
@@ -320,6 +328,78 @@ describe('roteador com fallback', () => {
 
     await expect(generateWithFallback({ prompt: 'teste' })).rejects.toThrow(/Todos os provedores/);
     expect(state.generateContent).toHaveBeenCalledTimes(6);
+  });
+
+  it('falha rápido quando todos os provedores estão em quarentena', async () => {
+    state.providers = [provider({ slug: 'unico' })];
+    state.generateContent.mockRejectedValueOnce(new Error('429 too many requests'));
+
+    await expect(generateWithFallback({ prompt: 'teste' })).rejects.toThrow(/Todos os provedores/);
+    expect(generateContentCalls()).toBe(1);
+
+    await expect(generateWithFallback({ prompt: 'teste' })).rejects.toThrow(/quarentena/);
+    expect(generateContentCalls()).toBe(1);
+
+    await expect(generateWithFallback({ prompt: 'teste' })).rejects.toBeInstanceOf(AiRouterError);
+  });
+
+  it('não coloca em quarentena erro permanente de configuração', async () => {
+    state.providers = [
+      provider({
+        slug: 'unico',
+        kind: 'openai_compatible',
+        baseUrl: 'http://127.0.0.1:9999/fora-da-allowlist',
+      }),
+    ];
+
+    const first = await generateWithFallback({ prompt: 'teste' }).catch((error: unknown) => error);
+    expect(first).toBeInstanceOf(AiRouterError);
+    expect(state.fetchMock).not.toHaveBeenCalled();
+    const attempts = (first as InstanceType<typeof AiRouterError>).attemptLog;
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ outcome: 'failed', retryable: false });
+    expect((first as Error).message).not.toMatch(/quarentena/);
+
+    // Sem quarentena: a chamada seguinte tenta de novo em vez de falhar rápido.
+    const second = await generateWithFallback({ prompt: 'teste' }).catch((error: unknown) => error);
+    expect((second as Error).message).toMatch(/Todos os provedores/);
+    expect((second as Error).message).not.toMatch(/quarentena/);
+  });
+
+  it('cancelamento tem prioridade sobre o fast-fail de quarentena', async () => {
+    state.providers = [provider({ slug: 'unico' })];
+    state.generateContent.mockRejectedValueOnce(new Error('429 too many requests'));
+    await expect(generateWithFallback({ prompt: 'teste' })).rejects.toThrow(/Todos os provedores/);
+
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      generateWithFallback({ prompt: 'teste', signal: controller.signal }),
+    ).rejects.toThrow(/cancelada/i);
+    expect(generateContentCalls()).toBe(1);
+  });
+
+  it('sonda apenas um provedor no half-open e libera a quarentena após sucesso', async () => {
+    state.providers = [provider({ slug: 'unico' }), provider({ slug: 'segundo' })];
+    state.generateContent.mockRejectedValue(new Error('provider timeout'));
+    await expect(generateWithFallback({ prompt: 'teste' })).rejects.toThrow(/Todos os provedores/);
+    expect(generateContentCalls()).toBe(2);
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + PROVIDER_HALF_OPEN_AFTER_MS + 1);
+      state.generateContent.mockReset();
+      state.generateContent.mockResolvedValueOnce({ text: '{"ok":true}' });
+      const result = await generateWithFallback({ prompt: 'teste' });
+      expect(result.attempts).toBe(1);
+      expect(generateContentCalls()).toBe(1);
+
+      state.generateContent.mockResolvedValueOnce({ text: '{"ok":true}' });
+      await generateWithFallback({ prompt: 'teste' });
+      expect(generateContentCalls()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('bloqueia URL base não allowlistada mesmo presente no banco', async () => {
