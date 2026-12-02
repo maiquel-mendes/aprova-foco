@@ -1,7 +1,7 @@
 ---
 agente: developer
 session_id: "ses_dc99ff6b3ffdvcZXvwWHxwyrMD"
-branch: chore-biome-strict-hardening
+branch: chore/biome-strict-hardening
 base: main
 arquivos_alterados:
   - biome.json
