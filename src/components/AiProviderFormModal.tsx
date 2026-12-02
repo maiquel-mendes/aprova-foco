@@ -1,5 +1,6 @@
 import { Loader2, Search, X } from 'lucide-react';
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import type {
   AiProviderItem,

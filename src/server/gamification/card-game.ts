@@ -131,7 +131,7 @@ export function validateAnswers(
     if (!allowed.has(answer.questionId) || seen.has(answer.questionId)) return false;
     seen.add(answer.questionId);
     const options = optionKeys[answer.questionId];
-    if (!options || !options.includes(answer.optionKey)) return false;
+    if (!options?.includes(answer.optionKey)) return false;
   }
   return seen.size === questionIds.length;
 }

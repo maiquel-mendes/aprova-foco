@@ -16,7 +16,8 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../lib/api';
 import { getRepositories } from '../repositories';
 import type { QuestionMutationPayload } from '../repositories/contracts';

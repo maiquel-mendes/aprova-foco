@@ -1,5 +1,6 @@
 import { Download, Smartphone, X } from 'lucide-react';
-import React, { useId, useState } from 'react';
+import type React from 'react';
+import { useId, useState } from 'react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 

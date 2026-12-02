@@ -41,25 +41,20 @@
     "rules": {
       "preset": "recommended",
       "a11y": {
-        "noLabelWithoutControl": "off",
-        "noSvgWithoutTitle": "off"
+        "noLabelWithoutControl": "off"
       },
       "complexity": {
-        "noImportantStyles": "off",
-        "useOptionalChain": "off"
+        "noImportantStyles": "off"
       },
       "correctness": {
         "useExhaustiveDependencies": "off"
       },
       "style": {
-        "noNonNullAssertion": "off",
-        "useImportType": "off"
+        "noNonNullAssertion": "off"
       },
       "suspicious": {
         "noArrayIndexKey": "off",
-        "noExplicitAny": "off",
-        "noImplicitAnyLet": "off",
-        "useIterableCallbackReturn": "off"
+        "noExplicitAny": "off"
       }
     }
   },

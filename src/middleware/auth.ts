@@ -1,6 +1,6 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import { eq } from 'drizzle-orm';
-import { NextFunction, Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { toHeaders } from '../server/auth/headers.ts';
 import { auth } from '../server/auth/index.ts';
 import { getPgDb } from '../server/db/client.ts';

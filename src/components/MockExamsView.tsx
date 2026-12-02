@@ -1,5 +1,6 @@
 import { Award, CheckCircle2, Clock, Flag, Play, Trophy, XCircle } from 'lucide-react';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getRepositories } from '../repositories';
 import type { MockExamRecord, QuestionItem, RankingEntry, UserProfile } from '../types';
 

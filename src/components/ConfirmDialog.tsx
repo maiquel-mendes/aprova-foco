@@ -1,5 +1,6 @@
 import { AlertTriangle, X } from 'lucide-react';
-import React, { useId } from 'react';
+import type React from 'react';
+import { useId } from 'react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface ConfirmDialogProps {

@@ -14,7 +14,8 @@ import {
   Timer,
   UserCircle2,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AiSettingsView } from './components/AiSettingsView';
 import { CommunityView } from './components/CommunityView';
 import { DashboardView } from './components/DashboardView';

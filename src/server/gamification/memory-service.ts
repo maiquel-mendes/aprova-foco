@@ -148,7 +148,7 @@ export async function flipMemory(
 ): Promise<MemoryFlipResult> {
   return getPgDb().transaction(async (tx) => {
     const found = await runs.pgGetMemoryRunWithSecrets(runId, userId, tx);
-    if (!found || found.run.status !== 'open') throw notFound();
+    if (found?.run.status !== 'open') throw notFound();
     const { run, secrets } = found;
     if (isRunExpired(run.startedAt)) {
       await runs.pgExpireMemoryRun(run.id, userId, tx);

@@ -1,5 +1,6 @@
 import { BookOpen, BrainCircuit, FileText, Lock, Moon, Sun, Trophy } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import type React from 'react';
+import { useEffect, useState } from 'react';
 import { getAuthProvider } from '../repositories';
 import { PWAInstallButton } from './PWAInstallButton';
 

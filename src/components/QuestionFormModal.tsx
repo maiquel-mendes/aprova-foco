@@ -1,5 +1,6 @@
 import { Loader2, Plus, Trash2, X } from 'lucide-react';
-import React, { useEffect, useId, useState } from 'react';
+import type React from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { getRepositories } from '../repositories';
 import type { QuestionMutationPayload } from '../repositories/contracts';

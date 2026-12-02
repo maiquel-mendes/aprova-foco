@@ -1,5 +1,5 @@
 import { Bot, Copy, KeyRound, Loader2, Pencil, Play, Settings2, Trash2 } from 'lucide-react';
-import React from 'react';
+import type React from 'react';
 import { credentialLabel } from '../lib/ai-provider-ordering';
 import type { AiProviderItem } from '../types';
 import { AiConnectionBadge } from './AiConnectionBadge';

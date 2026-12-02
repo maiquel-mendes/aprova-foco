@@ -1,5 +1,6 @@
 import { MessageCircle, MessageSquare, Send, ThumbsUp, Users } from 'lucide-react';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getRepositories } from '../repositories';
 import type { ChatMessageItem, ForumPostItem, QuestionItem, UserProfile } from '../types';
 import { MedalGrid } from './MedalGrid';

@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, Settings2 } from 'lucide-react';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   isProviderEligible,
