@@ -32,14 +32,15 @@ describe('hub Jogos e Trilha do Concurso (sem navegador)', () => {
     expect(lineCount(app)).toBe(549);
   });
 
-  it('H4: quatro cards, dois "em breve" desabilitados e navegação por teclado', () => {
+  it('H4: quatro cards, só o Bingo "em breve" desabilitado e navegação por teclado', () => {
     expect(hub).toContain('role="tablist"');
     expect(hub).toContain('role="tab"');
     expect((hub.match(/aria-selected=/g) ?? []).length).toBe(1);
     expect(hub).toContain('aria-current={active === game.id');
     expect(hub).toContain('aria-disabled={!game.ready}');
     expect(hub).toContain('disabled={!game.ready}');
-    expect(GAMES_COPY.memoria.hint).toContain('Em breve');
+    expect(GAMES_COPY.memoria.hint).not.toContain('Em breve');
+    expect(GAMES_COPY.memoria.hint).toContain('30 XP');
     expect(GAMES_COPY.bingo.hint).toContain('Em breve');
     expect(hub).toContain('{copy.label}');
     expect(hub).not.toContain("id: 'arena', label:");

@@ -42,6 +42,17 @@ export function createSeed(now = Date.now()): string {
   return `${now.toString(36)}-${Math.floor(Math.random() * 0xffffff).toString(36)}`;
 }
 
+/** Embaralhamento determinístico por seed, compartilhado pela Arena e pela Memória. */
+export function shuffleBySeed<T>(items: readonly T[], seed: string): T[] {
+  const pool = [...items];
+  const random = randomFrom(seedToUint(seed));
+  for (let index = pool.length - 1; index > 0; index -= 1) {
+    const target = Math.floor(random() * (index + 1));
+    [pool[index], pool[target]] = [pool[target]!, pool[index]!];
+  }
+  return pool;
+}
+
 /** Ordem canônica por id antes da seed: mesma seed + mesmo pool ⇒ mesma mão. */
 export function drawQuestions(
   poolIds: readonly string[],
@@ -49,12 +60,7 @@ export function drawQuestions(
   size = HAND_SIZE,
 ): string[] {
   const pool = [...new Set(poolIds)].sort();
-  const random = randomFrom(seedToUint(seed));
-  for (let index = pool.length - 1; index > 0; index -= 1) {
-    const target = Math.floor(random() * (index + 1));
-    [pool[index], pool[target]] = [pool[target]!, pool[index]!];
-  }
-  return pool.slice(0, Math.min(size, pool.length));
+  return shuffleBySeed(pool, seed).slice(0, Math.min(size, pool.length));
 }
 
 export interface ScoreRound {

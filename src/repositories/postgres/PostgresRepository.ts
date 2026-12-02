@@ -1,5 +1,10 @@
 import { apiFetch } from '../../lib/api';
 import type {
+  MemoryFinishResult,
+  MemoryFlipResult,
+  MemoryStartResult,
+} from '../../shared/games/memory';
+import type {
   TrilhaAnswerResult,
   TrilhaFinishResult,
   TrilhaStartResult,
@@ -54,7 +59,7 @@ import type {
   UserPreferencesUpdate,
   WorkspaceSyncResult,
 } from '../contracts';
-import type { ITrilhaRepository } from '../contracts/games';
+import type { IMemoryRepository, ITrilhaRepository } from '../contracts/games';
 
 export abstract class PostgresRepository<
   TEntity,
@@ -645,6 +650,30 @@ export class PostgresRepositoryAdapter implements IAppRepositories {
     async finishTrilha(_uid, runId) {
       return apiFetch<TrilhaFinishResult>(
         `/api/v1/gamification/trilha/${encodeURIComponent(runId)}/finish`,
+        { method: 'POST' },
+      );
+    },
+  };
+
+  readonly memory: IMemoryRepository = {
+    async listMemorySubjects(_uid) {
+      return apiFetch<string[]>('/api/v1/gamification/memory/subjects');
+    },
+    async startMemory(_uid, input) {
+      return apiFetch<MemoryStartResult>('/api/v1/gamification/memory/start', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+    },
+    async flipMemory(_uid, runId, payload) {
+      return apiFetch<MemoryFlipResult>(
+        `/api/v1/gamification/memory/${encodeURIComponent(runId)}/flip`,
+        { method: 'POST', body: JSON.stringify(payload) },
+      );
+    },
+    async finishMemory(_uid, runId) {
+      return apiFetch<MemoryFinishResult>(
+        `/api/v1/gamification/memory/${encodeURIComponent(runId)}/finish`,
         { method: 'POST' },
       );
     },

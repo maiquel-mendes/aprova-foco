@@ -2,13 +2,13 @@
 
 - **Autor:** PM
 - **Data:** 2026-11-30
-- **Status:** Proposta para o Arquiteto
+- **Status:** Em andamento — Entrega A **concluída** (QA/Security aprovados; merge local na `main` em `a8e9aec`). Entrega B (Jogo da Memória) especificada em `specs/jogo-memoria.md`; Entrega C (Bingo) pendente de spec própria. `origin/main` segue em `94418a5` sem push autorizado.
 - **Pedido do usuário:** em vez de só a Arena, criar **mais 3 jogos**; no menu header passa a existir **"Jogos"**, e a Arena fica contida nessa página junto com os 3 novos. **Dividir e criar um jogo por vez.** O usuário pode escolher **matéria/disciplina ou aleatório** em todos os jogos.
 - **Requisitos permanentes (do usuário, vigentes):** jogo **bonito e criativo**; **clean code** — sem repetição, sem arquivos longos, reaproveitar funções, fácil manutenção. Ambos viram critérios testáveis.
 - **Base:** `main` local em `d9a43fd` (Arena Fase 2 + hardening mesclados; QA 43/43, Security LIBERADO). `origin/main` ainda em `94418a5` (push pendente de autorização). Regras da Arena intocáveis: seed, teto, idempotência, sem gabarito no start.
 - **Divisão em entregas (uma por vez, branch separada cada):**
-  - **Entrega A (esta spec, completa):** Hub "Jogos" no header + **Trilha do Concurso** (Cobras e Escadas).
-  - **Entrega B (próxima, spec própria antes de implementar):** **Jogo da Memória** (pares pergunta → resposta). Plano na seção 6.
+  - **Entrega A (concluída; esta spec cobriu):** Hub "Jogos" no header + **Trilha do Concurso** (Cobras e Escadas).
+  - **Entrega B (próxima; spec própria pronta em `specs/jogo-memoria.md`):** **Jogo da Memória** (pares pergunta → resposta). Plano na seção 6.
   - **Entrega C (depois):** **Bingo de Conceitos** (conceitos/datas/artigos no lugar de números). Plano na seção 6.
   - Os demais jogos sugeridos (Taboo/Just One!, Monikers, Conecta 4, Risco/Batalha Naval, Caça-Palavras/Crossword, Stump the Genius, Two Truths and a Lie, Codenames, Pictionary) ficam no **catálogo futuro** — a maioria é multiplayer/grupo, fora do escopo do PWA individual nesta rodada (ver Q6).
 
