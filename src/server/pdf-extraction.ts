@@ -1,5 +1,7 @@
 import { PDFParse } from 'pdf-parse';
 import type { DetectedPdfMetadata } from '../types';
+import { type ParsedAnswerKey, parseAnswerKeyFromPages } from './pdf/answer-key.ts';
+import { readPdfLayouts } from './pdf/reader.ts';
 import { canonicalQuestionKey } from './questions/curation.ts';
 
 export interface PdfPageText {
@@ -94,11 +96,18 @@ export function chunkPdfText(pages: PdfPageText[], maxChars = 24000): PdfTextChu
   return chunks;
 }
 
-/** Lê sequências como "1-C", "02) E" ou "3 C" sem exigir um formato único. */
+/**
+ * Lê sequências como "1-C", "02) E" ou "3 C" sem exigir um formato único.
+ *
+ * Só é usada quando o gabarito chega como texto digitado, ou quando o arquivo
+ * não tem camada geométrica legível. Gabarito em PDF de banca passa por
+ * `readAnswerKeyFromPdf`, que preserva o alinhamento das colunas da tabela —
+ * ler a mesma tabela como texto corrido desloca as respostas em silêncio.
+ */
 export function parseAnswerKey(rawText: string): Record<number, string> {
   const key: Record<number, string> = {};
   const source = (rawText || '').slice(0, 20000);
-  const pattern = /(?:^|[^\d])(\d{1,3})\s*[-.:\\)]?\s*([A-Ea-e])\b/g;
+  const pattern = /(?:^|[^\d])(\d{1,3})\s*[-.:)]?\s*([A-Ea-e])\b/g;
 
   for (const match of source.matchAll(pattern)) {
     const number = Number(match[1]);
@@ -107,6 +116,73 @@ export function parseAnswerKey(rawText: string): Record<number, string> {
   }
 
   return key;
+}
+
+export interface ReadAnswerKeyResult extends ParsedAnswerKey {
+  /** Maior número de questão presente no gabarito. */
+  total: number;
+}
+
+/**
+ * Lê o gabarito de um PDF aproveitando as coordenadas das células.
+ *
+ * Prefere a tabela geométrica; cai para o texto achatado do próprio arquivo
+ * quando não há camada legível; e por último aceita o texto digitado, que
+ * vence as demais fontes por ser declaração explícita do usuário.
+ */
+export async function readAnswerKeyFromPdf(
+  buffer: Buffer,
+  fallbackText = '',
+): Promise<ReadAnswerKeyResult> {
+  let parsed: ParsedAnswerKey | undefined;
+  try {
+    const layouts = await readPdfLayouts(buffer);
+    if (layouts.length > 0) parsed = parseAnswerKeyFromPages(layouts);
+  } catch (error) {
+    console.error('pdf: gabarito não pôde ser lido por geometria:', error);
+  }
+
+  if (!parsed || Object.keys(parsed.key).length === 0) {
+    const pages = await extractPdfText(buffer).catch(() => [] as PdfPageText[]);
+    parsed = parseAnswerKeyFromPages([
+      {
+        page: 1,
+        width: 0,
+        height: 0,
+        columns: 1,
+        lines: [],
+        fullRows: pages
+          .flatMap((page) => page.text.split('\n'))
+          .map((text) => ({
+            text,
+            x: 0,
+            y: 0,
+            end: 0,
+            column: 0,
+            words: text
+              .split(/\s+/)
+              .filter(Boolean)
+              .map((word) => ({ text: word, x: 0, end: 0 })),
+          })),
+        text: pages.map((page) => page.text).join('\n'),
+      },
+    ]);
+  }
+
+  const fromUser = parseAnswerKey(fallbackText);
+  const key = { ...parsed.key, ...fromUser };
+  const annulled = new Set<number>(parsed.annulled);
+  for (const [number, letter] of Object.entries(fromUser)) {
+    if (letter === 'X') annulled.add(Number(number));
+  }
+
+  const numbers = Object.keys(key).map(Number);
+  return {
+    key,
+    annulled: [...annulled].sort((left, right) => left - right),
+    source: parsed.source,
+    total: numbers.length > 0 ? Math.max(...numbers) : 0,
+  };
 }
 
 /**
@@ -141,18 +217,33 @@ export function dedupeQuestions<
   return { questions, duplicates };
 }
 
-/** Aplica o gabarito textual por número original do item (ou pela ordem global, se ausente). */
+/**
+ * Aplica o gabarito por número original do item (ou pela ordem global, se
+ * ausente).
+ *
+ * Questão anulada (`X`) não recebe resposta: aplicar uma letra nela gravaria
+ * gabarito para uma questão que não vale ponto e esconderia a anulação do
+ * revisor. Ela é contada em separado para a prévia poder avisar.
+ */
 export function applyAnswerKeyToQuestions<T extends AnswerKeyTarget>(
   items: T[],
   key: Record<number, string>,
   indexOffset = 0,
-): { questions: T[]; applied: number } {
+  annulled: readonly number[] = [],
+): { questions: T[]; applied: number; annulled: number } {
+  const annulledSet = new Set(annulled);
   let applied = 0;
+  let annulledCount = 0;
+
   const questions = items.map((item, index) => {
     const rawNumber = item.sourceNumber?.trim() ?? '';
     const number = /^\d{1,3}$/.test(rawNumber) ? Number(rawNumber) : index + 1 + indexOffset;
     const letter = key[number];
 
+    if (annulledSet.has(number) || letter === 'X') {
+      annulledCount += 1;
+      return item;
+    }
     if (!letter || !item.options.some((option) => option.key === letter)) return item;
 
     applied += 1;
@@ -161,7 +252,7 @@ export function applyAnswerKeyToQuestions<T extends AnswerKeyTarget>(
     return { ...item, correctOption: letter, answerKeyApplied: true, aiSuggestion };
   });
 
-  return { questions, applied };
+  return { questions, applied, annulled: annulledCount };
 }
 
 /** Prefere os valores detectados no documento; valores do formulário entram como fallback. */

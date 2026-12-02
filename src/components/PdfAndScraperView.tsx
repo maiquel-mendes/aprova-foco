@@ -4,6 +4,7 @@ import {
   FileCheck2,
   FileUp,
   Globe,
+  Link2,
   Loader2,
   type LucideIcon,
   Pencil,
@@ -60,9 +61,25 @@ interface PdfExtractResponse {
   extracted?: ExtractedDraft[];
   detected?: DetectedPdfMetadata;
   answerKeySource?: 'provided' | 'inferred';
+  annulledCount?: number;
   chunksProcessed?: number;
   duplicateCount?: number;
   textLayerUsed?: boolean;
+}
+
+/** Resposta de `/api/pdfs/inspect-url`: o que o link contém, antes de extrair. */
+interface UrlInspection {
+  finalUrl: string;
+  sizeBytes: number;
+  contentType: string | null;
+  pages: number;
+  classification: {
+    isExam: boolean;
+    confidence: number;
+    format: 'multiple_choice' | 'true_false' | 'unknown';
+    questionCount: number;
+    reason: string;
+  };
 }
 
 interface ScrapeMetrics {
@@ -237,6 +254,10 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   );
   const [answerKeyFile, setAnswerKeyFile] = useState<File | null>(null);
   const [answerKeyText, setAnswerKeyText] = useState('');
+  /** Link de origem: entra pela mesma fila do upload, um arquivo por vez. */
+  const [pdfUrl, setPdfUrl] = useState('');
+  const [urlInspect, setUrlInspect] = useState<UrlInspection | null>(null);
+  const [inspectingUrl, setInspectingUrl] = useState(false);
   const [answerKeySource, setAnswerKeySource] = useState<'provided' | 'inferred' | null>(null);
   const [extractProgress, setExtractProgress] = useState<{
     current: number;
@@ -367,10 +388,46 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     }
   };
 
+  /**
+   * Confere o link antes de extrair: baixa, classifica e diz se aquilo é
+   * prova. Falha aqui é informativa, não bloqueante — o operador decide.
+   */
+  const handleInspectUrl = async () => {
+    const url = pdfUrl.trim();
+    if (!url) {
+      setErrorMsg('Cole o link do PDF antes de analisar.');
+      return;
+    }
+    if (actionLocks.current.has('pdf:inspect')) return;
+    actionLocks.current.add('pdf:inspect');
+    setInspectingUrl(true);
+    setErrorMsg(null);
+    setUrlInspect(null);
+    try {
+      const data = await apiFetch<UrlInspection>('/api/pdfs/inspect-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      setUrlInspect(data);
+      if (!data.classification.isExam) {
+        setErrorMsg(
+          `O link respondeu com um PDF, mas não parece uma prova: ${data.classification.reason}`,
+        );
+      }
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Não foi possível analisar o link.');
+    } finally {
+      actionLocks.current.delete('pdf:inspect');
+      setInspectingUrl(false);
+    }
+  };
+
   const handleExtractPdf = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedFiles.length === 0) {
-      setErrorMsg('Selecione ao menos um arquivo PDF de prova ou material antes de continuar.');
+    const sourceUrl = pdfUrl.trim();
+    if (selectedFiles.length === 0 && !sourceUrl) {
+      setErrorMsg('Selecione ao menos um PDF ou cole o link do arquivo.');
       return;
     }
     if (hasAnswerKey && !answerKeyFile && !answerKeyText.trim()) {
@@ -380,9 +437,15 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
     if (actionLocks.current.has('pdf:extract')) return;
     actionLocks.current.add('pdf:extract');
-    const firstFile = selectedFiles[0];
-    if (!firstFile) return;
-    const formTitle = title.trim() || firstFile.name.replace(/\.pdf$/i, '');
+    // O link entra como último item da fila: cada origem é extraída sozinha,
+    // exatamente como um arquivo enviado, sem caminho paralelo na extração.
+    const queue: { file: File | null; url: string | null }[] = [
+      ...selectedFiles.map((file) => ({ file, url: null })),
+      ...(sourceUrl ? [{ file: null, url: sourceUrl }] : []),
+    ];
+    if (queue.length === 0) return;
+    const formTitle =
+      title.trim() || selectedFiles[0]?.name.replace(/\.pdf$/i, '') || 'Prova importada por link';
     const abortController = new AbortController();
     extractAbortRef.current = abortController;
     setExtracting(true);
@@ -400,13 +463,15 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     const failures: string[] = [];
 
     try {
-      for (let i = 0; i < selectedFiles.length; i += 1) {
-        const file = selectedFiles[i];
-        if (!file) continue;
-        setExtractProgress({ current: i + 1, total: selectedFiles.length, fileName: file.name });
+      for (let i = 0; i < queue.length; i += 1) {
+        const entry = queue[i];
+        if (!entry) continue;
+        const label = entry.file ? entry.file.name : `link ${i + 1}`;
+        setExtractProgress({ current: i + 1, total: queue.length, fileName: label });
 
         const formData = new FormData();
-        formData.append('file', file);
+        if (entry.file) formData.append('file', entry.file);
+        if (entry.url) formData.append('sourceUrl', entry.url);
         formData.append('title', formTitle);
         formData.append('board', board);
         formData.append('career', career);
@@ -442,9 +507,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           successes += 1;
         } catch (err: any) {
           if (abortController.signal.aborted) break;
-          failures.push(
-            `${file?.name || 'arquivo desconhecido'}: ${err?.message || 'falha na extração'}`,
-          );
+          failures.push(`${label}: ${err?.message || 'falha na extração'}`);
         }
       }
 
@@ -1092,12 +1155,78 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                   </div>
                 </div>
 
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="pdf-source-url"
+                      className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-200"
+                    >
+                      <Link2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                      Ou cole o link do PDF
+                    </label>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      Qualquer endereço público. O conteúdo é analisado antes de extrair.
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="pdf-source-url"
+                      type="url"
+                      inputMode="url"
+                      value={pdfUrl}
+                      onChange={(e) => {
+                        setPdfUrl(e.target.value);
+                        setUrlInspect(null);
+                      }}
+                      placeholder="https://www.banca.gov.br/prova.pdf"
+                      className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleInspectUrl}
+                      disabled={inspectingUrl || !pdfUrl.trim()}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50"
+                    >
+                      {inspectingUrl ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="w-4 h-4" />
+                      )}
+                      Analisar link
+                    </button>
+                  </div>
+                  {urlInspect && (
+                    <div
+                      className={`rounded-lg border p-3 text-xs ${
+                        urlInspect.classification.isExam
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                          : 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+                      }`}
+                    >
+                      <p className="font-semibold">
+                        {urlInspect.classification.isExam
+                          ? 'Prova reconhecida'
+                          : 'Não parece uma prova'}{' '}
+                        · {urlInspect.pages} página(s) ·{' '}
+                        {(urlInspect.sizeBytes / 1024 / 1024).toFixed(1)} MB ·{' '}
+                        {Math.round(urlInspect.classification.confidence * 100)}% de confiança
+                      </p>
+                      <p className="mt-1">{urlInspect.classification.reason}</p>
+                      {urlInspect.finalUrl !== pdfUrl.trim() && (
+                        <p className="mt-1 break-all opacity-80">
+                          Destino após redirecionamentos: {urlInspect.finalUrl}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-8 cursor-pointer hover:border-blue-500 transition-colors">
                   <FileUp className="w-8 h-8 text-blue-600 dark:text-blue-400" />
                   <span className="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
                     {selectedFiles.length > 0
                       ? `${selectedFiles.length} PDF(s) selecionado(s): ${selectedFiles.map((file) => file.name).join(', ')}`
-                      : 'Clique para selecionar um ou mais PDFs (até 15 MB por arquivo)'}
+                      : 'Ou envie um ou mais PDFs (até 15 MB por arquivo)'}
                   </span>
                   <span className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     Processamento em fila: cada arquivo é extraído por vez e as questões são somadas

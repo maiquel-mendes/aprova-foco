@@ -1,6 +1,7 @@
 import { Type } from '@google/genai';
 import type { DetectedPdfMetadata } from '../types';
 import { generateWithFallback } from './ai/router.ts';
+import { readPdfLayouts } from './pdf/reader.ts';
 import {
   type AnswerKeyTarget,
   applyAnswerKeyToQuestions,
@@ -11,6 +12,7 @@ import {
   mergeDetectedMetadata,
   type PdfPageText,
   parseAnswerKey,
+  readAnswerKeyFromPdf,
 } from './pdf-extraction.ts';
 import {
   parseJsonPayload,
@@ -42,6 +44,8 @@ export interface PdfExtractionResult {
   questions: ExtractedQuestionItem[];
   detected: DetectedPdfMetadata;
   answerKeySource: 'provided' | 'inferred';
+  /** Questões que o gabarito marca como anuladas; não recebem resposta. */
+  annulledCount: number;
   chunksProcessed: number;
   duplicateCount: number;
   textLayerUsed: boolean;
@@ -482,21 +486,67 @@ Preencha detectedMetadata com title, subject, topic, board, career, organ, year 
   return response;
 }
 
+/**
+ * Texto do PDF na ordem de leitura reconstruída por coordenadas.
+ *
+ * O texto achatado do `pdf-parse` intercala as colunas de cadernos de duas
+ * colunas, e a IA recebe questões cortadas ao meio. Quando a leitura
+ * geométrica está disponível ela é a fonte; o texto achatado fica como rede
+ * de segurança para PDFs com estrutura que o `pdfjs-dist` não abre.
+ */
+async function extractPdfPagesWithLayout(buffer: Buffer): Promise<PdfPageText[]> {
+  try {
+    const layouts = await readPdfLayouts(buffer);
+    const pages = layouts
+      .map((layout) => ({ page: layout.page, text: layout.text.trim() }))
+      .filter((page) => page.text.length > 0);
+    if (pages.length > 0) return pages;
+  } catch (error) {
+    console.error('pdf: leitura por coordenadas indisponível, usando texto achatado:', error);
+  }
+  return extractPdfText(buffer).catch(() => [] as PdfPageText[]);
+}
+
+/**
+ * Serializa o gabarito como "1-A 2-B …" para o prompt.
+ *
+ * Enviar a tabela original arrisca reproduzir o mesmo desalinhamento; enviar
+ * pares explícitos garante que a IA leia a associação já corrigida.
+ */
+function formatAnswerKeyForPrompt(key: Record<number, string>): string {
+  const entries = Object.keys(key)
+    .map(Number)
+    .sort((left, right) => left - right)
+    .map((number) => `${number}-${key[number]}`);
+  return entries.join(' ').slice(0, 8000);
+}
+
 /** Extrai questões em blocos de no máximo 12 itens por chamada de IA. */
 export async function extractQuestionsFromPdf(
   pdfBuffer: Buffer,
   metadata: PdfExtractionMetadata,
   signal?: AbortSignal,
 ): Promise<PdfExtractionResult> {
-  let keySource = sanitizePromptData(metadata.answerKeyText || '', 8000);
-  if (!keySource && metadata.answerKeyBuffer) {
-    const keyPages = await extractPdfText(metadata.answerKeyBuffer).catch(
-      () => [] as PdfPageText[],
-    );
-    keySource = sanitizePromptData(keyPages.map((page) => page.text).join('\n'), 8000);
-  }
+  const typedKeyText = sanitizePromptData(metadata.answerKeyText || '', 8000);
+  const answerKey = metadata.answerKeyBuffer
+    ? await readAnswerKeyFromPdf(metadata.answerKeyBuffer, typedKeyText).catch(() => ({
+        key: parseAnswerKey(typedKeyText),
+        annulled: [] as number[],
+        source: 'text' as const,
+        total: 0,
+      }))
+    : {
+        key: parseAnswerKey(typedKeyText),
+        annulled: [] as number[],
+        source: 'text' as const,
+        total: 0,
+      };
+  // A IA recebe o gabarito já normalizado a partir da tabela lida por
+  // coordenadas: assim ela lê exatamente a mesma associação número → letra
+  // que será aplicada depois, e não uma versão desalinhada do texto.
+  const keySource = formatAnswerKeyForPrompt(answerKey.key) || typedKeyText;
   const answerKeyText = keySource;
-  const pages = await extractPdfText(pdfBuffer).catch(() => [] as PdfPageText[]);
+  const pages = await extractPdfPagesWithLayout(pdfBuffer);
   const hasTextLayer = pages.reduce((total, page) => total + page.text.length, 0) >= 400;
   const results: PdfAiPayload[] = [];
   let retries = 0;
@@ -561,18 +611,19 @@ export async function extractQuestionsFromPdf(
     }
   }
 
-  const key = parseAnswerKey(keySource);
+  const key = answerKey.key;
   const allQuestions: (ExtractedQuestionItem & AnswerKeyTarget)[] = [];
-  let applied = 0;
+  let annulled = 0;
   let offset = 0;
   for (const result of results) {
     const withKey = applyAnswerKeyToQuestions<ExtractedQuestionItem & AnswerKeyTarget>(
       result.questions,
       key,
       offset,
+      answerKey.annulled,
     );
     allQuestions.push(...withKey.questions);
-    applied += withKey.applied;
+    annulled += withKey.annulled;
     offset += result.questions.length;
   }
 
@@ -592,7 +643,8 @@ export async function extractQuestionsFromPdf(
   return {
     questions: capped,
     detected: mergeDetectedMetadata([...results.map((result) => result.detected), hints]),
-    answerKeySource: applied > 0 ? 'provided' : 'inferred',
+    answerKeySource: Object.keys(key).length > 0 ? 'provided' : 'inferred',
+    annulledCount: annulled,
     chunksProcessed: results.length,
     duplicateCount: combined.duplicates,
     textLayerUsed: hasTextLayer,
