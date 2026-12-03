@@ -636,8 +636,10 @@ export async function pgQueryQuestions(
     sourceKind?: string;
     search?: string;
     limitCount?: number;
-    cursor?: string;
+    cursor?: string | undefined;
     includeTotal?: boolean;
+    /** Ordenação: newest | oldest | difficulty. */
+    orderBy?: string | undefined;
     viewerRole?: string;
   },
 ): Promise<QuestionPage> {
@@ -750,6 +752,18 @@ export async function pgQueryQuestions(
 
   const limit = Math.max(1, Math.min(100, Math.round(Number(filters.limitCount) || 40)));
   const where = conditions.length > 0 ? and(...conditions) : undefined;
+
+  // Ordenação: newest (padrão), oldest, difficulty (mais difícil primeiro).
+  const orderBy = filters.orderBy;
+  const firstOrder =
+    orderBy === 'oldest'
+      ? asc(questionsTable.createdAt)
+      : orderBy === 'difficulty'
+        ? sql`CASE ${questionsTable.difficulty} WHEN 'Muito Difícil' THEN 5 WHEN 'Difícil' THEN 4 WHEN 'Média' THEN 3 WHEN 'Fácil' THEN 2 WHEN 'Muito Fácil' THEN 1 ELSE 0 END DESC`
+        : desc(questionsTable.createdAt);
+
+  const tieBreak = orderBy === 'oldest' ? asc(questionsTable.id) : desc(questionsTable.id);
+
   const rows = await db
     .select({
       ...getTableColumns(questionsTable),
@@ -757,7 +771,7 @@ export async function pgQueryQuestions(
     })
     .from(questionsTable)
     .where(where)
-    .orderBy(desc(questionsTable.createdAt), desc(questionsTable.id))
+    .orderBy(firstOrder, tieBreak)
     .limit(limit + 1);
 
   const hasMore = rows.length > limit;

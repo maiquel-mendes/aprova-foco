@@ -82,7 +82,7 @@ describe('hub Jogos e Trilha do Concurso (sem navegador)', () => {
     expect(adapter).toContain('/answer`');
     expect(adapter).toContain('/finish`');
     expect(source('repositories/contracts.ts')).toContain('readonly trilha: ITrilhaRepository;');
-    expect(lineCount(source('server/routes/v1.ts'))).toBe(946);
+    expect(lineCount(source('server/routes/v1.ts'))).toBe(947);
     expect(
       lineCount(
         readFileSync(

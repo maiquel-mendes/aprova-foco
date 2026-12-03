@@ -242,6 +242,7 @@ export class PostgresQuestionRepository
     if (filters.search) params.set('search', filters.search);
     if (filters.limitCount) params.set('limit', String(filters.limitCount));
     if (filters.cursor) params.set('cursor', filters.cursor);
+    if (filters.orderBy) params.set('orderBy', filters.orderBy);
     if (filters.includeTotal === false) params.set('includeTotal', '0');
     return this.request<QuestionPage>(`/api/v1/questions?${params.toString()}`);
   }

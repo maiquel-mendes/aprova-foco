@@ -24,6 +24,8 @@
  */
 
 const DIFICULDADE_ALIASES: Record<string, string> = {
+  'muito facil': 'Muito Fácil',
+  'muito fácil': 'Muito Fácil',
   facil: 'Fácil',
   fácil: 'Fácil',
   medio: 'Média',
@@ -31,6 +33,8 @@ const DIFICULDADE_ALIASES: Record<string, string> = {
   media: 'Média',
   dificil: 'Difícil',
   difícil: 'Difícil',
+  'muito dificil': 'Muito Difícil',
+  'muito difícil': 'Muito Difícil',
 };
 
 const QUESTION_TYPE_ALIASES: Record<string, string> = {

@@ -60,6 +60,12 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   const [difficulty, setDifficulty] = useState('Todas');
   const [sourceType, setSourceType] = useState('Todos');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [orderBy, setOrderBy] = useState<'newest' | 'oldest' | 'difficulty'>('newest');
+  const [pageSize, setPageSize] = useState(10);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadMorePage, setLoadMorePage] = useState(0);
+  const [isLoadMore, setIsLoadMore] = useState(false);
 
   const [filterOptions, setFilterOptions] = useState<FilterOptions | null>(null);
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
@@ -106,6 +112,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         });
         setQuestions(filtered);
         setTotal(filtered.length);
+        setHasMore(false);
+        setCursor(null);
         for (const q of filtered) {
           if (questionStartRef.current[q.id] === undefined)
             questionStartRef.current[q.id] = Date.now();
@@ -121,10 +129,19 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         sourceType,
         status: statusFilter,
         search,
-        limitCount: 40,
+        limitCount: pageSize,
+        ...(cursor ? { cursor } : {}),
+        orderBy,
       });
-      setQuestions(data.questions);
+      if (isLoadMore) {
+        setQuestions((prev) => [...prev, ...data.questions]);
+      } else {
+        setQuestions(data.questions);
+      }
       setTotal(data.total);
+      setHasMore(data.hasMore);
+      setCursor(data.nextCursor);
+      setIsLoadMore(false);
       for (const q of data.questions) {
         if (questionStartRef.current[q.id] === undefined)
           questionStartRef.current[q.id] = Date.now();
@@ -147,6 +164,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     sourceType,
     statusFilter,
     search,
+    pageSize,
+    cursor,
+    orderBy,
+    loadMorePage,
     isOnline,
   ]);
 
@@ -156,6 +177,17 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     }, 180);
     return () => clearTimeout(timer);
   }, [fetchQuestions]);
+
+  // Reseta o cursor quando os filtros de busca/ordenação mudam, para não misturar páginas.
+  useEffect(() => {
+    setCursor(null);
+    setIsLoadMore(false);
+  }, [board, career, subject, difficulty, sourceType, statusFilter, search, orderBy, pageSize]);
+
+  // Reseta o cursor quando os filtros de busca/ordenação mudam, para não misturar páginas.
+  useEffect(() => {
+    setCursor(null);
+  }, [board, career, subject, difficulty, sourceType, statusFilter, search, orderBy, pageSize]);
 
   useEffect(() => {
     let cancelled = false;
@@ -403,6 +435,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
             {total} questões encontradas · {statsLine.answered} respondidas nesta lista ·{' '}
             {statsLine.correct} acertos
             {refreshing && ' · Atualizando...'}
+            {hasMore && ` · há mais questões`}
           </p>
         </div>
 
@@ -568,6 +601,34 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                 {tab.label}
               </button>
             ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              value={orderBy}
+              onChange={(e) => {
+                const v = e.target.value as typeof orderBy;
+                setOrderBy(v);
+              }}
+              aria-label="Ordenar por"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-800 dark:text-slate-100"
+            >
+              <option value="newest">Ordenar: mais recentes</option>
+              <option value="oldest">Ordenar: mais antigas</option>
+              <option value="difficulty">Ordenar: mais difíceis</option>
+            </select>
+
+            <select
+              value={String(pageSize)}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              aria-label="Questões por página"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-800 dark:text-slate-100"
+            >
+              <option value="5">5 por página</option>
+              <option value="10">10 por página</option>
+              <option value="15">15 por página</option>
+              <option value="20">20 por página</option>
+            </select>
           </div>
         </div>
       </section>
@@ -871,6 +932,19 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
               </article>
             );
           })}
+          {hasMore && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsLoadMore(true);
+                setLoadMorePage((p) => p + 1);
+              }}
+              disabled={loading}
+              className="w-full rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/20 px-4 py-2.5 text-sm font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-100/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {loading ? 'Carregando...' : 'Carregar mais questões'}
+            </button>
+          )}
         </div>
       )}
 
