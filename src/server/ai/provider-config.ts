@@ -130,7 +130,7 @@ export const PROVIDER_CACHE_TTL_MS = 15_000;
 export const MAX_PROVIDER_TIMEOUT_MS = 120_000;
 
 /** Quarentena de provedor que falhou com erro transitório recente. */
-export const PROVIDER_UNHEALTHY_FOR_MS = 3 * 60 * 1000;
+export const PROVIDER_UNHEALTHY_FOR_MS = 60 * 1000;
 
 /** Após este intervalo, um único provedor é sondado (half-open) antes da recuperação total. */
 export const PROVIDER_HALF_OPEN_AFTER_MS = 20_000;
