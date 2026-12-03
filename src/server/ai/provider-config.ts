@@ -126,6 +126,9 @@ export const MAX_PROVIDERS = 30;
 export const MAX_FALLBACK_ATTEMPTS = 6;
 export const PROVIDER_CACHE_TTL_MS = 15_000;
 
+/** Teto do timeout por chamada configurável no provedor (2 s a 120 s). */
+export const MAX_PROVIDER_TIMEOUT_MS = 120_000;
+
 /** Quarentena de provedor que falhou com erro transitório recente. */
 export const PROVIDER_UNHEALTHY_FOR_MS = 3 * 60 * 1000;
 
@@ -585,7 +588,7 @@ export function normalizeProviderInput(
       priority: clampInt(data['priority'], 0, 0, 9999),
       enabled: data['enabled'] === undefined ? true : Boolean(data['enabled']),
       isRouter: Boolean(data['isRouter'] ?? (preset ? preset.router : false)),
-      timeoutMs: clampInt(data['timeoutMs'], 60000, 2000, 120000),
+      timeoutMs: clampInt(data['timeoutMs'], 60000, 2000, MAX_PROVIDER_TIMEOUT_MS),
       maxOutputTokens: clampInt(data['maxOutputTokens'], 16384, 16, 65536),
     },
     apiKey,

@@ -48,6 +48,7 @@ interface ExtractedDraft {
   commentary: string;
   sourceNumber?: string;
   answerKeyApplied?: boolean | undefined;
+  answerKeyLookup?: boolean;
   aiSuggestion?: string;
 }
 
@@ -60,7 +61,8 @@ interface PdfExtractResponse {
   questions: ExtractedDraft[];
   extracted?: ExtractedDraft[];
   detected?: DetectedPdfMetadata;
-  answerKeySource?: 'provided' | 'inferred';
+  answerKeySource?: 'provided' | 'lookup' | 'inferred';
+  answerKeyLookupUrl?: string | null;
   annulledCount?: number;
   chunksProcessed?: number;
   duplicateCount?: number;
@@ -240,7 +242,20 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   const [mode, setMode] = useState<EditorialMode>('pdf');
 
   // PDF Import states
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  /**
+   * Fila de provas: cada item carrega a própria origem e o próprio gabarito.
+   * O gabarito é opcional e nunca é compartilhado entre provas diferentes.
+   */
+  interface PdfQueueEntry {
+    id: string;
+    file: File | null;
+    url: string;
+    answerKeyMode: 'none' | 'file' | 'url' | 'text';
+    answerKeyFile: File | null;
+    answerKeyUrl: string;
+    answerKeyText: string;
+  }
+  const [pdfQueue, setPdfQueue] = useState<PdfQueueEntry[]>([]);
   const [title, setTitle] = useState('');
   const [board, setBoard] = useState('FGV');
   const [career, setCareer] = useState('Tribunais');
@@ -248,17 +263,16 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
   const [subject, setSubject] = useState('Direito Constitucional');
   const [topic, setTopic] = useState('');
   const [manualMeta, setManualMeta] = useState<Record<string, boolean>>({});
-  const [hasAnswerKey, setHasAnswerKey] = useState(false);
   const [materialOrigin, setMaterialOrigin] = useState<'official_exam' | 'doctrine'>(
     'official_exam',
   );
-  const [answerKeyFile, setAnswerKeyFile] = useState<File | null>(null);
-  const [answerKeyText, setAnswerKeyText] = useState('');
-  /** Link de origem: entra pela mesma fila do upload, um arquivo por vez. */
+  /** Link ainda não adicionado à fila. */
   const [pdfUrl, setPdfUrl] = useState('');
   const [urlInspect, setUrlInspect] = useState<UrlInspection | null>(null);
   const [inspectingUrl, setInspectingUrl] = useState(false);
-  const [answerKeySource, setAnswerKeySource] = useState<'provided' | 'inferred' | null>(null);
+  const [answerKeySource, setAnswerKeySource] = useState<'provided' | 'lookup' | 'inferred' | null>(
+    null,
+  );
   const [extractProgress, setExtractProgress] = useState<{
     current: number;
     total: number;
@@ -423,29 +437,110 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     }
   };
 
-  const handleExtractPdf = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const sourceUrl = pdfUrl.trim();
-    if (selectedFiles.length === 0 && !sourceUrl) {
-      setErrorMsg('Selecione ao menos um PDF ou cole o link do arquivo.');
+  const newQueueId = () =>
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `pdf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  const entryLabel = (entry: PdfQueueEntry): string => {
+    if (entry.file) return entry.file.name;
+    try {
+      const parsed = new URL(entry.url);
+      return `${parsed.hostname}${parsed.pathname}`.slice(0, 90);
+    } catch {
+      return entry.url || 'Prova por link';
+    }
+  };
+
+  const entryKeyMode = (entry: PdfQueueEntry): 'none' | 'file' | 'url' | 'text' =>
+    entry.answerKeyMode;
+
+  const addFilesToQueue = (files: File[]) => {
+    if (files.length === 0) return;
+    setPdfQueue((prev) => [
+      ...prev,
+      ...files.map((file) => ({
+        id: newQueueId(),
+        file,
+        url: '',
+        answerKeyMode: 'none' as const,
+        answerKeyFile: null,
+        answerKeyUrl: '',
+        answerKeyText: '',
+      })),
+    ]);
+  };
+
+  const addUrlToQueue = () => {
+    const url = pdfUrl.trim();
+    if (!url) {
+      setErrorMsg('Cole o link do PDF antes de adicionar à fila.');
       return;
     }
-    if (hasAnswerKey && !answerKeyFile && !answerKeyText.trim()) {
-      setErrorMsg('Marque o gabarito e envie o PDF ou cole a sequência de respostas.');
+    setPdfQueue((prev) => [
+      ...prev,
+      {
+        id: newQueueId(),
+        file: null,
+        url,
+        answerKeyMode: 'none',
+        answerKeyFile: null,
+        answerKeyUrl: '',
+        answerKeyText: '',
+      },
+    ]);
+    setPdfUrl('');
+    setUrlInspect(null);
+  };
+
+  const updateQueueEntry = (id: string, patch: Partial<PdfQueueEntry>) => {
+    setPdfQueue((prev) => prev.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)));
+  };
+
+  const removeQueueEntry = (id: string) => {
+    setPdfQueue((prev) => prev.filter((entry) => entry.id !== id));
+  };
+
+  const handleExtractPdf = async (e: React.FormEvent) => {
+    e.preventDefault();
+    // O link digitado mas ainda não adicionado também é aceito: evita que o
+    // operador preencha o campo e o botão "não faça nada".
+    const effectiveQueue: PdfQueueEntry[] = [...pdfQueue];
+    const draftUrl = pdfUrl.trim();
+    if (draftUrl && !pdfQueue.some((entry) => entry.url === draftUrl)) {
+      effectiveQueue.push({
+        id: newQueueId(),
+        file: null,
+        url: draftUrl,
+        answerKeyMode: 'none',
+        answerKeyFile: null,
+        answerKeyUrl: '',
+        answerKeyText: '',
+      });
+    }
+    if (effectiveQueue.length === 0) {
+      setErrorMsg('Adicione ao menos um PDF ou cole o link do arquivo.');
+      return;
+    }
+    const invalidKey = effectiveQueue.find(
+      (entry) =>
+        (entry.answerKeyMode === 'file' && !entry.answerKeyFile) ||
+        (entry.answerKeyMode === 'url' && !entry.answerKeyUrl.trim()) ||
+        (entry.answerKeyMode === 'text' && !entry.answerKeyText.trim()),
+    );
+    if (invalidKey) {
+      setErrorMsg(
+        `Complete o gabarito de "${entryLabel(invalidKey)}" ou mude para "Sem gabarito".`,
+      );
       return;
     }
 
     if (actionLocks.current.has('pdf:extract')) return;
     actionLocks.current.add('pdf:extract');
-    // O link entra como último item da fila: cada origem é extraída sozinha,
-    // exatamente como um arquivo enviado, sem caminho paralelo na extração.
-    const queue: { file: File | null; url: string | null }[] = [
-      ...selectedFiles.map((file) => ({ file, url: null })),
-      ...(sourceUrl ? [{ file: null, url: sourceUrl }] : []),
-    ];
-    if (queue.length === 0) return;
     const formTitle =
-      title.trim() || selectedFiles[0]?.name.replace(/\.pdf$/i, '') || 'Prova importada por link';
+      title.trim() ||
+      effectiveQueue[0]?.file?.name.replace(/\.pdf$/i, '') ||
+      'Prova importada por link';
     const abortController = new AbortController();
     extractAbortRef.current = abortController;
     setExtracting(true);
@@ -458,16 +553,17 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     let duplicates = 0;
     let chunks = 0;
     let textLayerUsed = false;
-    let keySource: 'provided' | 'inferred' | undefined;
-    let keyProvided = false;
+    let annulledTotal = 0;
+    let sawProvidedKey = false;
+    let sawLookupKey = false;
     const failures: string[] = [];
 
     try {
-      for (let i = 0; i < queue.length; i += 1) {
-        const entry = queue[i];
+      for (let i = 0; i < effectiveQueue.length; i += 1) {
+        const entry = effectiveQueue[i];
         if (!entry) continue;
-        const label = entry.file ? entry.file.name : `link ${i + 1}`;
-        setExtractProgress({ current: i + 1, total: queue.length, fileName: label });
+        const label = entryLabel(entry);
+        setExtractProgress({ current: i + 1, total: effectiveQueue.length, fileName: label });
 
         const formData = new FormData();
         if (entry.file) formData.append('file', entry.file);
@@ -478,9 +574,14 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         formData.append('year', String(year));
         formData.append('subject', subject);
         formData.append('topic', topic);
-        if (hasAnswerKey) {
-          if (answerKeyFile) formData.append('answerKeyFile', answerKeyFile);
-          if (answerKeyText.trim()) formData.append('answerKeyText', answerKeyText.trim());
+        if (entry.answerKeyMode === 'file' && entry.answerKeyFile) {
+          formData.append('answerKeyFile', entry.answerKeyFile);
+        }
+        if (entry.answerKeyMode === 'url' && entry.answerKeyUrl.trim()) {
+          formData.append('answerKeyUrl', entry.answerKeyUrl.trim());
+        }
+        if (entry.answerKeyMode === 'text' && entry.answerKeyText.trim()) {
+          formData.append('answerKeyText', entry.answerKeyText.trim());
         }
 
         try {
@@ -499,10 +600,11 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
 
           setDrafts([...accumulated]);
           applyDetectedMetadata(data.detected);
-          if (data.answerKeySource === 'provided') keyProvided = true;
-          if (data.answerKeySource) keySource = data.answerKeySource;
+          if (data.answerKeySource === 'provided') sawProvidedKey = true;
+          if (data.answerKeySource === 'lookup') sawLookupKey = true;
           duplicates += data.duplicateCount || 0;
           chunks += data.chunksProcessed || 0;
+          annulledTotal += data.annulledCount || 0;
           textLayerUsed = textLayerUsed || Boolean(data.textLayerUsed);
           successes += 1;
         } catch (err: any) {
@@ -515,13 +617,21 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
       if (abortController.signal.aborted) {
         setStatusMsg('Extração cancelada pelo usuário.');
       } else if (successes > 0) {
-        setAnswerKeySource(keyProvided ? 'provided' : keySource || null);
+        const source: 'provided' | 'lookup' | 'inferred' = sawProvidedKey
+          ? 'provided'
+          : sawLookupKey
+            ? 'lookup'
+            : 'inferred';
+        setAnswerKeySource(source);
         const details = [`${accumulated.length} questões extraídas de ${successes} PDF(s)`];
         if (duplicates > 0) details.push(`${duplicates} repetições removidas`);
+        if (annulledTotal > 0) details.push(`${annulledTotal} questão(ões) anulada(s)`);
         if (textLayerUsed) details.push(`${chunks} trecho(s) processado(s)`);
         else details.push('PDF sem camada de texto: análise direta da IA');
-        if (keyProvided) details.push('gabarito externo aplicado');
-        else if (keySource === 'inferred') details.push('gabarito inferido pela IA — revise');
+        if (source === 'provided') details.push('gabarito externo aplicado');
+        else if (source === 'lookup')
+          details.push('gabarito localizado automaticamente — confirme na curadoria');
+        else details.push('gabarito inferido pela IA — revise');
         setStatusMsg(`${details.join(' · ')}. Revise e edite abaixo antes de gravar.`);
       }
     } finally {
@@ -544,10 +654,10 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
     setErrorMsg(null);
     try {
       const res = await repos.pdfImports.commitExtracted(user.uid, {
-        title: title.trim() || selectedFiles[0]?.name.replace(/\.pdf$/i, '') || 'Prova Importada',
+        title: title.trim() || pdfQueue[0]?.file?.name.replace(/\.pdf$/i, '') || 'Prova Importada',
         fileName:
-          selectedFiles
-            .map((file) => file.name)
+          pdfQueue
+            .map((entry) => entryLabel(entry))
             .join(', ')
             .slice(0, 300) || 'prova.pdf',
         board,
@@ -555,7 +665,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
         year,
         origin: materialOrigin,
         sourceKind: materialOrigin === 'doctrine' ? 'estudo' : 'concurso',
-        hasAnswerKey,
+        hasAnswerKey: pdfQueue.some((entry) => entryKeyMode(entry) !== 'none'),
         items: drafts,
       });
       if (res.user) onUserUpdated(res.user);
@@ -564,10 +674,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           'A aprovação da resposta é necessária para entrar em simulados e XP.',
       );
       setDrafts([]);
-      setSelectedFiles([]);
-      setAnswerKeyFile(null);
-      setAnswerKeyText('');
-      setHasAnswerKey(false);
+      setPdfQueue([]);
       setAnswerKeySource(null);
       setTitle('');
       setEditingDraftIndex(null);
@@ -1004,14 +1111,23 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
           {mode === 'review' && <QuestionReviewPanel onReviewed={() => onQuestionsAdded()} />}
 
           {statusMsg && (
-            <div className="flex items-center gap-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-200">
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-200"
+            >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{statusMsg}</span>
             </div>
           )}
 
           {errorMsg && (
-            <div className="rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+            <div
+              id="pdf-error-message"
+              role="alert"
+              aria-live="assertive"
+              className="rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-700 dark:text-red-300"
+            >
               {errorMsg}
             </div>
           )}
@@ -1165,7 +1281,7 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                       Ou cole o link do PDF
                     </label>
                     <span className="text-xs text-slate-500 dark:text-slate-400">
-                      Qualquer endereço público. O conteúdo é analisado antes de extrair.
+                      Qualquer endereço público. Você pode analisar o link antes de extrair.
                     </span>
                   </div>
                   <div className="flex flex-col sm:flex-row gap-2">
@@ -1174,6 +1290,8 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                       type="url"
                       inputMode="url"
                       value={pdfUrl}
+                      aria-invalid={errorMsg ? true : undefined}
+                      aria-describedby={errorMsg ? 'pdf-error-message' : undefined}
                       onChange={(e) => {
                         setPdfUrl(e.target.value);
                         setUrlInspect(null);
@@ -1194,9 +1312,20 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                       )}
                       Analisar link
                     </button>
+                    <button
+                      type="button"
+                      onClick={addUrlToQueue}
+                      disabled={!pdfUrl.trim()}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Adicionar à fila
+                    </button>
                   </div>
                   {urlInspect && (
                     <div
+                      role="status"
+                      aria-live="polite"
                       className={`rounded-lg border p-3 text-xs ${
                         urlInspect.classification.isExam
                           ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
@@ -1224,80 +1353,153 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                 <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-8 cursor-pointer hover:border-blue-500 transition-colors">
                   <FileUp className="w-8 h-8 text-blue-600 dark:text-blue-400" />
                   <span className="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {selectedFiles.length > 0
-                      ? `${selectedFiles.length} PDF(s) selecionado(s): ${selectedFiles.map((file) => file.name).join(', ')}`
-                      : 'Ou envie um ou mais PDFs (até 15 MB por arquivo)'}
+                    Ou envie um ou mais PDFs (até 15 MB por arquivo)
                   </span>
                   <span className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Processamento em fila: cada arquivo é extraído por vez e as questões são somadas
-                    na mesma prévia
+                    Cada arquivo entra na fila com o próprio gabarito opcional
                   </span>
                   <input
                     type="file"
                     multiple
                     accept="application/pdf,.pdf"
                     className="hidden"
-                    onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
+                    onChange={(e) => {
+                      addFilesToQueue(Array.from(e.target.files || []));
+                      e.target.value = '';
+                    }}
                   />
                 </label>
 
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 sm:p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <label className="flex items-center gap-2.5 text-sm font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={hasAnswerKey}
-                        onChange={(e) => setHasAnswerKey(e.target.checked)}
-                        className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-                      />
-                      O material possui gabarito oficial
-                    </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      <FileCheck2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                      Provas na fila ({pdfQueue.length})
+                    </h3>
                     <span className="text-xs text-slate-500 dark:text-slate-400">
-                      Envie um PDF separado ou cole a sequência de respostas
+                      O gabarito é opcional e vale apenas para a prova do próprio cartão
                     </span>
                   </div>
 
-                  {hasAnswerKey && (
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 cursor-pointer hover:border-blue-500 transition-colors">
-                        <FileCheck2 className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-                        <span className="mt-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                          {answerKeyFile ? answerKeyFile.name : 'Selecionar PDF do gabarito'}
-                        </span>
-                        <span className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                          {answerKeyFile
-                            ? `${Math.round(answerKeyFile.size / 1024)} KB · clique para trocar`
-                            : 'Opcional · até 15 MB'}
-                        </span>
-                        <input
-                          type="file"
-                          accept="application/pdf,.pdf"
-                          className="hidden"
-                          onChange={(e) => setAnswerKeyFile(e.target.files?.[0] || null)}
-                        />
-                      </label>
-
-                      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2">
-                        <label
-                          htmlFor="answer-key-text"
-                          className="block text-xs font-semibold text-slate-600 dark:text-slate-300"
+                  {pdfQueue.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                      Nenhuma prova adicionada. Envie arquivos ou adicione um link acima.
+                    </p>
+                  ) : (
+                    <ul className="space-y-3">
+                      {pdfQueue.map((entry) => (
+                        <li
+                          key={entry.id}
+                          className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-3"
                         >
-                          Ou cole a sequência (ex.: 1-C 2-E 3-C)
-                        </label>
-                        <textarea
-                          id="answer-key-text"
-                          value={answerKeyText}
-                          onChange={(e) => setAnswerKeyText(e.target.value)}
-                          rows={3}
-                          placeholder="1-C, 2-E, 3-C, 4-E..."
-                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
-                        />
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          Aceito também como 01) C, 2. E etc. O gabarito é aplicado por número do
-                          item.
-                        </p>
-                      </div>
-                    </div>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                {entryLabel(entry)}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {entry.file
+                                  ? `Arquivo · ${Math.round(entry.file.size / 1024)} KB`
+                                  : 'Link público'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => removeQueueEntry(entry.id)}
+                              aria-label={`Remover ${entryLabel(entry)}`}
+                              className="rounded p-1 text-slate-500 hover:text-red-600 dark:hover:text-red-400"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,190px)_1fr] gap-2 sm:items-start">
+                            <div>
+                              <label
+                                htmlFor={`answer-key-mode-${entry.id}`}
+                                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                              >
+                                Gabarito desta prova
+                              </label>
+                              <select
+                                id={`answer-key-mode-${entry.id}`}
+                                value={entry.answerKeyMode}
+                                onChange={(e) =>
+                                  updateQueueEntry(entry.id, {
+                                    answerKeyMode: e.target.value as PdfQueueEntry['answerKeyMode'],
+                                    answerKeyFile: null,
+                                    answerKeyUrl: '',
+                                    answerKeyText: '',
+                                  })
+                                }
+                                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+                              >
+                                <option value="none">Sem gabarito (IA busca/infere)</option>
+                                <option value="file">PDF do gabarito</option>
+                                <option value="url">Link do gabarito</option>
+                                <option value="text">Sequência digitada</option>
+                              </select>
+                            </div>
+
+                            <div className="space-y-2">
+                              {entry.answerKeyMode === 'file' && (
+                                <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer hover:border-blue-500 transition-colors">
+                                  <FileCheck2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                                  <span className="truncate">
+                                    {entry.answerKeyFile
+                                      ? `${entry.answerKeyFile.name} · ${Math.round(entry.answerKeyFile.size / 1024)} KB`
+                                      : 'Selecionar PDF do gabarito (até 15 MB)'}
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept="application/pdf,.pdf"
+                                    className="hidden"
+                                    onChange={(e) =>
+                                      updateQueueEntry(entry.id, {
+                                        answerKeyFile: e.target.files?.[0] || null,
+                                      })
+                                    }
+                                  />
+                                </label>
+                              )}
+
+                              {entry.answerKeyMode === 'url' && (
+                                <input
+                                  type="url"
+                                  inputMode="url"
+                                  value={entry.answerKeyUrl}
+                                  onChange={(e) =>
+                                    updateQueueEntry(entry.id, { answerKeyUrl: e.target.value })
+                                  }
+                                  placeholder="https://www.banca.gov.br/gabarito.pdf"
+                                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                                />
+                              )}
+
+                              {entry.answerKeyMode === 'text' && (
+                                <div className="space-y-1">
+                                  <textarea
+                                    value={entry.answerKeyText}
+                                    onChange={(e) =>
+                                      updateQueueEntry(entry.id, {
+                                        answerKeyText: e.target.value,
+                                      })
+                                    }
+                                    rows={3}
+                                    placeholder="1-C, 2-E, 3-C, 4-E..."
+                                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                                  />
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                    Aceito também como 01) C, 2. E etc. O gabarito é aplicado por
+                                    número do item.
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
 
@@ -1310,13 +1512,17 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                   )}
                   <button
                     type="submit"
-                    disabled={extracting || selectedFiles.length === 0}
+                    disabled={extracting || (pdfQueue.length === 0 && !pdfUrl.trim())}
                     className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors cursor-pointer"
                   >
                     {extracting && <Loader2 className="w-4 h-4 animate-spin" />}
                     {extracting
                       ? 'Extraindo em fila...'
-                      : `Extrair Questões${selectedFiles.length > 1 ? ` (${selectedFiles.length} PDFs)` : ''}`}
+                      : `Extrair Questões${
+                          pdfQueue.length + (pdfUrl.trim() ? 1 : 0) > 1
+                            ? ` (${pdfQueue.length + (pdfUrl.trim() ? 1 : 0)} provas)`
+                            : ''
+                        }`}
                   </button>
                   {extracting && (
                     <button
@@ -1342,12 +1548,16 @@ export const PdfAndScraperView: React.FC<PdfAndScraperViewProps> = ({
                           className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
                             answerKeySource === 'provided'
                               ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                              : 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                              : answerKeySource === 'lookup'
+                                ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                                : 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
                           }`}
                         >
                           {answerKeySource === 'provided'
                             ? 'Gabarito oficial aplicado'
-                            : 'Gabarito inferido pela IA — revise'}
+                            : answerKeySource === 'lookup'
+                              ? 'Gabarito localizado automaticamente — confirme na curadoria'
+                              : 'Gabarito inferido pela IA — revise'}
                         </span>
                       )}
                     </div>

@@ -14,6 +14,7 @@ import {
   getProviderPreset,
   isAllowedBaseUrl,
   MAX_FALLBACK_ATTEMPTS,
+  MAX_PROVIDER_TIMEOUT_MS,
   PROVIDER_HALF_OPEN_AFTER_MS,
   PROVIDER_PRESETS_WITHOUT_KEY,
   PROVIDER_UNHEALTHY_FOR_MS,
@@ -140,6 +141,62 @@ export function orderAiProviders(providers: AiProviderItem[]): AiProviderItem[] 
       if (left.priority !== right.priority) return left.priority - right.priority;
       return left.slug.localeCompare(right.slug);
     });
+}
+
+/** Explica por que cada provedor cadastrado ficou fora da tentativa, sem expor chaves. */
+function describeSkippedProviders(
+  providers: AiProviderItem[],
+  application: string | null,
+  needsInlinePdf: boolean,
+): string[] {
+  const notes: string[] = [];
+  for (const provider of providers) {
+    if (!provider.enabled) {
+      notes.push(`${provider.slug}=desabilitado`);
+      continue;
+    }
+    if (!provider.configured) {
+      notes.push(`${provider.slug}=sem_chave`);
+      continue;
+    }
+    if (needsInlinePdf && provider.kind !== 'gemini') {
+      notes.push(`${provider.slug}=nao_aceita_pdf_inline`);
+      continue;
+    }
+    if (
+      application &&
+      provider.applications?.length &&
+      !provider.applications.includes(application)
+    ) {
+      notes.push(
+        `${provider.slug}=aplicacoes[${provider.applications.join('|')}]_sem_${application}`,
+      );
+    }
+  }
+  return notes;
+}
+
+function describeAttempts(attemptLog: AiGenerationAttempt[]): string {
+  if (attemptLog.length === 0) return 'nenhuma';
+  return attemptLog
+    .map((attempt) => {
+      const latency = attempt.latencyMs !== undefined ? `,${attempt.latencyMs}ms` : '';
+      const error = attempt.error ? `=${attempt.error}` : '';
+      return `${attempt.provider}:${attempt.outcome}${latency}${error}`;
+    })
+    .join('; ');
+}
+
+/** Log de falha total com seleção, timeouts e tentativas; nunca inclui chave. */
+function logRouterFailure(
+  context: string,
+  request: AiGenerationRequest,
+  attemptLog: AiGenerationAttempt[],
+  skipped: string[],
+): void {
+  console.error(
+    `ai/router: ${context} (application=${request.application ?? 'qualquer'}, timeoutChamada=${request.timeoutMs ?? 'padrao'}ms, tentativas=[${describeAttempts(attemptLog)}], fora_da_tentativa=[${skipped.join('; ') || 'nenhum'}]).`,
+  );
 }
 
 async function callGemini(
@@ -329,11 +386,19 @@ async function callProvider(
   const controller = new AbortController();
   const onCancel = () => controller.abort();
   request.signal?.addEventListener('abort', onCancel, { once: true });
-  const callTimeout = Math.min(
-    request.timeoutMs ?? Number.POSITIVE_INFINITY,
-    provider.timeoutMs || DEFAULT_TIMEOUT_MS,
-  );
-  const timeout = setTimeout(() => controller.abort(), callTimeout);
+  // O timeout declarado pela chamada vence o timeout padrão do provedor para
+  // operações internas em lote (extração de PDF): o admin configura o padrão do
+  // provedor, não um veto a um teto explícito maior. O teto global continua
+  // valendo. Sem declaração, o timeout do provedor é o limite.
+  const callTimeout =
+    request.timeoutMs !== undefined
+      ? Math.min(request.timeoutMs, MAX_PROVIDER_TIMEOUT_MS)
+      : provider.timeoutMs || DEFAULT_TIMEOUT_MS;
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, callTimeout);
   try {
     if (provider.kind === 'gemini') {
       return await callGemini(provider, apiKey as string, request, controller.signal);
@@ -350,6 +415,14 @@ async function callProvider(
   } catch (error) {
     if (request.signal?.aborted || error instanceof AiRequestCancelledError) {
       throw new AiRequestCancelledError();
+    }
+    // Timeout do próprio roteador é diferente de erro do provedor: registre os
+    // limites que produziram o aborto para diagnosticar lentidão sem ambiguidade.
+    if (timedOut) {
+      markProviderUnhealthy(provider.slug);
+      throw new Error(
+        `Timeout local de ${callTimeout} ms (provedor=${provider.timeoutMs || DEFAULT_TIMEOUT_MS} ms, chamada=${request.timeoutMs ?? 'padrão'} ms, tipo=${provider.kind}).`,
+      );
     }
     // Apenas falhas transitórias entram em quarentena: erro de configuração ou
     // de schema não melhora com tempo e não deve bloquear o provedor por minutos.
@@ -378,17 +451,19 @@ export async function generateWithFallback(
   if (request.signal?.aborted) throw new AiRequestCancelledError();
   clearExpiredUnhealthy();
   const needsInlinePdf = Boolean(request.parts?.some((part) => 'inlineData' in part));
-  let eligible = orderAiProviders(await resolveAiProviders()).filter(
+  const application = request.application ? String(request.application).toLowerCase() : null;
+  const allProviders = await resolveAiProviders();
+  const skipped = describeSkippedProviders(allProviders, application, needsInlinePdf);
+  let eligible = orderAiProviders(allProviders).filter(
     (provider) => !needsInlinePdf || provider.kind === 'gemini',
   );
   // Filtro por aplicação: respeita provedores que declaram aplicações específicas.
-  if (request.application) {
-    const app = String(request.application).toLowerCase();
+  if (application) {
     eligible = eligible.filter(
       (provider) =>
         !provider.applications ||
         provider.applications.length === 0 ||
-        provider.applications.includes(app),
+        provider.applications.includes(application),
     );
   }
   const attemptLog: AiGenerationAttempt[] = [];
@@ -413,6 +488,7 @@ export async function generateWithFallback(
     healthy.length > 0 ? healthy.slice(0, MAX_FALLBACK_ATTEMPTS) : halfOpen.slice(0, 1);
   if (providers.length === 0) {
     if (eligible.length === 0) {
+      logRouterFailure('nenhum provedor elegível', request, attemptLog, skipped);
       throw new Error(
         needsInlinePdf
           ? 'Nenhum provedor habilitado aceita PDF sem camada de texto; configure um provedor Gemini.'
@@ -422,6 +498,7 @@ export async function generateWithFallback(
     // Cancelamento tem prioridade sobre o fast-fail: o chamador precisa distinguir
     // "usuário desistiu" de "provedores indisponíveis" para não marcar falha falsa.
     if (request.signal?.aborted) throw new AiRequestCancelledError();
+    logRouterFailure('todos os provedores em quarentena', request, attemptLog, skipped);
     throw new AiRouterError(
       'Todos os provedores elegíveis estão temporariamente em quarentena após falhas recentes. Aguarde alguns minutos ou revise a configuração dos provedores.',
       attemptLog,
@@ -454,19 +531,21 @@ export async function generateWithFallback(
     } catch (error) {
       if (error instanceof AiRequestCancelledError) throw error;
       lastError = errorMessage(error);
+      const latencyMs = Date.now() - startedAt;
       attemptLog.push({
         provider: provider.slug,
         model: provider.model,
         outcome: 'failed',
         error: lastError,
-        latencyMs: Date.now() - startedAt,
+        latencyMs,
         retryable: isRetryableAiError(error),
       });
       console.error(
-        `ai/router: provedor ${provider.slug} (${provider.model}) falhou: ${lastError}`,
+        `ai/router: provedor ${provider.slug} (${provider.model}) falhou após ${latencyMs}ms: ${lastError}`,
       );
     }
   }
+  logRouterFailure('todos os provedores falharam', request, attemptLog, skipped);
   throw new AiRouterError(
     `Todos os provedores de IA falharam. Último erro: ${lastError}`,
     attemptLog,

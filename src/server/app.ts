@@ -20,6 +20,7 @@ import {
   generateQuestionTutorReply,
 } from './gemini.ts';
 import { securityHeaders } from './middleware/security-headers.ts';
+import { MAX_ANSWER_KEY_URL_BYTES } from './pdf/answer-key-lookup.ts';
 import { classifyExam } from './pdf/classify.ts';
 import { readPdfLayouts } from './pdf/reader.ts';
 import { downloadPdfFromUrl, PdfUrlError } from './pdf/url-download.ts';
@@ -229,6 +230,18 @@ export function createAppServer(): AppServerBundle {
         const answerKeyFile = uploaded?.answerKeyFile?.[0];
         if (answerKeyFile) validatePdfBuffer(answerKeyFile.buffer);
 
+        const answerKeyUrl = String(req.body?.answerKeyUrl || '').trim();
+        // O gabarito por URL vira o mesmo buffer do upload: não existe caminho
+        // paralelo de leitura nem de aplicação.
+        const answerKeyDownload =
+          !answerKeyFile && answerKeyUrl
+            ? await downloadPdfFromUrl(answerKeyUrl, abortController.signal, {
+                maxBytes: MAX_ANSWER_KEY_URL_BYTES,
+              })
+            : null;
+        const answerKeyBuffer = answerKeyFile?.buffer ?? answerKeyDownload?.buffer;
+        if (answerKeyBuffer) validatePdfBuffer(answerKeyBuffer);
+
         const title = sanitizePromptData(
           String(req.body?.title || '').trim() || pdfFile.originalname.replace(/\.pdf$/i, ''),
           300,
@@ -253,14 +266,17 @@ export function createAppServer(): AppServerBundle {
             subject,
             topic,
             answerKeyText: sanitizePromptData(String(req.body?.answerKeyText || ''), 8000),
-            answerKeyBuffer: answerKeyFile?.buffer,
+            answerKeyBuffer,
+            answerKeyLookup: !answerKeyBuffer,
           },
           abortController.signal,
         );
 
         res.json({
           fileName: pdfFile.originalname,
-          answerKeyFileName: answerKeyFile?.originalname || null,
+          answerKeyFileName:
+            answerKeyFile?.originalname ||
+            (answerKeyDownload ? fileNameFromUrl(answerKeyDownload.finalUrl) : null),
           title,
           board,
           career,

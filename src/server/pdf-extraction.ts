@@ -1,6 +1,10 @@
 import { PDFParse } from 'pdf-parse';
 import type { DetectedPdfMetadata } from '../types';
-import { type ParsedAnswerKey, parseAnswerKeyFromPages } from './pdf/answer-key.ts';
+import {
+  type ParsedAnswerKey,
+  parseAnswerKeyFromPages,
+  parseTextAnswerKey,
+} from './pdf/answer-key.ts';
 import { readPdfLayouts } from './pdf/reader.ts';
 import { canonicalQuestionKey } from './questions/curation.ts';
 
@@ -24,7 +28,6 @@ export interface AnswerKeyTarget {
 }
 
 const QUESTION_START = /(?:^|\n)\s*(?:\d{1,3}\s*[.)-]|quest(?:ã|a)o\s*\d{1,3}\b)/gi;
-const MAX_KEY_QUESTION = 500;
 
 /** Extrai o texto de cada página. PDFs sem camada de texto retornam lista vazia. */
 export async function extractPdfText(buffer: Buffer): Promise<PdfPageText[]> {
@@ -96,28 +99,6 @@ export function chunkPdfText(pages: PdfPageText[], maxChars = 24000): PdfTextChu
   return chunks;
 }
 
-/**
- * Lê sequências como "1-C", "02) E" ou "3 C" sem exigir um formato único.
- *
- * Só é usada quando o gabarito chega como texto digitado, ou quando o arquivo
- * não tem camada geométrica legível. Gabarito em PDF de banca passa por
- * `readAnswerKeyFromPdf`, que preserva o alinhamento das colunas da tabela —
- * ler a mesma tabela como texto corrido desloca as respostas em silêncio.
- */
-export function parseAnswerKey(rawText: string): Record<number, string> {
-  const key: Record<number, string> = {};
-  const source = (rawText || '').slice(0, 20000);
-  const pattern = /(?:^|[^\d])(\d{1,3})\s*[-.:)]?\s*([A-Ea-e])\b/g;
-
-  for (const match of source.matchAll(pattern)) {
-    const number = Number(match[1]);
-    const letter = match[2]?.toUpperCase();
-    if (number >= 1 && number <= MAX_KEY_QUESTION && letter) key[number] = letter;
-  }
-
-  return key;
-}
-
 export interface ReadAnswerKeyResult extends ParsedAnswerKey {
   /** Maior número de questão presente no gabarito. */
   total: number;
@@ -143,44 +124,22 @@ export async function readAnswerKeyFromPdf(
   }
 
   if (!parsed || Object.keys(parsed.key).length === 0) {
+    // Sem geometria não existe tabela: montar uma página sintética com x=0
+    // fazia todos os centros coincidirem e cada item receber a primeira
+    // resposta. O texto achatado é o único caminho honesto aqui.
     const pages = await extractPdfText(buffer).catch(() => [] as PdfPageText[]);
-    parsed = parseAnswerKeyFromPages([
-      {
-        page: 1,
-        width: 0,
-        height: 0,
-        columns: 1,
-        lines: [],
-        fullRows: pages
-          .flatMap((page) => page.text.split('\n'))
-          .map((text) => ({
-            text,
-            x: 0,
-            y: 0,
-            end: 0,
-            column: 0,
-            words: text
-              .split(/\s+/)
-              .filter(Boolean)
-              .map((word) => ({ text: word, x: 0, end: 0 })),
-          })),
-        text: pages.map((page) => page.text).join('\n'),
-      },
-    ]);
+    parsed = parseTextAnswerKey(pages.map((page) => page.text).join('\n'));
   }
 
-  const fromUser = parseAnswerKey(fallbackText);
-  const key = { ...parsed.key, ...fromUser };
-  const annulled = new Set<number>(parsed.annulled);
-  for (const [number, letter] of Object.entries(fromUser)) {
-    if (letter === 'X') annulled.add(Number(number));
-  }
+  const fromUser = parseTextAnswerKey(fallbackText);
+  const key = { ...parsed.key, ...fromUser.key };
+  const annulled = new Set<number>([...parsed.annulled, ...fromUser.annulled]);
 
   const numbers = Object.keys(key).map(Number);
   return {
     key,
     annulled: [...annulled].sort((left, right) => left - right),
-    source: parsed.source,
+    source: Object.keys(fromUser.key).length > 0 ? 'text' : parsed.source,
     total: numbers.length > 0 ? Math.max(...numbers) : 0,
   };
 }

@@ -80,6 +80,17 @@ function readPair(numberLine: PdfLine, answerLine: PdfLine): TableRow | undefine
 
   if (numberCells.length < 3 || answerCells.length < 3) return undefined;
 
+  // `width` ausente no `pdfjs-dist` vira `0` em `reader.ts`, o que colapsa
+  // todos os centros no mesmo ponto e faria cada número casar com a primeira
+  // resposta. Sem largura não há geometria: recusar é melhor que gravar "A"
+  // na tabela inteira.
+  if (numberCells.some((cell) => cell.end <= cell.x)) return undefined;
+  if (answerCells.some((cell) => cell.end <= cell.x)) return undefined;
+  const distinctCenters = new Set(
+    numberCells.map((cell) => Math.round(((cell.x + cell.end) / 2) * 10)),
+  );
+  if (distinctCenters.size !== numberCells.length) return undefined;
+
   // Pareamento por posição horizontal, não por índice: a linha de respostas
   // não traz célula para as colunas vazias de fim de tabela (que vêm como "0"
   // na linha de números), então casar por ordem deslocaria tudo.
@@ -125,9 +136,24 @@ function readPair(numberLine: PdfLine, answerLine: PdfLine): TableRow | undefine
 function parseTable(lines: PdfLine[]): ParsedAnswerKey | undefined {
   const key: Record<number, string> = {};
   const annulled = new Set<number>();
+  const declared = new Set<number>();
   let maxNumber: number | undefined;
   let pairs = 0;
   let misaligned = false;
+
+  // A faixa declarada é lida de **todas** as linhas de número, inclusive as
+  // que depois falham no pareamento. A checagem antiga media a cobertura só
+  // sobre as chaves já gravadas: uma faixa desalinhada desaparecia em silêncio
+  // e o restante era aplicado como se o gabarito estivesse completo.
+  for (const line of lines) {
+    const words = mergeDigitWords(line.words);
+    if (!NUMBER_LABEL.test(words[0]?.text ?? '')) continue;
+    for (const word of words.slice(1)) {
+      if (!/^\d{1,3}$/.test(word.text)) continue;
+      const value = Number(word.text);
+      if (Number.isInteger(value) && value >= 1 && value <= 999) declared.add(value);
+    }
+  }
 
   for (let index = 0; index < lines.length - 1; index += 1) {
     const current = lines[index];
@@ -162,15 +188,18 @@ function parseTable(lines: PdfLine[]): ParsedAnswerKey | undefined {
   if (pairs === 0 || misaligned) return undefined;
 
   // Uma tabela truncada é pior que nenhuma: aplicaria resposta parcial em
-  // silêncio. Exige faixa contígua com cobertura de 95%.
-  const numbers = Object.keys(key)
-    .map(Number)
-    .sort((left, right) => left - right);
-  const first = numbers[0];
-  const last = numbers[numbers.length - 1];
-  if (first === undefined || last === undefined) return undefined;
-  const expected = last - first + 1;
-  if (numbers.length < expected * 0.95) return undefined;
+  // silêncio. A faixa vai do menor ao maior número **declarado**, e cada item
+  // dessa faixa precisa estar na chave. Qualquer buraco invalida o resultado
+  // inteiro, em vez de devolver `source: 'table'` para um gabarito incompleto.
+  const declaredNumbers = [...declared].sort((left, right) => left - right);
+  const declaredFirst = declaredNumbers[0];
+  const declaredLast = declaredNumbers[declaredNumbers.length - 1];
+  if (declaredFirst === undefined || declaredLast === undefined) return undefined;
+  for (let number = declaredFirst; number <= declaredLast; number += 1) {
+    if (!key[number]) return undefined;
+  }
+  const numbers = Object.keys(key).map(Number);
+  if (numbers.length !== declaredLast - declaredFirst + 1) return undefined;
 
   return {
     key,

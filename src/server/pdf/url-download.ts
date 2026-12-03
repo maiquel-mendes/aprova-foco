@@ -31,8 +31,36 @@ export class PdfUrlError extends Error {
   }
 }
 
-const BLOCKED_HOSTNAMES = new Set(['localhost', 'localhost.localdomain', '0.0.0.0', '::1', '::']);
+const BLOCKED_HOSTNAMES = new Set(['localhost', 'localhost.localdomain', '::1', '::']);
 
+/**
+ * Extrai o IPv4 embutido num endereço `::ffff:0:0/96`.
+ *
+ * O `URL` do Node normaliza `[::ffff:127.0.0.1]` para a forma hexadecimal
+ * `[::ffff:7f00:1]`; aceitar só a forma pontilhada deixava passar SSRF para a
+ * rede interna. Cobre também a forma longa `0:0:0:0:0:ffff:7f00:1`.
+ */
+function mappedIpv4FromIpv6(lower: string): string | undefined {
+  const dotted = lower.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (dotted?.[1]) return dotted[1];
+
+  const halves = lower.split('::');
+  if (halves.length > 2) return undefined;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - left.length - right.length;
+  const groups = [...left, ...Array.from({ length: Math.max(0, missing) }, () => '0'), ...right];
+  if (groups.length !== 8) return undefined;
+  if (!groups.slice(0, 5).every((group) => /^0+$/.test(group))) return undefined;
+  if (!/^ffff$/i.test(groups[5] ?? '')) return undefined;
+
+  const high = Number.parseInt(groups[6] ?? '', 16);
+  const low = Number.parseInt(groups[7] ?? '', 16);
+  if (!Number.isFinite(high) || !Number.isFinite(low)) return undefined;
+  return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+}
+
+/** Bloqueia IP privado, reservado e qualquer IPv6 fora de `2000::/3`. */
 function isBlockedIp(address: string): boolean {
   const version = isIP(address);
   if (version === 4) {
@@ -53,9 +81,11 @@ function isBlockedIp(address: string): boolean {
     if (lower === '::1' || lower === '::') return true;
     if (/^f[cd][0-9a-f]{2}:/.test(lower)) return true; // unique local
     if (/^fe[89ab][0-9a-f]:/.test(lower)) return true; // link local
-    // IPv4 mapeado em IPv6.
-    const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped?.[1]) return isBlockedIp(mapped[1]);
+    const mapped = mappedIpv4FromIpv6(lower);
+    if (mapped) return isBlockedIp(mapped);
+    // Política padrão: só IPv6 global unicast (`2000::/3`) é público.
+    const firstGroup = Number.parseInt(lower.split(':')[0] ?? '0', 16);
+    if (!Number.isFinite(firstGroup) || firstGroup < 0x2000 || firstGroup > 0x3fff) return true;
     return false;
   }
   return false;
@@ -142,20 +172,37 @@ function isPdfContentType(value: string | null): boolean {
   );
 }
 
-/** Lê o corpo em stream, respeitando teto e timeout ocioso. */
-async function readBody(response: Response, signal?: AbortSignal): Promise<Buffer> {
+function limitLabel(maxBytes: number): string {
+  const mb = maxBytes / 1024 / 1024;
+  return Number.isInteger(mb) ? `${mb} MB` : `${mb.toFixed(1)} MB`;
+}
+
+/**
+ * Lê o corpo em stream, respeitando teto e timeout ocioso.
+ *
+ * O `controller` é o mesmo da conexão: no timeout ocioso ele é abortado e o
+ * leitor é cancelado explicitamente. Sem isso, o `Promise.race` abandonava a
+ * leitura pendente e deixava o socket aberto (e até 30 MB retidos por
+ * requisição lenta).
+ */
+async function readBody(
+  response: Response,
+  signal: AbortSignal | undefined,
+  maxBytes: number,
+  controller: AbortController,
+): Promise<Buffer> {
   const declared = Number(response.headers.get('content-length') ?? '');
-  if (Number.isFinite(declared) && declared > MAX_URL_PDF_BYTES) {
+  if (Number.isFinite(declared) && declared > maxBytes) {
     throw new PdfUrlError(
-      `O arquivo tem ${(declared / 1024 / 1024).toFixed(1)} MB e excede o limite de 30 MB.`,
+      `O arquivo tem ${(declared / 1024 / 1024).toFixed(1)} MB e excede o limite de ${limitLabel(maxBytes)}.`,
     );
   }
 
   const body = response.body;
   if (!body) {
     const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > MAX_URL_PDF_BYTES) {
-      throw new PdfUrlError('O arquivo excede o limite de 30 MB.');
+    if (buffer.length > maxBytes) {
+      throw new PdfUrlError(`O arquivo excede o limite de ${limitLabel(maxBytes)}.`);
     }
     return buffer;
   }
@@ -163,27 +210,32 @@ async function readBody(response: Response, signal?: AbortSignal): Promise<Buffe
   const reader = body.getReader();
   const chunks: Buffer[] = [];
   let total = 0;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
   try {
     for (;;) {
       if (signal?.aborted) throw new PdfUrlError('Download cancelado.');
       const idle = new Promise<never>((_, reject) => {
-        const timer = setTimeout(() => {
+        idleTimer = setTimeout(() => {
+          controller.abort();
           reject(new PdfUrlError('O servidor demorou demais para enviar o arquivo.'));
         }, READ_IDLE_TIMEOUT_MS);
         // Não mantém o processo vivo só por causa do temporizador.
-        if (typeof timer === 'object' && 'unref' in timer) timer.unref();
+        if (typeof idleTimer === 'object' && 'unref' in idleTimer) idleTimer.unref();
       });
-      const { done, value } = await Promise.race([reader.read(), idle]);
+      const { done, value } = await Promise.race([reader.read(), idle]).finally(() => {
+        if (idleTimer) clearTimeout(idleTimer);
+      });
       if (done) break;
       if (!value) continue;
       total += value.byteLength;
-      if (total > MAX_URL_PDF_BYTES) {
-        throw new PdfUrlError('O arquivo excede o limite de 30 MB.');
+      if (total > maxBytes) {
+        throw new PdfUrlError(`O arquivo excede o limite de ${limitLabel(maxBytes)}.`);
       }
       chunks.push(Buffer.from(value));
     }
   } finally {
+    await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 
@@ -197,6 +249,11 @@ export interface DownloadedPdf {
   contentType: string | null;
 }
 
+export interface DownloadPdfOptions {
+  /** Teto do corpo. O padrão é `MAX_URL_PDF_BYTES` e valores maiores são limitados a ele. */
+  maxBytes?: number;
+}
+
 /**
  * Baixa um PDF de uma URL pública. `HEAD` não é usado: parte dos servidores de
  * banca responde erro de protocolo a ele, e recusar por isso derrubaria links
@@ -205,7 +262,13 @@ export interface DownloadedPdf {
 export async function downloadPdfFromUrl(
   rawUrl: string,
   signal?: AbortSignal,
+  options: DownloadPdfOptions = {},
 ): Promise<DownloadedPdf> {
+  const requestedBytes = options.maxBytes ?? MAX_URL_PDF_BYTES;
+  const maxBytes = Math.max(
+    1,
+    Math.min(MAX_URL_PDF_BYTES, Math.round(Number(requestedBytes) || MAX_URL_PDF_BYTES)),
+  );
   let current = validatePdfUrl(rawUrl);
   // Um `AbortSignal` já abortado não dispara o listener registrado abaixo, que
   // só reage a eventos futuros: sem esta checagem a requisição partiria mesmo
@@ -235,20 +298,23 @@ export async function downloadPdfFromUrl(
           accept: 'application/pdf,application/octet-stream;q=0.9,*/*;q=0.5',
         },
       });
-    } catch (error) {
+    } catch {
+      signal?.removeEventListener('abort', onAbort);
       if (signal?.aborted) throw new PdfUrlError('Download cancelado.');
       const timedOut = controller.signal.aborted;
+      // Não repassa texto do `undici` (host/porta da rede interna) ao cliente.
       throw new PdfUrlError(
         timedOut
           ? 'O servidor não respondeu a tempo.'
-          : `Não foi possível baixar o arquivo${error instanceof Error ? `: ${error.message}` : '.'}`,
+          : 'Não foi possível baixar o arquivo. Confira o link e tente novamente.',
       );
     } finally {
       clearTimeout(connectTimer);
-      signal?.removeEventListener('abort', onAbort);
     }
 
     if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => {});
+      signal?.removeEventListener('abort', onAbort);
       const location = response.headers.get('location');
       if (!location) throw new PdfUrlError('O link redirecionou sem informar o destino.');
       const next = validatePdfUrl(new URL(location, current).toString());
@@ -258,6 +324,8 @@ export async function downloadPdfFromUrl(
     }
 
     if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      signal?.removeEventListener('abort', onAbort);
       throw new PdfUrlError(
         response.status === 404
           ? 'O arquivo não foi encontrado no link informado (404).'
@@ -267,13 +335,27 @@ export async function downloadPdfFromUrl(
 
     const contentType = response.headers.get('content-type');
     if (!isPdfContentType(contentType)) {
+      await response.body?.cancel().catch(() => {});
+      signal?.removeEventListener('abort', onAbort);
       // Página de erro e tela de login costumam vir como text/html com 200.
       throw new PdfUrlError(
         `O link não devolve um PDF (recebido: ${contentType ?? 'sem content-type'}). Confira se o endereço aponta para o arquivo.`,
       );
     }
 
-    const buffer = await readBody(response, signal);
+    let buffer: Buffer;
+    try {
+      buffer = await readBody(response, signal, maxBytes, controller);
+    } catch (error) {
+      if (signal?.aborted) throw new PdfUrlError('Download cancelado.');
+      if (controller.signal.aborted && !(error instanceof PdfUrlError)) {
+        throw new PdfUrlError('O servidor demorou demais para enviar o arquivo.');
+      }
+      throw error;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
+
     try {
       validatePdfBuffer(buffer);
     } catch (error) {

@@ -60,6 +60,9 @@ describe('validatePdfUrl', () => {
       '172.16.5.5',
       '169.254.169.254',
       '[::1]',
+      '[::ffff:127.0.0.1]',
+      '[::ffff:7f00:1]',
+      '[::ffff:a9fe:a9fe]',
       'servidor.local',
     ]) {
       expect(() => validatePdfUrl(`http://${host}/prova.pdf`), host).toThrow(PdfUrlError);
@@ -143,6 +146,15 @@ describe('downloadPdfFromUrl', () => {
     );
 
     await expect(downloadPdfFromUrl('https://example.com/grande.pdf')).rejects.toThrow(/30 MB/);
+  });
+
+  it('respeita teto menor informado pelo chamador', async () => {
+    const padded = Buffer.from(`%PDF-1.4\n${'x'.repeat(400)}\n%%EOF\n`, 'latin1');
+    fetchMock.mockResolvedValue(pdfResponse(padded));
+
+    await expect(
+      downloadPdfFromUrl('https://example.com/gabarito.pdf', undefined, { maxBytes: 64 }),
+    ).rejects.toThrow(/excede o limite/);
   });
 
   it('desiste depois de redirects demais', async () => {
