@@ -143,11 +143,13 @@ export interface QuestionFilters {
   search?: string;
   limitCount?: number;
   /** Cursor opaco da página anterior; ausente = primeira página. */
-  cursor?: string;
+  cursor?: string | undefined;
   /** `false` evita o COUNT(*) em cada página (padrão: true, compatibilidade). */
   includeTotal?: boolean;
   /** Papel de quem consulta: editor/admin também vê rascunhos. */
   viewerRole?: UserRole;
+  /** Ordenação da lista: newest | oldest | difficulty. */
+  orderBy?: string | undefined;
 }
 
 /** Valores distintos existentes no banco para preencher os <select> de filtro. */

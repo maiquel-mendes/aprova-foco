@@ -289,6 +289,7 @@ export function createV1Router(): Router {
       if (req.query.search) filters.search = String(req.query.search);
       if (req.query.limit) filters.limitCount = Number(req.query.limit);
       if (req.query.cursor) filters.cursor = String(req.query.cursor);
+      if (req.query.orderBy) filters.orderBy = String(req.query.orderBy);
       filters.includeTotal = req.query.includeTotal !== '0';
       if (req.user!.role) filters.viewerRole = req.user!.role;
 
