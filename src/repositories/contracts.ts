@@ -150,6 +150,21 @@ export interface QuestionFilters {
   viewerRole?: UserRole;
 }
 
+/** Valores distintos existentes no banco para preencher os <select> de filtro. */
+export interface FilterOptions {
+  boards: string[];
+  careers: string[];
+  subjects: string[];
+  topics: string[];
+  difficulties: string[];
+  sourceTypes: string[];
+  origins: string[];
+  sourceKinds: string[];
+  statuses: string[];
+  questionTypes: string[];
+  years: number[];
+}
+
 export interface QuestionMutationPayload {
   board: string;
   career: string;
@@ -197,6 +212,8 @@ export interface IQuestionRepository
   }>;
   /** Apaga a resposta visível para refazer como treino, preservando histórico e XP. */
   resetAnswer(questionId: string): Promise<{ ok: true }>;
+  /** Retorna os valores distintos existentes no banco para preencher os <select> de filtro. */
+  listFilterOptions(): Promise<FilterOptions>;
 }
 
 /** Contadores opcionais da coleta, persistidos no resumo do job/lote. */

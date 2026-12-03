@@ -3,7 +3,7 @@ import type React from 'react';
 import { useEffect, useId, useState } from 'react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { getRepositories } from '../repositories';
-import type { QuestionMutationPayload } from '../repositories/contracts';
+import type { FilterOptions, QuestionMutationPayload } from '../repositories/contracts';
 import type { QuestionItem, QuestionOption } from '../types';
 
 export interface QuestionFormInitial {
@@ -33,21 +33,6 @@ interface QuestionFormModalProps {
   hideImportMetadata?: boolean;
   onSaveDraft?: (payload: QuestionMutationPayload) => void;
 }
-
-const BOARDS = ['FGV', 'Cebraspe', 'FCC', 'Vunesp', 'Cesgranrio'];
-const CAREERS = ['Tribunais', 'Fiscal', 'Administrativo', 'Policial', 'Bancos', 'TI'];
-const SUBJECTS = [
-  'Direito Constitucional',
-  'Direito Administrativo',
-  'Língua Portuguesa',
-  'Raciocínio Lógico',
-  'Direito Tributário',
-  'Direito Penal',
-  'Processo Penal',
-  'Conhecimentos Bancários',
-  'Informática e TI',
-  'Contabilidade Pública',
-];
 
 const DEFAULT_MC_OPTIONS: QuestionOption[] = [
   { key: 'A', text: '' },
@@ -90,6 +75,15 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
   const [commentary, setCommentary] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [filterOptions, setFilterOptions] = useState<FilterOptions | null>(null);
+  const repos = getRepositories();
+
+  useEffect(() => {
+    repos.questions
+      .listFilterOptions()
+      .then(setFilterOptions)
+      .catch(() => {});
+  }, [repos]);
 
   useEffect(() => {
     if (!open) return;
@@ -288,7 +282,10 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
                     onChange={(e) => setBoard(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
                   >
-                    {BOARDS.map((b) => (
+                    <option key="FGV" value="FGV">
+                      FGV
+                    </option>
+                    {(filterOptions?.boards || []).map((b) => (
                       <option key={b} value={b}>
                         {b}
                       </option>
@@ -305,7 +302,10 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
                     onChange={(e) => setCareer(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
                   >
-                    {CAREERS.map((c) => (
+                    <option key="Tribunais" value="Tribunais">
+                      Tribunais
+                    </option>
+                    {(filterOptions?.careers || []).map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>
@@ -324,7 +324,10 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
                 onChange={(e) => setSubject(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
               >
-                {SUBJECTS.map((s) => (
+                <option key="Direito Constitucional" value="Direito Constitucional">
+                  Direito Constitucional
+                </option>
+                {(filterOptions?.subjects || []).map((s) => (
                   <option key={s} value={s}>
                     {s}
                   </option>
@@ -411,9 +414,14 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({
                 onChange={(e) => setDifficulty(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
               >
-                <option value="Fácil">Fácil</option>
-                <option value="Média">Média</option>
-                <option value="Difícil">Difícil</option>
+                <option key="Fácil" value="Fácil">
+                  Fácil
+                </option>
+                {(filterOptions?.difficulties || []).map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
               </select>
             </div>
           </div>

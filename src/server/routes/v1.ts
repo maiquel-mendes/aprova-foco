@@ -312,6 +312,15 @@ export function createV1Router(): Router {
     }
   });
 
+  router.get('/questions/filter-options', requireAuth, async (_req, res) => {
+    try {
+      const options = await repos.questions.listFilterOptions();
+      res.json(options);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Erro ao carregar opções de filtro.' });
+    }
+  });
+
   router.get(
     '/questions/review-queue',
     requireAuth,

@@ -19,6 +19,7 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { apiFetch } from '../lib/api';
 import { loadOfflineQuestions, queueOfflineAttempt, saveOfflineQuestions } from '../lib/offlineDb';
 import { getRepositories } from '../repositories';
+import type { FilterOptions } from '../repositories/contracts';
 import type { QuestionItem, UserProfile } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 import { QuestionFormModal } from './QuestionFormModal';
@@ -31,23 +32,6 @@ interface QuestionBankViewProps {
   onOpenForumForQuestion: (question: QuestionItem) => void;
   onQuestionsMutated?: () => void;
 }
-
-const BOARDS = ['Todas', 'Cebraspe', 'FGV', 'FCC', 'Vunesp', 'Cesgranrio'];
-const CAREERS = ['Todas', 'Tribunais', 'Fiscal', 'Administrativo', 'Policial', 'Bancos', 'TI'];
-const SUBJECTS = [
-  'Todas',
-  'Direito Constitucional',
-  'Direito Administrativo',
-  'Língua Portuguesa',
-  'Raciocínio Lógico',
-  'Direito Tributário',
-  'Direito Penal',
-  'Processo Penal',
-  'Conhecimentos Bancários',
-  'Informática e TI',
-  'Contabilidade Pública',
-];
-const DIFFICULTIES = ['Todas', 'Fácil', 'Média', 'Difícil'];
 
 export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   currentUser,
@@ -77,6 +61,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   const [sourceType, setSourceType] = useState('Todos');
   const [statusFilter, setStatusFilter] = useState('all');
 
+  const [filterOptions, setFilterOptions] = useState<FilterOptions | null>(null);
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
   const [eliminatedMap, setEliminatedMap] = useState<Record<string, boolean>>({});
   const [bookmarkedIds, setBookmarkedIds] = useState<Record<string, boolean>>({});
@@ -171,6 +156,19 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     }, 180);
     return () => clearTimeout(timer);
   }, [fetchQuestions]);
+
+  useEffect(() => {
+    let cancelled = false;
+    repos.questions
+      .listFilterOptions()
+      .then((options) => {
+        if (!cancelled) setFilterOptions(options);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [repos]);
 
   const handleDownloadOfflinePack = async () => {
     setDownloadingOffline(true);
@@ -474,7 +472,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
             aria-label="Filtrar por banca"
             className="md:col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-800 dark:text-slate-100"
           >
-            {BOARDS.map((b) => (
+            <option key="Todas" value="Todas">
+              Banca: Todas
+            </option>
+            {(filterOptions?.boards || []).map((b) => (
               <option key={b} value={b}>
                 Banca: {b}
               </option>
@@ -487,7 +488,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
             aria-label="Filtrar por carreira"
             className="md:col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-800 dark:text-slate-100"
           >
-            {CAREERS.map((c) => (
+            <option key="Todas" value="Todas">
+              Carreira: Todas
+            </option>
+            {(filterOptions?.careers || []).map((c) => (
               <option key={c} value={c}>
                 Carreira: {c}
               </option>
@@ -500,7 +504,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
             aria-label="Filtrar por dificuldade"
             className="md:col-span-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-800 dark:text-slate-100"
           >
-            {DIFFICULTIES.map((d) => (
+            <option key="Todas" value="Todas">
+              Dificuldade: Todas
+            </option>
+            {(filterOptions?.difficulties || []).map((d) => (
               <option key={d} value={d}>
                 Dificuldade: {d}
               </option>
@@ -516,7 +523,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
               aria-label="Filtrar por disciplina"
               className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-800 dark:text-slate-100"
             >
-              {SUBJECTS.map((s) => (
+              <option key="Todas" value="Todas">
+                Disciplina: Todas
+              </option>
+              {(filterOptions?.subjects || []).map((s) => (
                 <option key={s} value={s}>
                   Disciplina: {s}
                 </option>
@@ -530,9 +540,11 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
               className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-800 dark:text-slate-100"
             >
               <option value="Todos">Origem: Todas</option>
-              <option value="curated">Acervo Base</option>
-              <option value="pdf_import">Importadas de PDF</option>
-              <option value="portal_scrape">Portais Oficiais</option>
+              {(filterOptions?.sourceTypes || []).map((t) => (
+                <option key={t} value={t}>
+                  Origem: {t}
+                </option>
+              ))}
             </select>
           </div>
 

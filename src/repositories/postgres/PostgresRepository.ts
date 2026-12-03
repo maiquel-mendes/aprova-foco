@@ -40,6 +40,7 @@ import type {
 import type {
   AuthSessionUser,
   BaseRepository,
+  FilterOptions,
   IAiProvidersRepository,
   IAppRepositories,
   ICommunityRepository,
@@ -248,6 +249,10 @@ export class PostgresQuestionRepository
   async fetchOfflinePack(): Promise<QuestionItem[]> {
     const res = await this.request<{ questions: QuestionItem[] }>('/api/v1/questions/offline-pack');
     return res.questions;
+  }
+
+  async listFilterOptions(): Promise<FilterOptions> {
+    return this.request<FilterOptions>('/api/v1/questions/filter-options');
   }
 
   submitAttempt(
