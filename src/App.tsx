@@ -8,15 +8,14 @@ import {
   Crown,
   FileText,
   LayoutDashboard,
-  LogOut,
   MessageSquare,
   Settings,
   Timer,
-  UserCircle2,
 } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AiSettingsView } from './components/AiSettingsView';
+import { AppHeader } from './components/AppHeader';
 import { CommunityView } from './components/CommunityView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -26,6 +25,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PdfAndScraperView } from './components/PdfAndScraperView';
 import { ProfileView } from './components/ProfileView';
 import { QuestionBankView } from './components/QuestionBankView';
+import { SideNav } from './components/SideNav';
 import { SignInScreen } from './components/SignInScreen';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { getPendingAttempts, loadOfflineQuestions, removePendingAttempt } from './lib/offlineDb';
@@ -57,6 +57,7 @@ function AppShell() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
 
   const [section, setSection] = useState<ActiveSection>('questions');
+  const [isNavCollapsed, setIsNavCollapsed] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [profiles, setProfiles] = useState<StudyGoalProfile[]>([]);
   const [achievements, setAchievements] = useState<AchievementBadge[]>([]);
@@ -67,8 +68,6 @@ function AppShell() {
   });
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const accountTriggerRef = useRef<HTMLButtonElement>(null);
-  const [profileFocus, setProfileFocus] = useState<'subscription' | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [linkedForumQuestion, setLinkedForumQuestion] = useState<QuestionItem | null>(null);
   const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
@@ -187,12 +186,6 @@ function AppShell() {
 
   const goToSection = (next: ActiveSection) => setSection(next);
 
-  const openProfile = (focus: 'subscription' | null = null) => {
-    setProfileFocus(focus);
-    setSection('profile');
-    setUserMenuOpen(false);
-  };
-
   const handleSignOut = async () => {
     setUserMenuOpen(false);
     await authProvider.signOut();
@@ -204,7 +197,6 @@ function AppShell() {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setUserMenuOpen(false);
-        accountTriggerRef.current?.focus();
       }
     };
     const handlePointerDown = (event: MouseEvent) => {
@@ -276,12 +268,6 @@ function AppShell() {
   }
 
   const activeProfile = profiles.find((p) => p.isActive) || profiles[0] || null;
-  const userInitials = (userProfile.displayName || userProfile.email || 'AF')
-    .split(/[\s@]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join('');
 
   const navItems: {
     id: ActiveSection;
@@ -318,111 +304,35 @@ function AppShell() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 pb-20 lg:pb-10">
-      {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-          <button
-            type="button"
-            onClick={() => goToSection('questions')}
-            className="text-lg font-bold tracking-tight font-display text-slate-900 dark:text-white whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            AprovaFoco
-          </button>
+      {/* Sidebar lateral (desktop) — ocultada no mobile */}
+      <SideNav
+        userProfile={userProfile}
+        section={section}
+        isCollapsed={isNavCollapsed}
+        onToggleCollapse={() => setIsNavCollapsed((open) => !open)}
+        onSelect={(id) => {
+          if (id === 'signout') {
+            void handleSignOut();
+          } else {
+            goToSection(id as ActiveSection);
+          }
+          setUserMenuOpen(false);
+        }}
+      />
 
-          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => goToSection(item.id)}
-                aria-current={section === item.id ? 'page' : undefined}
-                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  section === item.id
-                    ? 'border-blue-600 text-slate-900 dark:text-white font-semibold'
-                    : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
-
-          <div className="relative shrink-0" data-account-menu>
-            <button
-              ref={accountTriggerRef}
-              type="button"
-              onClick={() => setUserMenuOpen((open) => !open)}
-              aria-expanded={userMenuOpen}
-              aria-controls="account-menu"
-              aria-label="Abrir menu da conta"
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-[11px] font-bold text-white">
-                {userInitials || 'AF'}
-              </span>
-              <span className="hidden text-xs font-semibold text-slate-700 dark:text-slate-200 sm:block">
-                {userProfile.displayName || 'Minha conta'}
-              </span>
-            </button>
-
-            {userMenuOpen && (
-              <div
-                id="account-menu"
-                className="absolute right-0 top-full z-40 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/5"
-              >
-                <div className="border-b border-slate-100 dark:border-slate-800 px-4 py-3">
-                  <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    {userProfile.displayName || 'Estudante'}
-                  </p>
-                  <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                    {userProfile.email} · Nível {userProfile.level} · {userProfile.xp} XP
-                  </p>
-                </div>
-                <div className="p-1.5">
-                  <button
-                    type="button"
-                    data-account-menuitem
-                    onClick={() => openProfile('subscription')}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <Crown className="w-4 h-4 text-amber-500" /> Assinatura
-                  </button>
-                  <button
-                    type="button"
-                    data-account-menuitem
-                    onClick={() => openProfile()}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <UserCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400" /> Perfil
-                  </button>
-                  <button
-                    type="button"
-                    data-account-menuitem
-                    onClick={() => {
-                      goToSection('dashboard');
-                      setUserMenuOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <LayoutDashboard className="w-4 h-4 text-slate-500 dark:text-slate-400" />{' '}
-                    Painel
-                  </button>
-                </div>
-                <div className="border-t border-slate-100 dark:border-slate-800 p-1.5">
-                  <button
-                    type="button"
-                    data-account-menuitem
-                    onClick={() => void handleSignOut()}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
-                  >
-                    <LogOut className="w-4 h-4" /> Sair
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
+      {/* Top bar com navegação principal e menu da conta */}
+      <AppHeader
+        userProfile={userProfile}
+        userRole={userRole}
+        section={section}
+        onSelect={(id) => {
+          goToSection(id as ActiveSection);
+          setUserMenuOpen(false);
+        }}
+        userMenuOpen={userMenuOpen}
+        onToggleUserMenu={() => setUserMenuOpen((open) => !open)}
+        onSignOut={handleSignOut}
+      />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {section === 'questions' && (
@@ -495,7 +405,6 @@ function AppShell() {
             profiles={profiles}
             theme={theme}
             achievements={achievements}
-            focus={profileFocus}
             onToggleTheme={handleToggleTheme}
             onUserUpdated={setUserProfile}
             onProfilesChanged={loadAccountState}
