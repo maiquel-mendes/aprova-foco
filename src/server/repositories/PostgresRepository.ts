@@ -57,6 +57,7 @@ import {
   pgListAdminUsers,
   pgListAiProviders,
   pgListChatMessages,
+  pgListFilterOptions,
   pgListForumPosts,
   pgListMockExamsAndRankings,
   pgListPdfImports,
@@ -220,6 +221,10 @@ export class PostgresQuestionRepository extends PostgresRepository<
 
   fetchOfflinePack() {
     return pgFetchOfflinePack();
+  }
+
+  listFilterOptions() {
+    return pgListFilterOptions();
   }
 
   submitAttempt(

@@ -15,6 +15,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import type { FilterOptions } from '../../repositories/contracts.ts';
 import type {
   AchievementBadge,
   AdminUserItem,
@@ -72,6 +73,15 @@ import {
 import { ensurePostgresSeeded } from '../db/seed.ts';
 import { evaluateAchievements } from '../gamification/evaluator.ts';
 import { pgListPinnedAchievements } from '../gamification/service.ts';
+import {
+  collapseSpaces,
+  normalizeBoard,
+  normalizeCareer,
+  normalizeDifficulty,
+  normalizeQuestionFields,
+  normalizeQuestionType,
+  normalizeSubject,
+} from '../normalization.ts';
 import {
   buildQuestionWarnings,
   canonicalQuestionKey,
@@ -836,6 +846,54 @@ export async function pgFetchOfflinePack(limitCount = 100): Promise<QuestionItem
   return rows.map((r) => mapQuestion(r, null));
 }
 
+export async function pgListFilterOptions(): Promise<FilterOptions> {
+  const db = getPgDb();
+  const base = eq(questionsTable.status, 'approved');
+
+  const distinct = async (col: any) =>
+    db.select({ value: col }).from(questionsTable).where(base).groupBy(col).orderBy(asc(col));
+
+  const [
+    boards,
+    careers,
+    subjects,
+    topics,
+    difficulties,
+    sourceTypes,
+    origins,
+    sourceKinds,
+    statuses,
+    questionTypes,
+    years,
+  ] = await Promise.all([
+    distinct(questionsTable.board),
+    distinct(questionsTable.career),
+    distinct(questionsTable.subject),
+    distinct(questionsTable.topic),
+    distinct(questionsTable.difficulty),
+    distinct(questionsTable.sourceType),
+    distinct(questionsTable.origin),
+    distinct(questionsTable.sourceKind),
+    distinct(questionsTable.status),
+    distinct(questionsTable.questionType),
+    distinct(questionsTable.year),
+  ]);
+
+  return {
+    boards: boards.map((r) => String(r.value)).filter(Boolean),
+    careers: careers.map((r) => String(r.value)).filter(Boolean),
+    subjects: subjects.map((r) => String(r.value)).filter(Boolean),
+    topics: topics.map((r) => String(r.value)).filter(Boolean),
+    difficulties: difficulties.map((r) => String(r.value)).filter(Boolean),
+    sourceTypes: sourceTypes.map((r) => String(r.value)).filter(Boolean),
+    origins: origins.map((r) => String(r.value)).filter(Boolean),
+    sourceKinds: sourceKinds.map((r) => String(r.value)).filter(Boolean),
+    statuses: statuses.map((r) => String(r.value)).filter(Boolean),
+    questionTypes: questionTypes.map((r) => String(r.value)).filter(Boolean),
+    years: years.map((r) => Number(r.value)).filter(Boolean),
+  };
+}
+
 export async function pgCreateManualQuestion(
   userId: string,
   payload: {
@@ -858,21 +916,28 @@ export async function pgCreateManualQuestion(
   const stamp = Date.now().toString().slice(-6);
   const code = `MAN-${cleanBoard.slice(0, 3).toUpperCase()}-${stamp}`;
 
+  const normalized = normalizeQuestionFields({
+    board: payload.board,
+    career: payload.career,
+    subject: payload.subject,
+    topic: payload.topic,
+    organ: payload.organ,
+    difficulty: payload.difficulty,
+    questionType: payload.questionType,
+  });
+
   const [created] = await db
     .insert(questionsTable)
     .values({
       code,
-      board: cleanBoard,
-      career: clampStr(payload.career, 'Tribunais', 2, 60),
-      subject: clampStr(payload.subject, 'Direito Constitucional', 2, 80),
-      topic: clampStr(payload.topic, 'Tópico Geral', 2, 140),
-      organ: clampStr(payload.organ, 'Órgão Público', 2, 100),
+      board: clampStr(normalized.board, 'FGV', 2, 40),
+      career: clampStr(normalized.career, 'Tribunais', 2, 60),
+      subject: clampStr(normalized.subject, 'Direito Constitucional', 2, 80),
+      topic: clampStr(normalized.topic, 'Tópico Geral', 2, 140),
+      organ: clampStr(normalized.organ, 'Órgão Público', 2, 100),
       year: Math.max(1990, Math.min(2035, Math.round(Number(payload.year) || 2025))),
-      difficulty:
-        payload.difficulty === 'Fácil' || payload.difficulty === 'Difícil'
-          ? payload.difficulty
-          : 'Média',
-      questionType: payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+      difficulty: normalized.difficulty,
+      questionType: normalized.questionType,
       statement: clampStr(payload.statement, 'Enunciado da questão.', 10, 5000),
       optionsJson: payload.optionsJson.slice(0, 5),
       correctOption: clampStr(payload.correctOption.toUpperCase(), 'A', 1, 5),
@@ -951,17 +1016,14 @@ export async function pgUpdateQuestion(
         ...invalidation,
         canonicalKey: canonicalQuestionKey(statement, optionsJson),
         version: sql`${questionsTable.version} + 1`,
-        board: clampStr(payload.board, 'FGV', 2, 40),
-        career: clampStr(payload.career, 'Tribunais', 2, 60),
-        subject: clampStr(payload.subject, 'Direito Constitucional', 2, 80),
-        topic: clampStr(payload.topic, 'Tópico Geral', 2, 140),
-        organ: clampStr(payload.organ, 'Órgão Público', 2, 100),
+        board: clampStr(normalizeBoard(payload.board), 'FGV', 2, 40),
+        career: clampStr(normalizeCareer(payload.career), 'Tribunais', 2, 60),
+        subject: clampStr(normalizeSubject(payload.subject), 'Direito Constitucional', 2, 80),
+        topic: clampStr(collapseSpaces(payload.topic), 'Tópico Geral', 2, 140),
+        organ: clampStr(collapseSpaces(payload.organ), 'Órgão Público', 2, 100),
         year: Math.max(1990, Math.min(2035, Math.round(Number(payload.year) || 2025))),
-        difficulty:
-          payload.difficulty === 'Fácil' || payload.difficulty === 'Difícil'
-            ? payload.difficulty
-            : 'Média',
-        questionType: payload.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+        difficulty: normalizeDifficulty(payload.difficulty),
+        questionType: normalizeQuestionType(payload.questionType),
         statement,
         optionsJson,
         correctOption,
@@ -1639,8 +1701,10 @@ export async function pgSaveScrapedQuestions(
   job: ScrapeJobHistory;
 }> {
   const db = getPgDb();
-  const cleanBoard = clampStr(payload.board, 'Cebraspe', 2, 40);
-  const cleanCareer = clampStr(payload.career, 'Tribunais', 2, 60);
+  const boardNormalized = normalizeBoard(payload.board);
+  const careerNormalized = normalizeCareer(payload.career);
+  const cleanBoard = clampStr(boardNormalized, 'Cebraspe', 2, 40);
+  const cleanCareer = clampStr(careerNormalized, 'Tribunais', 2, 60);
   const items = payload.questions.slice(0, 100);
   const stamp = Date.now().toString().slice(-6);
   const fileHash = sourceFileHash({
@@ -1676,13 +1740,12 @@ export async function pgSaveScrapedQuestions(
       code: `SCR-${cleanBoard.slice(0, 3).toUpperCase()}-${stamp}-${idx + 1}`,
       board: cleanBoard,
       career: cleanCareer,
-      subject: clampStr(item.subject, 'Conhecimentos Gerais', 2, 80),
-      topic: clampStr(item.topic, 'Edital Oficial', 2, 140),
-      organ: clampStr(item.organ, payload.sourceName, 2, 100),
+      subject: clampStr(normalizeSubject(item.subject), 'Conhecimentos Gerais', 2, 80),
+      topic: clampStr(collapseSpaces(item.topic), 'Edital Oficial', 2, 140),
+      organ: clampStr(collapseSpaces(item.organ), payload.sourceName, 2, 100),
       year: 2025,
-      difficulty:
-        item.difficulty === 'Fácil' || item.difficulty === 'Difícil' ? item.difficulty : 'Média',
-      questionType: item.questionType === 'true_false' ? 'true_false' : 'multiple_choice',
+      difficulty: normalizeDifficulty(item.difficulty),
+      questionType: normalizeQuestionType(item.questionType),
       statement: clampStr(item.statement, 'Enunciado coletado.', 10, 5000),
       optionsJson: validOpts,
       correctOption: clampStr(
