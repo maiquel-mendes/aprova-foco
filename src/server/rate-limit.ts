@@ -179,7 +179,7 @@ export const API_RATE_LIMIT_RULES: RateLimitRule[] = [
   },
   {
     name: 'ai-heavy',
-    matches: (path) => path.startsWith('/api/pdfs/extract') || path.startsWith('/api/ai/'),
+    matches: (path) => path.startsWith('/api/pdfs/') || path.startsWith('/api/ai/'),
     limit: 20,
     windowMs: 60_000,
   },

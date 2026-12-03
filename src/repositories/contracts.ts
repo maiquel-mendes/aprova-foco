@@ -234,6 +234,8 @@ export interface PdfImportCommitPayload {
     aiSuggestion?: string;
     /** Confiança da IA na resposta inferida, entre 0 e 1. */
     answerConfidence?: number;
+    /** Gabarito localizado automaticamente; entra como inferência para curadoria. */
+    answerKeyLookup?: boolean;
   }[];
   metrics?: CollectionMetrics | undefined;
 }

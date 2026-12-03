@@ -1320,6 +1320,7 @@ export async function pgCommitPdfQuestions(
       commentary: string;
       aiSuggestion?: string;
       answerConfidence?: number;
+      answerKeyLookup?: boolean;
     }[];
     metrics?:
       | {
@@ -1403,8 +1404,11 @@ export async function pgCommitPdfQuestions(
         5,
       );
       const answerKeyApplied = (item as { answerKeyApplied?: boolean }).answerKeyApplied === true;
+      const answerKeyLookup = item.answerKeyLookup === true;
       const divergence = checkAnswerKeyDivergence(item.aiSuggestion, correctOption);
-      const answerOrigin = answerKeyApplied ? 'answer_key' : 'ai_inferred';
+      // Gabarito localizado pela IA não é gabarito oficial: entra como
+      // inferência e só pontua depois da aprovação humana.
+      const answerOrigin = answerKeyApplied && !answerKeyLookup ? 'answer_key' : 'ai_inferred';
       const rawConfidence = item.answerConfidence;
       const answerConfidence =
         typeof rawConfidence === 'number' && Number.isFinite(rawConfidence)
@@ -1438,7 +1442,7 @@ export async function pgCommitPdfQuestions(
             : null,
         warnings: buildQuestionWarnings({
           hasAnswerKey: Boolean(payload.hasAnswerKey),
-          hasInferredAnswer: !answerKeyApplied,
+          hasInferredAnswer: !answerKeyApplied || answerKeyLookup,
           diverged: divergence.diverged,
           confidence: answerConfidence,
         }),

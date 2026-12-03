@@ -1,6 +1,10 @@
 import { Type } from '@google/genai';
 import type { DetectedPdfMetadata } from '../types';
+import { MAX_PROVIDER_TIMEOUT_MS } from './ai/provider-config.ts';
 import { generateWithFallback } from './ai/router.ts';
+import { parseTextAnswerKey } from './pdf/answer-key.ts';
+import { lookupAnswerKey } from './pdf/answer-key-lookup.ts';
+import { readPdfLayouts } from './pdf/reader.ts';
 import {
   type AnswerKeyTarget,
   applyAnswerKeyToQuestions,
@@ -10,7 +14,7 @@ import {
   extractPdfText,
   mergeDetectedMetadata,
   type PdfPageText,
-  parseAnswerKey,
+  readAnswerKeyFromPdf,
 } from './pdf-extraction.ts';
 import {
   parseJsonPayload,
@@ -33,6 +37,8 @@ export interface ExtractedQuestionItem {
   commentary: string;
   sourceNumber?: string;
   answerKeyApplied?: boolean;
+  /** Gabarito localizado automaticamente; exige curadoria como inferência. */
+  answerKeyLookup?: boolean;
   aiSuggestion?: string;
   /** Confiança da IA na resposta inferida (0..1); ausente quando há gabarito oficial. */
   answerConfidence?: number;
@@ -41,7 +47,16 @@ export interface ExtractedQuestionItem {
 export interface PdfExtractionResult {
   questions: ExtractedQuestionItem[];
   detected: DetectedPdfMetadata;
-  answerKeySource: 'provided' | 'inferred';
+  /**
+   * `provided`: gabarito enviado pelo operador e efetivamente aplicado.
+   * `lookup`: gabarito localizado automaticamente (exige curadoria).
+   * `inferred`: nenhuma resposta de gabarito foi aplicada; a IA inferiu.
+   */
+  answerKeySource: 'provided' | 'lookup' | 'inferred';
+  /** URL do gabarito localizado automaticamente, quando houver. */
+  answerKeyLookupUrl: string | null;
+  /** Questões que o gabarito marca como anuladas; não recebem resposta. */
+  annulledCount: number;
   chunksProcessed: number;
   duplicateCount: number;
   textLayerUsed: boolean;
@@ -242,13 +257,25 @@ export function parseAdaptiveDiagnosis(
 /** Limite por chamada de IA — lotes menores reduzem timeout/truncamento. */
 export const MAX_QUESTIONS_PER_CHUNK = 12;
 export const MAX_QUESTIONS_TOTAL = 200;
-export const PDF_AI_TIMEOUT_MS = 45_000;
+/**
+ * Teto da chamada de extração. O roteador aplica `min` com o timeout
+ * configurado do provedor, então este valor é apenas um limite superior de
+ * segurança. Nunca o reduza abaixo de `MAX_PROVIDER_TIMEOUT_MS`: provedores
+ * gratuitos levam ~50 s para extrair 12 questões e o teto antigo de 45 s
+ * abortava todos os trechos antes da resposta.
+ */
+export const PDF_AI_TIMEOUT_MS = MAX_PROVIDER_TIMEOUT_MS;
 const MAX_CHUNKS = 20;
 const PDF_TEXT_CHARS = 24000;
 
 function pdfRetryBaseMs(): number {
   const raw = Number(process.env['PDF_RETRY_BASE_MS']);
   return Number.isFinite(raw) ? Math.min(4000, Math.max(0, Math.round(raw))) : 500;
+}
+
+/** Detalhe curto para o log de falha de trecho; o roteador já redige segredos. */
+function pdfErrorDetail(error: unknown): string {
+  return error instanceof Error ? error.message : String(error ?? 'erro desconhecido');
 }
 
 export interface PdfExtractionMetadata {
@@ -260,6 +287,12 @@ export interface PdfExtractionMetadata {
   topic?: string | undefined;
   answerKeyText?: string | undefined;
   answerKeyBuffer?: Buffer | undefined;
+  /**
+   * Tenta localizar o gabarito público quando nenhum foi enviado. Desligado
+   * por padrão para manter a extração determinística em testes e chamadas
+   * internas; a rota `/api/pdfs/extract` liga quando não há gabarito.
+   */
+  answerKeyLookup?: boolean | undefined;
 }
 
 type PdfAiInput = { kind: 'text'; text: string } | { kind: 'pdf'; buffer: Buffer };
@@ -482,22 +515,123 @@ Preencha detectedMetadata com title, subject, topic, board, career, organ, year 
   return response;
 }
 
+/**
+ * Texto do PDF na ordem de leitura reconstruída por coordenadas.
+ *
+ * O texto achatado do `pdf-parse` intercala as colunas de cadernos de duas
+ * colunas, e a IA recebe questões cortadas ao meio. Quando a leitura
+ * geométrica está disponível ela é a fonte; o texto achatado fica como rede
+ * de segurança para PDFs com estrutura que o `pdfjs-dist` não abre.
+ */
+async function extractPdfPagesWithLayout(buffer: Buffer): Promise<PdfPageText[]> {
+  try {
+    const layouts = await readPdfLayouts(buffer);
+    const pages = layouts
+      .map((layout) => ({ page: layout.page, text: layout.text.trim() }))
+      .filter((page) => page.text.length > 0);
+    if (pages.length > 0) return pages;
+  } catch (error) {
+    console.error('pdf: leitura por coordenadas indisponível, usando texto achatado:', error);
+  }
+  return extractPdfText(buffer).catch(() => [] as PdfPageText[]);
+}
+
+/**
+ * Serializa o gabarito como "1-A 2-B …" para o prompt.
+ *
+ * Enviar a tabela original arrisca reproduzir o mesmo desalinhamento; enviar
+ * pares explícitos garante que a IA leia a associação já corrigida.
+ */
+function formatAnswerKeyForPrompt(key: Record<number, string>): string {
+  const pairs = Object.keys(key)
+    .map(Number)
+    .sort((left, right) => left - right)
+    .map((number) => `${number}-${key[number]}`);
+
+  // Cortar no meio de um par entregava à IA um "12-" sem letra, que ela podia
+  // interpretar como resposta. O limite agora é aplicado entre pares.
+  const parts: string[] = [];
+  let length = 0;
+  for (const pair of pairs) {
+    const next = length === 0 ? pair.length : length + 1 + pair.length;
+    if (next > 8000) break;
+    parts.push(pair);
+    length = next;
+  }
+  return parts.join(' ');
+}
+
 /** Extrai questões em blocos de no máximo 12 itens por chamada de IA. */
+/** Números de questão detectados no texto, usados para validar um gabarito buscado. */
+function detectQuestionNumbers(text: string): number[] {
+  const numbers = new Set<number>();
+  for (const match of text.matchAll(/(?:^|\n)\s*(?:quest(?:ã|a)o\s*)?(\d{1,3})\s*[.)-]\s+/gi)) {
+    const value = Number(match[1]);
+    if (Number.isInteger(value) && value >= 1 && value <= 500) numbers.add(value);
+  }
+  return [...numbers].sort((left, right) => left - right);
+}
+
 export async function extractQuestionsFromPdf(
   pdfBuffer: Buffer,
   metadata: PdfExtractionMetadata,
   signal?: AbortSignal,
 ): Promise<PdfExtractionResult> {
-  let keySource = sanitizePromptData(metadata.answerKeyText || '', 8000);
-  if (!keySource && metadata.answerKeyBuffer) {
-    const keyPages = await extractPdfText(metadata.answerKeyBuffer).catch(
-      () => [] as PdfPageText[],
-    );
-    keySource = sanitizePromptData(keyPages.map((page) => page.text).join('\n'), 8000);
-  }
-  const answerKeyText = keySource;
-  const pages = await extractPdfText(pdfBuffer).catch(() => [] as PdfPageText[]);
+  const pages = await extractPdfPagesWithLayout(pdfBuffer);
   const hasTextLayer = pages.reduce((total, page) => total + page.text.length, 0) >= 400;
+
+  const typedKeyText = sanitizePromptData(metadata.answerKeyText || '', 8000);
+  const typedAnswerKey = parseTextAnswerKey(typedKeyText);
+  const hasTypedKey = Object.keys(typedAnswerKey.key).length > 0;
+
+  let lookupUrl: string | null = null;
+  let answerKey: {
+    key: Record<number, string>;
+    annulled: number[];
+    total: number;
+  };
+  if (metadata.answerKeyBuffer) {
+    answerKey = await readAnswerKeyFromPdf(metadata.answerKeyBuffer, typedKeyText).catch(() => ({
+      ...typedAnswerKey,
+      total: Object.keys(typedAnswerKey.key).length,
+    }));
+  } else if (!hasTypedKey && metadata.answerKeyLookup) {
+    const examTextSample = pages
+      .map((page) => page.text)
+      .join('\n')
+      .slice(0, 8000);
+    const hit = await lookupAnswerKey({
+      metadata: {
+        title: metadata.title,
+        board: metadata.board,
+        career: metadata.career,
+        year: metadata.year,
+        subject: metadata.subject,
+        topic: metadata.topic,
+      },
+      examTextSample,
+      expectedNumbers: detectQuestionNumbers(examTextSample),
+      signal,
+    }).catch((error: unknown) => {
+      if (error instanceof AiRequestCancelledError) throw error;
+      return null;
+    });
+    answerKey = hit
+      ? { key: hit.key, annulled: hit.annulled, total: hit.total }
+      : { ...typedAnswerKey, total: Object.keys(typedAnswerKey.key).length };
+    lookupUrl = hit?.sourceUrl ?? null;
+  } else {
+    answerKey = {
+      ...typedAnswerKey,
+      total: Object.keys(typedAnswerKey.key).length,
+    };
+  }
+
+  // A IA recebe o gabarito já normalizado a partir da tabela lida por
+  // coordenadas: assim ela lê exatamente a mesma associação número → letra
+  // que será aplicada depois, e não uma versão desalinhada do texto.
+  const keySource = formatAnswerKeyForPrompt(answerKey.key) || typedKeyText;
+  const answerKeyText = keySource;
   const results: PdfAiPayload[] = [];
   let retries = 0;
   let failedChunks = 0;
@@ -506,23 +640,33 @@ export async function extractQuestionsFromPdf(
   };
 
   if (hasTextLayer) {
-    for (const chunk of chunkPdfText(pages, PDF_TEXT_CHARS).slice(0, MAX_CHUNKS)) {
+    const chunks = chunkPdfText(pages, PDF_TEXT_CHARS).slice(0, MAX_CHUNKS);
+    for (const [index, chunk] of chunks.entries()) {
+      const startedAt = Date.now();
       try {
-        results.push(
-          await callGeminiForPdf(
-            { kind: 'text', text: chunk.text },
-            metadata,
-            answerKeyText,
-            MAX_QUESTIONS_PER_CHUNK,
-            signal,
-            [],
-            onRetry,
-          ),
+        const payload = await callGeminiForPdf(
+          { kind: 'text', text: chunk.text },
+          metadata,
+          answerKeyText,
+          MAX_QUESTIONS_PER_CHUNK,
+          signal,
+          [],
+          onRetry,
         );
+        results.push(payload);
+        const elapsed = Date.now() - startedAt;
+        // Só registra sucesso lento ou vazio: o log fica útil sem virar ruído.
+        if (payload.questions.length === 0 || elapsed >= 30_000) {
+          console.warn(
+            `pdf: trecho ${index + 1}/${chunks.length} ok (${payload.questions.length} questões, ${elapsed}ms, ${chunk.text.length} caracteres).`,
+          );
+        }
       } catch (error) {
         if (error instanceof AiRequestCancelledError) throw error;
         failedChunks += 1;
-        console.error('pdf: trecho ignorado após retries esgotados.');
+        console.error(
+          `pdf: trecho ${index + 1}/${chunks.length} ignorado após retries esgotados (${Date.now() - startedAt}ms, ${chunk.text.length} caracteres): ${pdfErrorDetail(error)}`,
+        );
       }
     }
   } else {
@@ -532,6 +676,7 @@ export async function extractQuestionsFromPdf(
     const seenBatchKeys = new Set<string>();
     const maxBatches = Math.ceil(MAX_QUESTIONS_TOTAL / MAX_QUESTIONS_PER_CHUNK);
     for (let batch = 0; batch < maxBatches; batch += 1) {
+      const startedAt = Date.now();
       try {
         const payload = await callGeminiForPdf(
           { kind: 'pdf', buffer: pdfBuffer },
@@ -550,29 +695,59 @@ export async function extractQuestionsFromPdf(
         });
         if (fresh.length === 0) break;
         results.push({ ...payload, questions: fresh });
+        const elapsed = Date.now() - startedAt;
+        if (elapsed >= 30_000) {
+          console.warn(
+            `pdf: lote ${batch + 1} do PDF escaneado ok (${fresh.length} questões, ${elapsed}ms).`,
+          );
+        }
         if (payload.questions.length < MAX_QUESTIONS_PER_CHUNK) break;
         skipStatements.push(...fresh.map((question) => question.statement.slice(0, 160)));
       } catch (error) {
         if (error instanceof AiRequestCancelledError) throw error;
         failedChunks += 1;
-        console.error('pdf: lote do PDF escaneado abortado após retries esgotados.');
+        console.error(
+          `pdf: lote ${batch + 1} do PDF escaneado abortado após retries esgotados (${Date.now() - startedAt}ms): ${pdfErrorDetail(error)}`,
+        );
         break;
       }
     }
   }
 
-  const key = parseAnswerKey(keySource);
+  if (results.length > 0 || failedChunks > 0) {
+    const totalQuestions = results.reduce((sum, result) => sum + result.questions.length, 0);
+    console.warn(
+      `pdf: extração concluída (camada_texto=${hasTextLayer}, trechos_ok=${results.length}, trechos_falhos=${failedChunks}, retries=${retries}, questões=${totalQuestions}).`,
+    );
+  }
+  if (results.length === 0 && failedChunks > 0) {
+    console.error(
+      `pdf: nenhum trecho extraído (${failedChunks} falha(s)); verifique disponibilidade e timeout dos provedores nos logs acima.`,
+    );
+  }
+
+  const key = answerKey.key;
   const allQuestions: (ExtractedQuestionItem & AnswerKeyTarget)[] = [];
-  let applied = 0;
+  let annulled = 0;
+  let appliedFromKey = 0;
   let offset = 0;
   for (const result of results) {
     const withKey = applyAnswerKeyToQuestions<ExtractedQuestionItem & AnswerKeyTarget>(
       result.questions,
       key,
       offset,
+      answerKey.annulled,
     );
-    allQuestions.push(...withKey.questions);
-    applied += withKey.applied;
+    // Um gabarito localizado automaticamente não é gabarito oficial: marca a
+    // procedência para que a curadoria o trate como resposta a validar.
+    const questions = lookupUrl
+      ? withKey.questions.map((question) =>
+          question.answerKeyApplied ? { ...question, answerKeyLookup: true } : question,
+        )
+      : withKey.questions;
+    allQuestions.push(...questions);
+    annulled += withKey.annulled;
+    appliedFromKey += withKey.applied;
     offset += result.questions.length;
   }
 
@@ -589,10 +764,17 @@ export async function extractQuestionsFromPdf(
     answerKeyDetected: Boolean(keySource),
   };
 
+  // A fonte reflete o que foi **aplicado**, não o que foi enviado: um gabarito
+  // que não casou com nenhuma questão não pode aparecer como "oficial".
+  const answerKeySource: PdfExtractionResult['answerKeySource'] =
+    appliedFromKey === 0 ? 'inferred' : lookupUrl ? 'lookup' : 'provided';
+
   return {
     questions: capped,
     detected: mergeDetectedMetadata([...results.map((result) => result.detected), hints]),
-    answerKeySource: applied > 0 ? 'provided' : 'inferred',
+    answerKeySource,
+    answerKeyLookupUrl: appliedFromKey > 0 ? lookupUrl : null,
+    annulledCount: annulled,
     chunksProcessed: results.length,
     duplicateCount: combined.duplicates,
     textLayerUsed: hasTextLayer,

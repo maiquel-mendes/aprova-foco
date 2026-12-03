@@ -619,6 +619,101 @@ describe('roteador com fallback', () => {
     expect(body.response_format).toEqual({ type: 'json_object' });
     expect(body.messages[0].content).toContain('"type":"object"');
   });
+
+  it('registra no log por que um provedor ficou fora da tentativa', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      state.providers = [
+        provider({ slug: 'so-texto', applications: ['questoes', 'chat'] }),
+        provider({ slug: 'pdf-ok', applications: [] }),
+      ];
+      state.generateContent.mockRejectedValue(new Error('HTTP 503 indisponível'));
+
+      await expect(generateWithFallback({ prompt: 'teste', application: 'pdf' })).rejects.toThrow(
+        /Todos os provedores/,
+      );
+
+      const lines = errorSpy.mock.calls.map((call) => String(call[0]));
+      expect(
+        lines.some((line) => line.includes('so-texto=aplicacoes[questoes|chat]_sem_pdf')),
+      ).toBe(true);
+      expect(lines.some((line) => line.includes('pdf-ok:failed'))).toBe(true);
+      expect(lines.some((line) => line.includes('timeoutChamada=padrao'))).toBe(true);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('usa o timeout do provedor quando a chamada não declara teto', async () => {
+    vi.useFakeTimers();
+    try {
+      state.providers = [provider({ slug: 'lento' })];
+      state.generateContent.mockImplementation(
+        ({ config }: { config: { abortSignal: AbortSignal } }) =>
+          new Promise((_resolve, reject) => {
+            config.abortSignal.addEventListener('abort', () =>
+              reject(
+                Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }),
+              ),
+            );
+          }),
+      );
+
+      const pending = generateWithFallback({ prompt: 'teste' }).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(2001);
+      const error = await pending;
+
+      expect(error).toBeInstanceOf(AiRouterError);
+      expect((error as Error).message).toMatch(/Timeout local de 2000 ms/);
+      expect((error as Error).message).toMatch(/provedor=2000 ms/);
+      expect((error as Error).message).toMatch(/chamada=padrão ms/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('permite que a extração em lote declare teto maior que o timeout do provedor', async () => {
+    vi.useFakeTimers();
+    try {
+      state.providers = [provider({ slug: 'lento' })];
+      state.generateContent.mockImplementation(
+        ({ config }: { config: { abortSignal: AbortSignal } }) =>
+          new Promise((resolve, reject) => {
+            const timer = setTimeout(() => resolve({ text: '{"ok":true}' }), 50_000);
+            config.abortSignal.addEventListener('abort', () => {
+              clearTimeout(timer);
+              reject(
+                Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }),
+              );
+            });
+          }),
+      );
+
+      let settled = false;
+      const pending = generateWithFallback({ prompt: 'teste', timeoutMs: 120000 }).then(
+        (result) => {
+          settled = true;
+          return result;
+        },
+        (error: unknown) => {
+          settled = true;
+          throw error;
+        },
+      );
+
+      // O timeout padrão do provedor (2 s) não pode abreviar a operação que
+      // declarou 120 s: 50 s simulados precisam concluir com sucesso.
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(47_100);
+      const result = await pending;
+
+      expect(result.text).toBe('{"ok":true}');
+      expect(result.provider).toBe('lento');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('descoberta de modelos', () => {

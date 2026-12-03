@@ -20,6 +20,10 @@ import {
   generateQuestionTutorReply,
 } from './gemini.ts';
 import { securityHeaders } from './middleware/security-headers.ts';
+import { MAX_ANSWER_KEY_URL_BYTES } from './pdf/answer-key-lookup.ts';
+import { classifyExam } from './pdf/classify.ts';
+import { readPdfLayouts } from './pdf/reader.ts';
+import { downloadPdfFromUrl, PdfUrlError } from './pdf/url-download.ts';
 import { PdfValidationError, validatePdfBuffer } from './pdf-validation.ts';
 import { sanitizePromptData } from './prompt-safety.ts';
 import { API_RATE_LIMIT_RULES, createRateLimiter, createSessionRateLimiter } from './rate-limit.ts';
@@ -27,6 +31,18 @@ import { createMemoryRouter } from './routes/memory-routes.ts';
 import { createTrilhaRouter } from './routes/trilha-routes.ts';
 import { createV1Router } from './routes/v1.ts';
 import { scrapeMultipleSources, scrapeOfficialPortalQuestions } from './scraper.ts';
+
+/** Nome de arquivo apresentável para um PDF obtido por link. */
+function fileNameFromUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const last = parsed.pathname.split('/').filter(Boolean).pop() ?? '';
+    const decoded = decodeURIComponent(last).replace(/[^\w.\- ]+/g, '_');
+    return decoded.toLowerCase().endsWith('.pdf') ? decoded : `${decoded || 'documento'}.pdf`;
+  } catch {
+    return 'documento.pdf';
+  }
+}
 
 /** Aborta o trabalho em andamento quando o cliente fecha a requisição. */
 function requestAbortController(res: import('express').Response): AbortController {
@@ -190,17 +206,44 @@ export function createAppServer(): AppServerBundle {
       try {
         const uploaded = req.files as Record<string, Express.Multer.File[]> | undefined;
         const file = uploaded?.file?.[0];
-        if (!file) {
-          res.status(400).json({ error: 'Selecione um arquivo PDF.' });
+        const sourceUrl = String(req.body?.sourceUrl || '').trim();
+
+        // Upload e link produzem o mesmo `file`, para o resto da rota não ter
+        // dois caminhos: o PDF baixado é tratado exatamente como o enviado.
+        let pdfFile = file;
+        if (!pdfFile && sourceUrl) {
+          const downloaded = await downloadPdfFromUrl(sourceUrl, abortController.signal);
+          pdfFile = {
+            originalname: fileNameFromUrl(downloaded.finalUrl),
+            mimetype: 'application/pdf',
+            buffer: downloaded.buffer,
+            size: downloaded.buffer.length,
+          } as Express.Multer.File;
+        }
+
+        if (!pdfFile) {
+          res.status(400).json({ error: 'Selecione um arquivo PDF ou informe o link do arquivo.' });
           return;
         }
 
-        validatePdfBuffer(file.buffer);
+        validatePdfBuffer(pdfFile.buffer);
         const answerKeyFile = uploaded?.answerKeyFile?.[0];
         if (answerKeyFile) validatePdfBuffer(answerKeyFile.buffer);
 
+        const answerKeyUrl = String(req.body?.answerKeyUrl || '').trim();
+        // O gabarito por URL vira o mesmo buffer do upload: não existe caminho
+        // paralelo de leitura nem de aplicação.
+        const answerKeyDownload =
+          !answerKeyFile && answerKeyUrl
+            ? await downloadPdfFromUrl(answerKeyUrl, abortController.signal, {
+                maxBytes: MAX_ANSWER_KEY_URL_BYTES,
+              })
+            : null;
+        const answerKeyBuffer = answerKeyFile?.buffer ?? answerKeyDownload?.buffer;
+        if (answerKeyBuffer) validatePdfBuffer(answerKeyBuffer);
+
         const title = sanitizePromptData(
-          String(req.body?.title || '').trim() || file.originalname.replace(/\.pdf$/i, ''),
+          String(req.body?.title || '').trim() || pdfFile.originalname.replace(/\.pdf$/i, ''),
           300,
         );
         const board = sanitizePromptData(String(req.body?.board || 'FGV'), 100);
@@ -214,7 +257,7 @@ export function createAppServer(): AppServerBundle {
             : new Date().getFullYear();
 
         const result = await extractQuestionsFromPdf(
-          file.buffer,
+          pdfFile.buffer,
           {
             title,
             board,
@@ -223,14 +266,17 @@ export function createAppServer(): AppServerBundle {
             subject,
             topic,
             answerKeyText: sanitizePromptData(String(req.body?.answerKeyText || ''), 8000),
-            answerKeyBuffer: answerKeyFile?.buffer,
+            answerKeyBuffer,
+            answerKeyLookup: !answerKeyBuffer,
           },
           abortController.signal,
         );
 
         res.json({
-          fileName: file.originalname,
-          answerKeyFileName: answerKeyFile?.originalname || null,
+          fileName: pdfFile.originalname,
+          answerKeyFileName:
+            answerKeyFile?.originalname ||
+            (answerKeyDownload ? fileNameFromUrl(answerKeyDownload.finalUrl) : null),
           title,
           board,
           career,
@@ -243,7 +289,7 @@ export function createAppServer(): AppServerBundle {
           res.status(400).json({ error: 'Extração cancelada pelo usuário.' });
           return;
         }
-        if (error instanceof PdfValidationError) {
+        if (error instanceof PdfValidationError || error instanceof PdfUrlError) {
           res.status(400).json({ error: error.message });
           return;
         }
@@ -251,6 +297,53 @@ export function createAppServer(): AppServerBundle {
         res.status(500).json({
           error: 'Falha ao processar o PDF com IA. Verifique o arquivo e tente novamente.',
         });
+      }
+    },
+  );
+
+  /**
+   * Extração a partir de um link: baixa o PDF e devolve a análise do conteúdo.
+   *
+   * A classificação de conteúdo substitui a antiga allowlist de domínio: o
+   * porteiro passou a ser "isto é uma prova?", não "este domínio é oficial?".
+   * As travas de rede continuam no download (IP resolvido, redirect
+   * revalidado, teto de tamanho e magic bytes).
+   */
+  app.post(
+    '/api/pdfs/inspect-url',
+    requireAuth,
+    requireRole('admin', 'editor'),
+    async (req: AuthRequest, res): Promise<void> => {
+      const abortController = requestAbortController(res);
+      try {
+        const url = String(req.body?.url || '').trim();
+        if (!url) {
+          res.status(400).json({ error: 'Informe o link do PDF.' });
+          return;
+        }
+
+        const downloaded = await downloadPdfFromUrl(url, abortController.signal);
+        const layouts = await readPdfLayouts(downloaded.buffer).catch(() => []);
+        const classification = classifyExam(layouts);
+
+        res.json({
+          finalUrl: downloaded.finalUrl,
+          sizeBytes: downloaded.buffer.length,
+          contentType: downloaded.contentType,
+          pages: layouts.length,
+          classification,
+        });
+      } catch (error: unknown) {
+        if (abortController.signal.aborted) {
+          res.status(400).json({ error: 'Download cancelado pelo usuário.' });
+          return;
+        }
+        if (error instanceof PdfUrlError || error instanceof PdfValidationError) {
+          res.status(400).json({ error: error.message });
+          return;
+        }
+        console.error('pdf url inspection failed:', error);
+        res.status(500).json({ error: 'Não foi possível analisar o link informado.' });
       }
     },
   );

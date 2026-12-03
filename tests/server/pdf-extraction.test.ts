@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MAX_PROVIDER_TIMEOUT_MS } from '../../src/server/ai/provider-config.ts';
+import { parseTextAnswerKey } from '../../src/server/pdf/answer-key.ts';
 import {
   applyAnswerKeyToQuestions,
   chunkPdfText,
   dedupeKey,
   dedupeQuestions,
   mergeDetectedMetadata,
-  parseAnswerKey,
 } from '../../src/server/pdf-extraction.ts';
 
 const { generateContent } = vi.hoisted(() => ({ generateContent: vi.fn() }));
@@ -22,7 +23,7 @@ vi.mock('@google/genai', async (importOriginal) => {
 
 vi.stubEnv('GEMINI_API_KEY', 'test-key-not-a-real-secret');
 
-const { extractQuestionsFromPdf, parsePdfExtractionPayload } = await import(
+const { extractQuestionsFromPdf, parsePdfExtractionPayload, PDF_AI_TIMEOUT_MS } = await import(
   '../../src/server/gemini.ts'
 );
 
@@ -95,10 +96,16 @@ describe('chunkPdfText', () => {
   });
 });
 
-describe('parseAnswerKey', () => {
+describe('parseTextAnswerKey', () => {
   it('aceita formatos comuns e ignora números de ano', () => {
-    const key = parseAnswerKey('2024 FGV\n1-C 02) E\n3. C\n4: E\n5 A\nTexto sem resposta');
-    expect(key).toEqual({ 1: 'C', 2: 'E', 3: 'C', 4: 'E', 5: 'A' });
+    const parsed = parseTextAnswerKey('2024 FGV\n1-C 02) E\n3. C\n4: E\n5 A\nTexto sem resposta');
+    expect(parsed.key).toEqual({ 1: 'C', 2: 'E', 3: 'C', 4: 'E', 5: 'A' });
+  });
+
+  it('trata X como questão anulada', () => {
+    const parsed = parseTextAnswerKey('1-A 2-X 3-B');
+    expect(parsed.key).toEqual({ 1: 'A', 2: 'X', 3: 'B' });
+    expect(parsed.annulled).toEqual([2]);
   });
 });
 
@@ -318,5 +325,17 @@ describe('extractQuestionsFromPdf', () => {
     expect(result.answerKeySource).toBe('inferred');
     const call = generateContent.mock.calls[0]![0];
     expect(call.contents.parts[1]!.inlineData.mimeType).toBe('application/pdf');
+  });
+});
+
+describe('timeout da extração de PDF', () => {
+  // Regressão observada em produção: provedores gratuitos responderam em ~51 s
+  // para 12 questões, mas o teto de 45 s abortava a chamada, marcava o provedor
+  // em quarentena e descartava todos os trechos ("trecho ignorado após retries
+  // esgotados"). O teto da extração nunca pode ficar abaixo do timeout máximo
+  // que o administrador consegue configurar no provedor.
+  it('não limita a extração abaixo do maior timeout configurável do provedor', () => {
+    expect(MAX_PROVIDER_TIMEOUT_MS).toBeGreaterThan(45_000);
+    expect(PDF_AI_TIMEOUT_MS).toBeGreaterThanOrEqual(MAX_PROVIDER_TIMEOUT_MS);
   });
 });
