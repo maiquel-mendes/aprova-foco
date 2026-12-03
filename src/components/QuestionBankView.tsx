@@ -52,6 +52,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const hasLoadedRef = useRef(false);
   const questionStartRef = useRef<Record<string, number>>({});
+  const cursorRef = useRef<string | null>(null);
 
   const [search, setSearch] = useState('');
   const [board, setBoard] = useState('Todas');
@@ -130,7 +131,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         status: statusFilter,
         search,
         limitCount: pageSize,
-        ...(cursor ? { cursor } : {}),
+        ...(cursorRef.current ? { cursor: cursorRef.current } : {}),
         orderBy,
       });
       if (isLoadMore) {
@@ -140,7 +141,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
       }
       setTotal(data.total);
       setHasMore(data.hasMore);
-      setCursor(data.nextCursor);
+      cursorRef.current = data.nextCursor;
       setIsLoadMore(false);
       for (const q of data.questions) {
         if (questionStartRef.current[q.id] === undefined)
@@ -165,7 +166,6 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     statusFilter,
     search,
     pageSize,
-    cursor,
     orderBy,
     loadMorePage,
     isOnline,
@@ -177,6 +177,11 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     }, 180);
     return () => clearTimeout(timer);
   }, [fetchQuestions]);
+
+  // Sincroniza o ref de cursor com o estado (sem recriar fetchQuestions).
+  useEffect(() => {
+    cursorRef.current = cursor ?? null;
+  }, [cursor]);
 
   // Reseta o cursor quando os filtros de busca/ordenação mudam, para não misturar páginas.
   useEffect(() => {

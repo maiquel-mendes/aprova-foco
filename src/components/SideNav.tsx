@@ -69,7 +69,7 @@ export function SideNav({
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-40 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-width duration-300 ${
+      className={`hidden lg:flex fixed inset-y-0 left-0 z-40 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-width duration-300 ${
         isCollapsed ? 'w-16' : 'w-64'
       }`}
     >
