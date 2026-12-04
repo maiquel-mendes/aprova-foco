@@ -330,15 +330,18 @@ describe('roteador com fallback', () => {
     expect(state.generateContent).toHaveBeenCalledTimes(6);
   });
 
-  it('falha rápido quando todos os provedores estão em quarentena', async () => {
+  it('tenta uma sonda de recuperação quando todos os provedores estão em quarentena', async () => {
     state.providers = [provider({ slug: 'unico' })];
     state.generateContent.mockRejectedValueOnce(new Error('429 too many requests'));
 
     await expect(generateWithFallback({ prompt: 'teste' })).rejects.toThrow(/Todos os provedores/);
     expect(generateContentCalls()).toBe(1);
 
-    await expect(generateWithFallback({ prompt: 'teste' })).rejects.toThrow(/quarentena/);
-    expect(generateContentCalls()).toBe(1);
+    // O provedor entrou em quarentena: a próxima chamada ainda faz uma sonda
+    // de recuperação em vez de desistir sem tentar.
+    state.generateContent.mockRejectedValueOnce(new Error('429 too many requests'));
+    await expect(generateWithFallback({ prompt: 'teste' })).rejects.toThrow(/Todos os provedores/);
+    expect(generateContentCalls()).toBe(2);
 
     await expect(generateWithFallback({ prompt: 'teste' })).rejects.toBeInstanceOf(AiRouterError);
   });

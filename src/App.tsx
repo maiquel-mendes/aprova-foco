@@ -332,9 +332,12 @@ function AppShell() {
         userMenuOpen={userMenuOpen}
         onToggleUserMenu={() => setUserMenuOpen((open) => !open)}
         onSignOut={handleSignOut}
+        navPaddingLeft={isNavCollapsed ? 'lg:pl-16' : 'lg:pl-64'}
       />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main
+        className={`max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 ${isNavCollapsed ? 'lg:pl-16' : 'lg:pl-64'}`}
+      >
         {section === 'questions' && (
           <QuestionBankView
             currentUser={userProfile}

@@ -482,10 +482,16 @@ export async function generateWithFallback(
     healthy.push(provider);
   }
 
-  // Com todos em quarentena, uma única sonda (half-open) decidirá se o
-  // provedor recuperou; nunca mais de uma chamada por requisição nesse estado.
+  // Com todos em quarentena, tenta ao menos uma sonda de recuperação:
+  // primeiro um provedor half-open (quarentena expirando), senão o primeiro
+  // provedor elegível mesmo em quarentena — nunca mais de uma chamada
+  // por requisição nesse estado.
   const providers =
-    healthy.length > 0 ? healthy.slice(0, MAX_FALLBACK_ATTEMPTS) : halfOpen.slice(0, 1);
+    healthy.length > 0
+      ? healthy.slice(0, MAX_FALLBACK_ATTEMPTS)
+      : halfOpen.length > 0
+        ? halfOpen.slice(0, 1)
+        : eligible.slice(0, 1);
   if (providers.length === 0) {
     if (eligible.length === 0) {
       logRouterFailure('nenhum provedor elegível', request, attemptLog, skipped);

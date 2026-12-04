@@ -372,18 +372,19 @@ describe('scrapeOfficialPortalQuestions — sub-lotes e resiliência da IA', () 
     expect(result.summary).not.toMatch(/falha transitória/);
   });
 
-  it('para de chamar a IA quando todos os provedores entram em quarentena', async () => {
+  it('faz uma sonda de recuperação quando todos os provedores estão em quarentena', async () => {
     const failingFetch = () =>
       fakeFetch([new Response('<html><body>Editais de concursos</body></html>')]);
-    generateContent.mockRejectedValueOnce(new Error('429 rate limit'));
+    generateContent.mockRejectedValue(new Error('429 rate limit'));
 
     const first = await scrapeOfficialPortalQuestions({ ...params, quantity: 4 }, failingFetch());
     const second = await scrapeOfficialPortalQuestions({ ...params, quantity: 4 }, failingFetch());
 
-    expect(generateContent).toHaveBeenCalledTimes(1);
+    // Primeira chamada consome o provedor; segunda faz uma sonda de recuperação.
+    expect(generateContent).toHaveBeenCalledTimes(2);
     expect(first.metrics.circuitBreaks).toBe(0);
-    expect(second.metrics).toMatchObject({ failed: 4, circuitBreaks: 1, partial: true });
-    expect(second.summary).toMatch(/provedores temporariamente em quarentena/);
+    expect(second.metrics).toMatchObject({ failed: 4, circuitBreaks: 0, partial: true });
+    expect(second.summary).toMatch(/falha transitória dos provedores/);
   });
 
   it('faz uma única sonda de half-open e limpa a quarentena após sucesso', async () => {

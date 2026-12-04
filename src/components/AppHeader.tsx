@@ -81,6 +81,8 @@ interface AppHeaderProps {
   userMenuOpen: boolean;
   onToggleUserMenu: () => void;
   onSignOut: () => void;
+  /** Padding esquerdo para fazer espaço da sidebar lateral no desktop (lg:pl-16 / lg:pl-64). */
+  navPaddingLeft?: string;
 }
 
 export function AppHeader({
@@ -91,6 +93,7 @@ export function AppHeader({
   userMenuOpen,
   onToggleUserMenu,
   onSignOut,
+  navPaddingLeft,
 }: AppHeaderProps) {
   const items = NAV_ITEMS.filter((item) => item.roles.includes(userRole));
 
@@ -103,7 +106,9 @@ export function AppHeader({
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+      <div
+        className={`max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8 ${navPaddingLeft ?? ''}`}
+      >
         <button
           type="button"
           onClick={() => onSelect('questions')}
