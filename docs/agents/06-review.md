@@ -7,7 +7,7 @@ publico: agentes de IA (tool-agnóstico)
 permissoes_sugeridas:
   leitura: "irrestrita dentro do repositório (src/**, server.ts, configs, docs, git diff)"
   escrita: "NENHUMA — edit/write/patch negados"
-  shell: "somente comandos de leitura: git status/diff/log/show, rg, cat, find, typecheck, testes"
+  shell: "somente leitura: git status/diff/log/show (sem --output/--ext-diff/--textconv), rg (sem --pre), cat, head, tail, wc, grep, ls, pwd; find apenas sem -exec/-delete/-fprint/-fls/-ok"
   subagentes: "pode acionar Explore; não pode delegar revisão para o autor"
   web: "apenas documentação oficial, se necessário para fundamentar achado"
 ```
@@ -36,6 +36,42 @@ Após **qualquer** alteração de código ou config executável, incluindo:
 - Documentação executável ou contratos (revisão opinativa; código é obrigatório).
 
 ## 4. Procedimento obrigatório
+
+### Passo 0 — Orçamento de leitura
+
+Revisar é profundo, não ilimitado. O custo de uma revisão é o número de turnos do modelo
+vezes o tamanho do contexto; leitura sem orçamento é o principal fator de latência e de
+consumo de tokens. Antes de abrir qualquer arquivo, fixe o alvo da rodada:
+
+| Tipo de diff | Leituras do diff | Arquivos de apoio | Rodadas de ferramenta |
+|---|---|---|---|
+| Só documentação/config (`docs/**`, `*.md`, `*.json`, `.opencode/**`) | todos, uma vez | até 20 | até 12 |
+| Código (`src/**`, `server.ts`, testes) | todos, uma vez | até 40 | até 20 |
+| Schema, migração ou contrato | todos, uma vez | até 40 | até 24 |
+
+Regras:
+
+1. **Confirme com busca, não com leitura integral.** Use `rg -c`, `rg -n`, `wc -l`,
+   `git grep` e `git diff --stat` para contagens, nomes e existência. Abra um arquivo
+   apenas quando o achado depender do conteúdo daquela faixa.
+2. **Leia o diff primeiro, inteiro.** Arquivo de apoio só entra para sustentar uma
+   afirmação concreta do diff ou do manifesto.
+3. **Uma leitura por arquivo por rodada.** Mantenha um checklist
+   `arquivo → afirmação → evidência`; não releia o mesmo arquivo na mesma rodada.
+4. **Agrupe ferramentas.** Inventário em uma rodada com várias chamadas de leitura em
+   paralelo; leitura do diff em outra; verificação dirigida em poucas rodadas. Se o
+   harness separar Code Mode de shell, use o shell nativo para comandos e reserve o Code
+   Mode para as ferramentas dele. Não combine comandos de shell com `;`, `&&`, `|`, `>`
+   ou `>>` — a allowlist valida o comando inteiro.
+5. **Exceder o alvo exige justificativa.** Se precisar de mais, registre no parecer a
+   seção "Custo da revisão" com o motivo. Se o orçamento acabar sem cobertura completa,
+   emita `PENDENTE` com a lista exata do que falta — nunca aprove no escuro.
+6. **Diff só de documentação não vira auditoria de código.** Confirme as afirmações
+   factuais (contagens, rotas, nomes, status) e não aplique as lentes de segurança, dados
+   e testes a `src/**` inteiro.
+
+O orçamento corta custo e latência sem reduzir cobertura: todo arquivo do inventário
+continua recebendo veredito individual.
 
 ### Passo 1 — Inventário (antes de ler o código)
 
@@ -99,6 +135,7 @@ Formato: `P1 — src/server/routes/v1.ts:142 — descrição do achado e correç
 - Manifesto recebido: `docs/deliveries/<slug>/MANIFESTO.md` — <autor(es), session_id>
 - Inventário git: <n arquivos> | Manifesto: <n arquivos> | Divergência: não
 - Revisor impedido? não (declaro que não participei da autoria)
+- Custo da revisão: <n> leituras (<n> do diff, <n> de apoio) em <n> rodadas de ferramenta
 
 ## Veredito por arquivo
 | Arquivo | Veredito | Achados |
@@ -123,6 +160,7 @@ Formato: `P1 — src/server/routes/v1.ts:142 — descrição do achado e correç
 - Divergência manifesto ↔ git resulta em rejeição explícita.
 - Todo achado contém severidade e `arquivo:linha`.
 - Nenhum segredo ou dado sensível reproducido no relatório.
+- Custo da revisão registrado (leituras do diff, leituras de apoio, rodadas de ferramenta).
 - Correções, quando necessárias, foram descritas — nunca aplicadas pelo revisor.
 
 ## 6. Limites e anti-padrões
@@ -144,12 +182,15 @@ Autor(es) aplicam correções → novo manifesto → NOVA revisão integral
                            outra instância do revisor assume)
 ```
 
-A re-revisão nunca é incremental por preguiça: ela repete o inventário e exige veredito para todo arquivo que mudou desde o parecer anterior (e para qualquer arquivo novo).
+A re-revisão nunca é incremental por preguiça: ela repete o inventário e exige veredito para todo arquivo que mudou desde o parecer anterior (e para qualquer arquivo novo). O autor informa o SHA do parecer anterior; o revisor usa `git diff <sha>..HEAD` para o delta e confirma por hash os arquivos inalterados, sem reler o conteúdo.
 
 ## 8. Permissões sugeridas (conversão futura)
 
 - `leitura`: irrestrita.
 - `escrita`: **negada para todos os recursos** (`*`).
-- `shell`: permitir apenas comandos de leitura e verificação; negar mutação de arquivos e git.
+- `shell`: permitir apenas comandos de leitura e verificação; negar mutação de arquivos e git. A allowlist nega explicitamente os vetores conhecidos de escrita/execução (`--output`, `--ext-diff`, `--textconv`, `--pre`, `-exec`, `-delete`, `-fprint`, `-fls`, `-ok`, `--open-files-in-pager`, `git grep -O`). `find` e `rg` seguem permitidos apenas sem essas flags.
 - `subagentes`: `explore` permitido; `review` não deve ser reutilizado como "segunda opinião" do autor.
-- `modelo sugerido`: um com boa capacidade de análise, com prompt curto e restrições rígidas.
+- `modelo`: fixo no adaptador do harness (não herdado da sessão), com variante explícita;
+  trocar de modelo exige nova rodada de validação do papel. Referência medida no projeto:
+  `opencode/big-pickle` teve média de 6,1 min por revisão, contra 95 min de
+  `seaglass-alpha-free`.
