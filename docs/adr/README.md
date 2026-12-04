@@ -17,13 +17,13 @@ Decisões de arquitetura e infraestrutura. Cada ADR é curto e registra contexto
 | [0011](./0011-curadoria-propria-autoria.md) | Curadoria da própria autoria | Aceito | 2026-11-27 |
 | [0012](./0012-refazer-questao-como-treino.md) | Refazer questão como treino | Aceito | 2026-11-27 |
 | [0013](./0013-loopback-com-caminho-seguro.md) | Loopback com caminho de API seguro | Aceito | 2026-11-28 |
-| [0014](./0014-artefatos-entrega-por-branch.md) | Artefatos de entrega em `docs/deliveries/<branch>/` | Proposto | 2026-11-28 |
+| [0014](./0014-artefatos-entrega-por-branch.md) | Artefatos de entrega em `docs/deliveries/<branch>/` | Aceito | 2026-11-28 |
 | [0015](./0015-gestao-provedores-ia.md) | Gestão de provedores de IA em área dedicada "Configurações > IA" | Aceito | 2026-11-28 |
 | [0016](./0016-gamificacao-medalhas-e-arena-de-cards.md) | Gamificação: medalhas ilustradas, progresso e Arena de Cartas | Aceito | 2026-11-28 |
-| [0017](./0017-arena-de-cards.md) | Arena de Cartas: pontuação no servidor e fronteiras de módulo | Proposto | 2026-11-29 |
+| [0017](./0017-arena-de-cards.md) | Arena de Cartas: pontuação no servidor e fronteiras de módulo | Aceito | 2026-11-29 |
 | [0018](./0018-security-hardening.md) | Hardening de segurança P2: teto atômico, pool limitado e defesa perimetral | Aceito | 2026-11-29 |
-| [0019](./0019-hub-de-jogos-e-trilha.md) | Hub de Jogos e Trilha do Concurso | Proposto | 2026-11-30 |
-| [0020](./0020-jogo-da-memoria.md) | Jogo da Memória: pares pergunta → resposta | Proposto | 2026-11-30 |
+| [0019](./0019-hub-de-jogos-e-trilha.md) | Hub de Jogos e Trilha do Concurso | Aceito | 2026-11-30 |
+| [0020](./0020-jogo-da-memoria.md) | Jogo da Memória: pares pergunta → resposta | Aceito | 2026-11-30 |
 | [0021](./0021-endurecimento-biome-em-estagios.md) | Endurecimento do Biome em estágios (tipagem forte, limpeza incremental) | Proposto | 2026-12-02 |
 | [0022](./0022-resiliencia-coleta-oficial-ia.md) | Resiliência da coleta oficial com circuit breaker de provedores de IA | Aceito | 2026-12-02 |
 

@@ -102,12 +102,15 @@ src/
 ├── lib/                                      # apiFetch, IndexedDB offline, conteúdo inicial
 ├── middleware/auth.ts                        # requireAuth e requireRole
 ├── repositories/                             # contrato único, adaptador HTTP e Postgres
-└── server/                                   # Express, Drizzle, auth, IA, scraper, rotas v1
+├── shared/                                   # regras compartilhadas cliente/servidor (jogos, gamificação)
+└── server/                                   # Express, Drizzle, auth, IA, scraper, PDF, jogos e rotas v1
 server.ts                                     # entrypoint: bootstrap, Vite/estático e listen
 drizzle/                                      # migrações SQL + journal e snapshots
 tests/                                        # Vitest (PGlite quando precisa de banco)
-docs/                                         # ADRs, specs de agentes, entregas, API e runbooks
+docs/                                         # ADRs, specs de agentes, entregas, API, refactor e runbooks
 docs/deliveries/                              # manifesto e parecer de cada entrega, por branch
+specs/                                        # especificações de features versionadas
+reports/                                      # relatórios de revisão versionados
 scripts/                                      # dev-server e gate agentic
 ```
 
@@ -119,7 +122,11 @@ Regra de ouro: toda feature de domínio passa por `src/repositories/contracts.ts
 
 - [`docs/agents/00-contexto-projeto.md`](docs/agents/00-contexto-projeto.md) — fonte de verdade sobre stack, contratos, comandos e invariantes.
 - [`docs/agents/README.md`](docs/agents/README.md) — princípios e fluxo de orquestração dos agentes.
-- [`docs/adr/`](docs/adr/) — decisões arquiteturais (ADR-0001 a 0014).
+- [`docs/adr/`](docs/adr/) — decisões arquiteturais (ADR-0001 a 0022).
+- [`specs/`](specs/) — especificações de features versionadas (Arena, gamificação, provedores, hub e memória).
+- [`reports/`](reports/) — relatórios de revisão versionados.
+- [`docs/refactor/`](docs/refactor/) — planos de decomposição de arquivos grandes.
+- `plans/` — planos locais de trabalho (ignorados pelo git, não versionados).
 - [`docs/data-model.md`](docs/data-model.md), [`docs/api/questions.md`](docs/api/questions.md), [`docs/question-curation.md`](docs/question-curation.md), [`docs/search-and-indexing.md`](docs/search-and-indexing.md).
 - [`docs/runbooks/question-scale.md`](docs/runbooks/question-scale.md) — operação em escala.
 - [`AGENTS.md`](AGENTS.md) e [`CLAUDE.md`](CLAUDE.md) — instruções para agentes de IA.
