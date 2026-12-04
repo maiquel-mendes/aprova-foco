@@ -1,6 +1,6 @@
 # 0014 — Artefatos de entrega em `docs/deliveries/<branch>/`
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 2026-11-28
 - **Relacionados:** `../agents/README.md`, `../agents/06-review.md`, `../agents/07-versionamento.md`, `../../scripts/agentic-gate.mjs`
 
@@ -44,4 +44,4 @@ Agentes e branches usam nomes com barra (`docs/readme-raiz`, `ci/update-actions-
 
 ## Estado de implementação
 
-Implementado na branch `chore/deliveries-folder`: 14 `git mv` sem alteração de conteúdo, `scripts/agentic-gate.mjs`, specs e README, esta ADR e o par de artefatos da própria migração. Pendente de revisão independente e merge `--no-ff` na `main`. O plano detalhado está em `plans/reorganizacao-artefatos-entrega.md` (local, fora do versionamento).
+Implementado na branch `chore/deliveries-folder`: 14 `git mv` sem alteração de conteúdo, `scripts/agentic-gate.mjs`, specs e README, esta ADR e o par de artefatos da própria migração. Revisado por revisor independente (`docs/deliveries/chore-deliveries-folder/REVIEW.md`, `resultado: APROVADO`) e mesclado na `main` via merge `--no-ff`. O plano detalhado está em `plans/reorganizacao-artefatos-entrega.md` (local, fora do versionamento).

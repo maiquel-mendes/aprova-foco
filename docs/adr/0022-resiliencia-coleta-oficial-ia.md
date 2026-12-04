@@ -35,10 +35,10 @@ O resultado era um "storm" de chamadas justamente quando os provedores estavam s
 ## Consequências
 
 - Uma coleta parcial passa a ser reportada como tal; algumas fontes podem não atingir a quantidade solicitada durante incidentes.
-- Após uma falha transitória, um provedor único fica em quarentena por até 3 minutos; a sonda half-open ocorre antes disso (20 s).
+- Após uma falha transitória, um provedor único fica em quarentena por até 1 minuto (`PROVIDER_UNHEALTHY_FOR_MS = 60 * 1000`); a sonda half-open ocorre antes disso (20 s). O valor foi reduzido de 3 minutos para 1 minuto na branch `fix/question-list-general-fixes`.
 - `metrics.retries` muda de sentido: conta tentativas adicionais **de provedor dentro do fallback**, não varreduras completas. Consumidores devem usar `metrics.circuitBreaks` para identificar indisponibilidade e `metrics.partialReason` para a causa da coleta parcial.
 - Alterações em `PROVIDER_UNHEALTHY_FOR_MS`, `PROVIDER_HALF_OPEN_AFTER_MS` e na cota `scraper-run` precisam de testes determinísticos; nenhuma dependência de rede real é necessária.
 
 ## Estado de implementação
 
-Implementado na branch `fix/scraper-ai-resilience`: `src/server/ai/router.ts`, `src/server/scraper.ts`, `src/server/rate-limit.ts`, `src/components/PdfAndScraperView.tsx` e suítes `tests/server/ai-providers.test.ts`, `tests/server/scraper.test.ts`, `tests/server/rate-limit.test.ts`.
+Implementado na branch `fix/scraper-ai-resilience`: `src/server/ai/router.ts`, `src/server/scraper.ts`, `src/server/rate-limit.ts`, `src/components/PdfAndScraperView.tsx` e suítes `tests/server/ai-providers.test.ts`, `tests/server/scraper.test.ts`, `tests/server/rate-limit.test.ts`. A branch `fix/question-list-general-fixes` reduziu `PROVIDER_UNHEALTHY_FOR_MS` de 3 minutos para 1 minuto e adicionou sonda de recuperação quando todos os provedores estão em quarentena.

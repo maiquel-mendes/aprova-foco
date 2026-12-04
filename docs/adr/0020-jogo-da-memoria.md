@@ -1,6 +1,6 @@
 # 0020 — Jogo da Memória: pares pergunta → resposta
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 2026-11-30
 - **Relacionados:** [0014](./0014-artefatos-entrega-por-branch.md), [0017](./0017-arena-de-cards.md), [0018](./0018-security-hardening.md), [0019](./0019-hub-de-jogos-e-trilha.md) (Aceito — não reaberto), `../../specs/jogo-memoria.md`, `../../plans/jogo-memoria-plano.md`
 
@@ -39,3 +39,7 @@ A Entrega A entregou o hub "Jogos" com Arena e Trilha (`a8e9aec`, QA 38/38, Secu
 ## Critérios de aceitação
 
 H1–H3, S1–S3, M1–M12, V1–V5, G1–G4 em `specs/jogo-memoria.md`; limites, ondas e testes em `plans/jogo-memoria-plano.md`. Nenhum merge, push, tag ou publicação sem parecer do QA, do Security e autorização explícita do usuário.
+
+## Estado de implementação
+
+`IMemoryRepository` é definido em `src/repositories/contracts/games.ts` e **importado** por `src/repositories/contracts.ts` para tipar `IAppRepositories.memory`; não há reexport nominal. Consumidores importam diretamente de `contracts/games.ts`.

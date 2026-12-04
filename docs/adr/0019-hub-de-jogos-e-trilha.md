@@ -1,6 +1,6 @@
 # 0019 — Hub de Jogos e Trilha do Concurso
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 2026-11-30
 - **Relacionados:** [0014](./0014-artefatos-entrega-por-branch.md), [0016](./0016-gamificacao-medalhas-e-arena-de-cards.md), [0017](./0017-arena-de-cards.md), [0018](./0018-security-hardening.md), `../../specs/jogos-hub-fase3.md`, `../../plans/jogos-hub-fase3-plano.md`
 
@@ -54,3 +54,7 @@ A restrição de arquitetura é a mesma das rodadas anteriores: `v1.ts` 937/937,
 ## Critérios de aceitação vinculados
 
 H1–H4, S1–S3, T1–T12, V1–V5 e G1–G3 em `specs/jogos-hub-fase3.md`; decisões e limites em `plans/jogos-hub-fase3-plano.md`. Nenhuma publicação sem o parecer do QA, do Security e a autorização explícita do usuário.
+
+## Estado de implementação
+
+As rotas antigas de conquistas, fixação e Arena continuam em `src/server/routes/v1.ts`; a Trilha foi extraída para `src/server/routes/trilha-routes.ts` e a Memória para `src/server/routes/memory-routes.ts`, montadas em `src/server/app.ts` antes do `v1.ts`. O arquivo `gamification-routes.ts` citado na decisão 7 não foi criado: a extração aconteceu por router próprio do jogo, preservando as rotas existentes em `v1.ts`.

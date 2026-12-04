@@ -33,9 +33,9 @@ Este arquivo é a referência comum a todos os agentes. **Leia-o antes de qualqu
 
 | Comando | O que faz de fato |
 |---|---|
-| `npm run dev` | `tsx server.ts` — Express + Vite em middleware mode + WebSocket |
+| `npm run dev` | `bash scripts/dev-server.sh` (libera a porta 3000 e executa `tsx server.ts`) — Express + Vite em middleware mode + WebSocket |
 | `npm run build` | `vite build` |
-| `npm run start` | `tsx server.ts` (produção serve `dist/`) |
+| `npm run start` | `bash scripts/dev-server.sh` (executa `tsx server.ts`; produção serve `dist/`) |
 | `npm run preview` | `vite preview` |
 | `npm run clean` | remove `dist` e `server.js` |
 | `npm run lint` | **`tsc --noEmit`** — é typecheck, não lint |
@@ -56,22 +56,31 @@ src/
 ├── main.tsx / index.css / types.ts
 ├── assets/images/          # imagens copiadas para dist por plugin do Vite
 ├── components/             # componentes (*View, *Modal, *Button, *Dialog, *Screen, *Indicator)
-├── hooks/                  # useOnlineStatus.ts, usePWAInstall.ts
-├── lib/                    # api.ts, offlineDb.ts, seedQuestions.ts
+│   ├── arena/              # Arena de Cartas (Fase 2)
+│   └── games/              # Hub de Jogos, Trilha do Concurso e Jogo da Memória
+├── hooks/                  # useOnlineStatus.ts, usePWAInstall.ts, useDialogA11y.ts
+├── lib/                    # api.ts, offlineDb.ts, seedQuestions.ts, dev-logs.ts, achievement-filters.ts
 ├── middleware/auth.ts      # requireAuth, requireRole (sempre efetivos)
-├── repositories/           # contracts.ts, BaseRepository.ts, index.ts (singletons)
+├── repositories/           # contracts.ts, contracts/games.ts, BaseRepository.ts, index.ts (singletons)
 │   ├── postgres/           # PostgresRepository + PostgresRepositoryAdapter (cliente HTTP)
 │   └── api/                # HttpApiRepositories, BetterAuthApiAdapter
-└── server/                 # ai/{provider-config,provider-key,router}.ts, auth/{index,bootstrap,roles,headers,origins}.ts,
-                            # db/{client,schema,seed}.ts, gemini.ts, scraper.ts, prompt-safety.ts, rate-limit.ts,
-                            # repositories/{PostgresRepository,postgres}.ts, routes/v1.ts
+├── server/                 # ai/, auth/, db/, gamification/, pdf/, questions/, repositories/, routes/
+│   ├── routes/             # v1.ts, memory-routes.ts, trilha-routes.ts, helpers/
+│   ├── gamification/       # card-game, memory, trilha, economy, evaluator, service
+│   ├── pdf/                # layout, reader, answer-key, classify, url-download, answer-key-lookup
+│   └── middleware/         # security-headers.ts
 ├── server/app.ts           # factory createAppServer(): Express + /api/* + /ws
+└── shared/                 # regras compartilhadas cliente/servidor (games/, gamification/)
 server.ts                   # entrypoint: bootstrap, Vite/static e listen
 .devcontainer/              # Codespace: Node 22 + Postgres 16 via overlay do compose.yaml
-docs/PODMAN_LOCAL_DEV.md    # único guia operacional existente (Podman e Codespace)
+docs/PODMAN_LOCAL_DEV.md    # guia de desenvolvimento local (Podman e Codespace)
 docs/adr/                   # decisões arquiteturais (ADR-0001 a 0022; 0004, 0006 e 0009 supersetados)
 docs/deliveries/            # manifesto e parecer de cada entrega, por branch (slug com hifens)
 docs/agents/                # especificações canônicas dos agentes
+docs/refactor/              # planos de decomposição de arquivos grandes
+specs/                      # especificações de features versionadas
+reports/                    # relatórios de revisão versionados
+plans/                      # planos locais de trabalho (gitignored, não versionados)
 AGENTS.md                   # ponto de entrada automático para qualquer harness
 CLAUDE.md                   # ponte para Claude Code e outros harnesses
 opencode.jsonc              # instruções adicionais do OpenCode
@@ -83,11 +92,11 @@ opencode.jsonc              # instruções adicionais do OpenCode
 
 ## 4. Fronteira de dados — o contrato é sagrado
 
-**Arquivos de verdade:** `src/repositories/contracts.ts`, `src/repositories/BaseRepository.ts`, `src/repositories/index.ts`, `src/types.ts`.
+**Arquivos de verdade:** `src/repositories/contracts.ts`, `src/repositories/contracts/games.ts`, `src/repositories/BaseRepository.ts`, `src/repositories/index.ts`, `src/types.ts`.
 
-`contracts.ts` define `IAuthProvider`, oito repositórios (`IUserRepository`, `IQuestionRepository`, `IPdfImportRepository`, `IScraperRepository`, `IAiProvidersRepository`, `IMockExamRepository`, `IDashboardRepository`, `ICommunityRepository`) e `IAppRepositories`. `BaseRepository<TEntity, TCreateInput, TUpdateInput, TFilter, TListResult>` padroniza `findById/findAll/create/update/delete`.
+`contracts.ts` define `IAuthProvider`, nove repositórios (`IUserRepository`, `IQuestionRepository`, `IPdfImportRepository`, `IScraperRepository`, `IAiProvidersRepository`, `IMockExamRepository`, `IDashboardRepository`, `ICommunityRepository`, `IGamificationRepository`) e `IAppRepositories`. `contracts/games.ts` acrescenta `ITrilhaRepository` e `IMemoryRepository`, importados por `contracts.ts` e expostos em `IAppRepositories` como `trilha` e `memory` (não há reexport nominal: consumidores importam de `contracts/games.ts`). `BaseRepository<TEntity, TCreateInput, TUpdateInput, TFilter, TListResult>` padroniza `findById/findAll/create/update/delete`.
 
-Modelos de domínio em `src/types.ts`: `QuestionItem`, `UserProfile`, `UserRole`, `StudyGoalProfile`, `AchievementBadge`, `PdfImportHistory`, `ScrapeJobHistory`, `MockExamRecord`, `RankingEntry`, `SubjectStat`, `AdaptiveDiagnosis`, `StudyScheduleItem`, `ForumPostItem`, `ChatMessageItem`.
+Modelos de domínio em `src/types.ts`: `QuestionItem`, `UserProfile`, `UserRole`, `StudyGoalProfile`, `AchievementBadge`, `PdfImportHistory`, `ScrapeJobHistory`, `MockExamRecord`, `RankingEntry`, `SubjectStat`, `AdaptiveDiagnosis`, `StudyScheduleItem`, `ForumPostItem`, `ChatMessageItem`. Os contratos de jogos usam tipos em `src/shared/games/` (`trilha`, `memory`) e `src/shared/gamification/` (arena e catálogo de medalhas), compartilhados entre cliente e servidor.
 
 ### Camadas de uma feature
 
@@ -95,7 +104,7 @@ Uma mudança de contrato exige, no mínimo, alteração coerente em:
 
 | Camada | Arquivo |
 |---|---|
-| Contrato | `src/repositories/contracts.ts` (+ `src/types.ts` se houver novo modelo) |
+| Contrato | `src/repositories/contracts.ts` (+ `contracts/games.ts` para jogos; `src/types.ts` se houver novo modelo) |
 | Cliente | `src/repositories/postgres/PostgresRepository.ts` (`apiFetch('/api/v1/...')`) |
 | Servidor | `src/server/routes/v1.ts`, `src/server/repositories/PostgresRepository.ts`, `src/server/repositories/postgres.ts` (`pg*`), `src/server/db/schema.ts` |
 | Auth | `src/repositories/api/BetterAuthApiAdapter.ts`, `src/server/auth/**`, `src/middleware/auth.ts` |
@@ -126,6 +135,8 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 **`src/server/routes/v1.ts`:** capacidade de login (`/auth/providers`), perfil (`/me`, `/me/preferences`, `/me/profiles`, `/workspace/sync`), admin (`/admin/users`, CRUD de `/admin/providers`, `/admin/providers/presets`, `/admin/providers/reorder`, `/admin/providers/models/discover` — admin-only, 6/min — e `/admin/providers/:id/test`), questões (CRUD + `/offline-pack` + `/attempt`), PDFs, scraper, simulados, analytics/schedules/backup, comunidade (`/forum`, `/chat/:room`). Login/registro/saída são endpoints do Better Auth em `/api/auth/*`. A antiga rota `/workspace/sync` continua existindo como hidratação de conta.
 
+**Jogos:** conquistas, fixação e Arena de Cartas ficam em `/api/v1/gamification/*` dentro de `v1.ts`; Trilha (`/api/v1/gamification/trilha/*`) e Memória (`/api/v1/gamification/memory/*`) têm routers próprios (`trilha-routes.ts`, `memory-routes.ts`) montados antes do `v1.ts`. Todas exigem `requireAuth` e resolvem `uid` da sessão, nunca do cliente.
+
 **WebSocket:** apenas `room` na query string; sala padrão `geral`; o `upgrade` valida a sessão por cookie com `auth.api.getSession`, sem sessão ⇒ 401; nome e nível vêm do Postgres, não do cliente; eventos `room:switch` (sala validada), `chat:send` (800 chars), `chat:new`, `presence:update`. Cliente em `CommunityView.tsx`.
 
 **PWA/offline:** `vite.config.ts` com `registerType: 'autoUpdate'`, Workbox, plugin `copy-unbundled-src-assets`; `src/lib/offlineDb.ts` IndexedDB v2 com stores `questions` e `pending_attempts`; sincronização ao voltar online em `App.tsx`.
@@ -147,7 +158,7 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 - Entrada por link: `POST /api/pdfs/inspect-url` baixa e classifica sem extrair (útil para conferir antes), e `POST /api/pdfs/extract` aceita `sourceUrl` como alternativa ao upload — o PDF baixado vira o mesmo `file` do resto da rota. O gabarito também pode chegar por `answerKeyUrl`, baixado com teto de 15 MB e convertido no mesmo `answerKeyBuffer` do upload. Não há allowlist de domínio; o porteiro é a classificação de conteúdo, e os 400 de `PdfUrlError` explicam o motivo em vez de devolver erro genérico. `/api/pdfs/*` está sob a cota `ai-heavy` (20/min), incluindo a inspeção.
 - Cliente (`PdfAndScraperView.tsx`): fila de provas em que **cada prova tem o próprio gabarito opcional** (nenhum, PDF, URL ou sequência digitada) — o gabarito nunca é compartilhado entre provas da fila; uma prévia consolidada com progresso, campos detectados auto-preenchidos (edição manual prevalece) e edição de **todos** os campos de cada questão via `QuestionFormModal` em modo rascunho; o banco só é alterado no commit final. A extração habilita com arquivo **ou** link, sem exigir anexo.
 - `src/server/scraper.ts`: a allowlist abaixo vale para a **coleta de portais** (`ALLOWED_SCRAPE_HOSTS`), não para a importação de PDF por link, que aceita qualquer domínio público. Allowlist de hosts oficiais (Cebraspe, FGV, FCC, PCI, Cesgranrio, Vunesp e `www.gov.br` — `ALLOWED_SCRAPE_HOSTS`), bloqueio de localhost/IPs privados/`.local`/`.internal`, timeout de 8 s com `AbortController`, extração com Cheerio. Geração em lotes de até 5 questões (teto de 20) por fonte, concorrência configurável (`SCRAPER_CONCURRENCY`, padrão 2) e **um** fallback por lote, sem retry da varredura (ADR-0022). Falha transitória vira `metrics.partial`; `metrics.circuitBreaks` conta interrupções por quarentena, `metrics.partialReason` (`quarantine`/`configuration`/`transient`) distingue a causa sem expor mensagem crua e a UI reporta coleta parcial em vez de sucesso.
-- Testes unitários hoje: `tests/server/scraper.test.ts`, `tests/server/pdf-extraction.test.ts`, `tests/server/pdf-layout.test.ts`, `tests/server/pdf-answer-key.test.ts`, `tests/server/pdf-classify.test.ts`, `tests/server/pdf-url-download.test.ts`, `tests/server/ai-providers.test.ts`, `tests/server/admin-providers-routes.test.ts`, `tests/server/ai-providers-repository.test.ts`, `tests/server/rate-limit.test.ts`, `tests/server/prompt-safety.test.ts`, `tests/server/auth.test.ts` e demais suítes listadas na seção 9.
+- Testes: 54 suítes em `tests/` (`client/`, `server/`, `shared/`; utilitários em `helpers/`), cobrindo scraper, PDF (layout, gabarito, classificação, URL e busca de gabarito), auth e claims do Better Auth, roteador/cifragem/descoberta de provedores, rotas admin, rate limit, HTTP/WS, curadoria, questões e escala, gamificação/jogos (Arena, Trilha, Memória) e logs de dev. PGlite aplica todas as migrações do journal (`0000`–`0009`), sem rede nem segredos reais.
 
 ---
 
@@ -167,14 +178,14 @@ Não existe mais implementação paralela: contrato, rota e adaptador Postgres s
 
 | Item | Situação |
 |---|---|
-| Testes | Vitest 5.1.2 com `vitest.config.ts` + `tests/setup.ts` (ingest opcional de `console.error/warn` via `DEV_LOG_INGEST_URL`) e script `test:watch`; suítes cobrem scraper, extração de PDF, auth puro, claims do Better Auth em PGlite, roteador de IA, cifragem de chaves, descoberta de modelos, repositório e rotas admin de providers, rate limit, HTTP/WS e buffer de logs de dev. PGlite aplica `0000`/`0001`/`0002` com `AI_PROVIDER_ENCRYPTION_SECRET` determinístico de teste; sem servidor Postgres, rede externa ou segredos reais |
+| Testes | Vitest 5.1.2 com `vitest.config.ts` + `tests/setup.ts` (ingest opcional de `console.error/warn` via `DEV_LOG_INGEST_URL`) e script `test:watch`; suítes cobrem scraper, extração de PDF, auth puro, claims do Better Auth em PGlite, roteador de IA, cifragem de chaves, descoberta de modelos, repositório e rotas admin de providers, rate limit, HTTP/WS e buffer de logs de dev. PGlite aplica todas as migrações do journal (`0000`–`0009`) com `AI_PROVIDER_ENCRYPTION_SECRET` determinístico de teste; sem servidor Postgres, rede externa ou segredos reais. Hoje são 54 suítes em `tests/` (utilitários em `tests/helpers/`) |
 | Typecheck | `tsc --noEmit` (scripts `lint` e `typecheck`) com `strict` ativo em `tsconfig.json` (`strictNullChecks`, `noUncheckedIndexedAccess`, `noImplicitReturns`, `noFallthroughCasesInSwitch`, `noUnusedLocals`, `noUnusedParameters`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `forceConsistentCasingInFileNames`) |
 | Biome | `biome.json` substitui ESLint/Prettier; `src/**` passa a ser lintado. Regras `noExplicitAny`, `noNonNullAssertion`, `useImportType`, `noLabelWithoutControl` etc. estão desligadas até limpeza incremental |
 | CI/CD | `.github/workflows/ci.yml`: `npm ci` → `biome check` → typecheck → `vitest run` → `vite build` → `git diff --check` → gates agentic |
 | Git hooks | Husky 9 instalado via `prepare`; `pre-commit` roda `lint-staged` + typecheck + guarda de branch + invariantes, `commit-msg` valida Conventional Commits e `pre-push` roda check/typecheck/test/build + gates. Config em `.husky/`, `.lintstagedrc.json` e `commitlint.config.js` |
 | Cobertura | `.gitignore` já ignora `coverage/`, mas não há ferramenta |
 | Migrações | SQL versionados em `drizzle/` com entradas em `drizzle/meta/_journal.json` e snapshots correspondentes; `drizzle-kit migrate` aplica, `drizzle-kit push` fica restrito ao dev local. `npm run agent:check` rejeita SQL órfão |
-| Documentação | `AGENTS.md`, `CLAUDE.md`, `opencode.jsonc`, `docs/agents/` (specs), `docs/adr/` (decisões), `docs/PODMAN_LOCAL_DEV.md`, `metadata.json`, `.env.example` |
+| Documentação | `AGENTS.md`, `CLAUDE.md`, `opencode.jsonc`, `docs/agents/` (specs), `docs/adr/` (decisões), `docs/PODMAN_LOCAL_DEV.md`, `docs/refactor/` (planos de decomposição), `specs/` e `reports/` (versionados), `metadata.json`, `.env.example` |
 | `.env.example` | Lista `AUTH_SECRET`, `AI_PROVIDER_ENCRYPTION_SECRET` (obrigatório para o painel, ≥32 caracteres), `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `DATABASE_URL`, `GEMINI_API_KEY` (fallback legado opcional), `TRUST_PROXY_HOPS` e as variáveis `COMPOSE_*`, incluindo `COMPOSE_AI_PROVIDER_ENCRYPTION_SECRET`; os placeholders `COMPOSE_*` evitam a autorreferência do `podman-compose` 1.3.0 e não há fallback fraco de segredo |
 
 ---
