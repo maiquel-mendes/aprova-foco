@@ -1,4 +1,18 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "instructions": ["docs/agents/00-contexto-projeto.md"]
+  "instructions": ["docs/agents/00-contexto-projeto.md"],
+  "worktree": {
+    "directory": "../aprova-foco-worktrees"
+  },
+  "agents": {
+    "build": {
+      "permissions": [
+        { "action": "shell", "resource": "git push*", "effect": "deny" },
+        { "action": "shell", "resource": "git reset --hard*", "effect": "deny" },
+        { "action": "shell", "resource": "git clean -f*", "effect": "deny" },
+        { "action": "shell", "resource": "git worktree remove*", "effect": "deny" },
+        { "action": "shell", "resource": "git merge*", "effect": "ask" }
+      ]
+    }
+  }
 }

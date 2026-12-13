@@ -1,0 +1,106 @@
+---
+agente: build
+session_id: "ses_d904dd4e7ffeR3peO6RtoI66J1"
+branch: feature/paralelismo-lanes
+base: main
+arquivos_alterados:
+  - .opencode/agents/arquiteto.md
+  - .opencode/agents/design.md
+  - .opencode/agents/developer.md
+  - .opencode/agents/review.md
+  - .opencode/agents/security.md
+  - .opencode/agents/testing.md
+  - .opencode/agents/versionamento.md
+  - .opencode/commands/nova-entrega.md
+  - AGENTS.md
+  - docs/adr/0023-paralelismo-por-lanes.md
+  - docs/adr/README.md
+  - docs/agents/00-contexto-projeto.md
+  - docs/runbooks/paralelismo-lanes.md
+  - opencode.jsonc
+  - scripts/lane.sh
+  - tests/client/jogos-hub.test.ts
+  - tests/tooling/agents-config.test.ts
+verificacoes_executadas:
+  - npm run typecheck
+  - npm run check
+  - npm test
+  - npm run build
+  - git diff --check main..HEAD
+  - node scripts/agentic-gate.mjs branch
+  - node scripts/agentic-gate.mjs invariants
+  - opencode debug config (worktree.directory e permissões resolvidas)
+  - opencode debug agents (sete papéis com mode=all e deny aplicado)
+  - bash -n scripts/lane.sh
+  - scripts/lane.sh --help
+  - scripts/lane.sh new teste-lanes --port 3199 (smoke em LANES_DIR temporário; lane removida depois)
+backend_afetado: nao
+migracoes: nenhuma
+delegado_para_revisao: review
+---
+
+# Manifesto — feature/paralelismo-lanes
+
+## Objetivo
+
+Permitir que vários agentes trabalhem em paralelo no OpenCode sem colidir no mesmo checkout, mantendo as garantias já exigidas pelo repositório (branch por entrega, manifesto, parecer independente e gates). O operador deixa de conviver com apenas `build` e `plan` no seletor da TUI: os sete papéis passam a ser selecionáveis como agentes primários e continuam disponíveis como subagentes.
+
+## Mudanças
+
+### `.opencode/agents/*.md` (7 arquivos)
+
+- `mode: subagent` → `mode: all` em `arquiteto`, `design`, `developer`, `review`, `security`, `testing` e `versionamento`.
+- Bloco final de permissões negando `git push`, `git reset --hard`, `git clean -f` e `git worktree remove` em todos os papéis. `deny` vence `--auto`, então o despacho assíncrono não abre caminho para push, reset destrutivo ou remoção de lane.
+- O adaptador continua sendo uma ponte curta para `docs/agents/0N-<papel>.md`; nenhuma regra foi duplicada.
+
+### `opencode.jsonc`
+
+- `worktree.directory: "../aprova-foco-worktrees"` — lanes fora do checkout canônico, sem sujar `git status` nem exigir entrada no `.gitignore`.
+- Permissões do `build`: nega push, reset `--hard`, `clean -f` e `worktree remove`; `git merge` passa a exigir confirmação (`ask`).
+
+### `scripts/lane.sh` (novo, executável)
+
+Bootstrap determinístico de uma lane:
+
+- `new <slug> [--port N] [--type ...] [--base ...]`: worktree + branch + `.env` com `PORT` e `DATABASE_URL` próprios + banco `aprovafoco_<slug>` + `npm ci` + `drizzle-kit migrate`.
+- `list`, `env`, `dev`, `open`, `run`, `sync`, `rm`.
+- `dev` passa a porta da lane explicitamente ao `scripts/dev-server.sh`, que mata apenas a porta recebida — uma lane não derruba o servidor de outra.
+- `run` despacha `opencode run --auto --agent <papel>` dentro do worktree.
+- `rm` recusa lane suja ou com branch não mesclada; banco só cai com `--drop-db`.
+- Falha de Postgres degrada com aviso e instrução de migração, em vez de abortar a lane.
+
+### `.opencode/commands/nova-entrega.md` (novo)
+
+Comando `/nova-entrega <slug> <objetivo>`: orquestra arquiteto (mapa de impacto) → criação da lane → despacho do developer → gates na lane → revisor independente, e para no gate humano (merge, push, tag e remoção continuam sendo do operador).
+
+### `docs/adr/0023-paralelismo-por-lanes.md` + índice
+
+ADR com contexto, decisão, alternativas (subagentes no mesmo diretório, clones, `--worktree` puro, plugin de strategy) e consequências. Indexado em `docs/adr/README.md`.
+
+### `docs/runbooks/paralelismo-lanes.md` (novo)
+
+Regras operacionais: anatomia da lane, pré-requisitos, comandos, fluxo de entrega, donos dos arquivos globais (índice de ADR, journal do Drizzle, `package.json`, contexto do projeto, `.env.example`), fila de merge com rebase antes do `--no-ff`, papéis que paralelizam e diagnóstico.
+
+### `AGENTS.md` e `docs/agents/00-contexto-projeto.md`
+
+- Ponte de uma linha no `AGENTS.md` para o runbook.
+- §2 ganha `scripts/lane.sh` na tabela de comandos; §7 contabiliza a suíte nova; §9 e §12 documentam lanes, `mode: all` e as negações.
+
+### Testes
+
+- `tests/tooling/agents-config.test.ts` (novo): guarda determinística de que os sete papéis declaram `mode: all`, negam os quatro comandos destrutivos, que `opencode.jsonc` tem `worktree.directory` e `git merge` como `ask` no `build`, que o script existe/é executável/implementa os comandos e que o ADR e o runbook estão publicados.
+- `tests/client/jogos-hub.test.ts`: recalibra a guarda de tamanho de `src/App.tsx` (459 → 462). A asserção estava vermelha na `main` desde `b1e4a85`, que adicionou 3 linhas ao arquivo sem atualizar a contagem; não tem relação funcional com lanes, mas mantém a suíte verde.
+
+## Decisões de projeto
+
+1. A unidade de isolamento é a **lane** (worktree + runtime), não o subagente. Subagentes herdam o diretório do pai; dois subagentes no mesmo checkout continuam colidindo. O `default_agent` permanece intocado.
+2. O bootstrap fica no shell script, não em `opencode run --worktree=<nome>`: a TUI cria o worktree, mas não copia `.env`, não reserva porta, não cria banco e não instala dependências.
+3. Segurança por negação: `--auto` só dispensa confirmação do que não foi negado. Push, reset destrutivo, `clean -f`, remoção de worktree e merge continuam exigindo o operador.
+4. A `main` não é tocada por agente: o pre-commit já bloqueia commit direto e o merge continua `--no-ff` após parecer aprovado.
+
+## Limitações declaradas
+
+- Criar worktree pela TUI (Ctrl+N) não roda o bootstrap da lane; nesse caso é preciso `scripts/lane.sh new` antes de confiar no ambiente.
+- `worktree.strategy` por plugin foi avaliado e adiado: adiciona dependência de `@opencode/plugin` para um ganho que o script entrega hoje.
+- Migrações de lanes diferentes continuam serializadas por convenção (um dono por vez); não há trava distribuída.
+- O banco de cada lane é local; sem Postgres acessível, a lane é criada com migrações pendentes.

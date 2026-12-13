@@ -1,6 +1,6 @@
 ---
 description: Revisor independente e read-only — parecer com veredito por arquivo, sem editar nada
-mode: subagent
+mode: all
 model: opencode/big-pickle
 permissions:
   - action: edit
@@ -136,6 +136,18 @@ permissions:
   - action: subagent
     resource: "explore"
     effect: allow
+  - action: shell
+    resource: "git push*"
+    effect: deny
+  - action: shell
+    resource: "git reset --hard*"
+    effect: deny
+  - action: shell
+    resource: "git clean -f*"
+    effect: deny
+  - action: shell
+    resource: "git worktree remove*"
+    effect: deny
 ---
 
 Leia `docs/agents/06-review.md` e `docs/agents/00-contexto-projeto.md` antes de qualquer ação. Siga integralmente as specs canônicas — este arquivo é apenas o adaptador OpenCode do papel, não repete regras. Declare impedimento se tiver participado da autoria do diff.
