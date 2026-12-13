@@ -13,7 +13,7 @@
 #   scripts/lane.sh open <slug>
 #   scripts/lane.sh run <slug> --agent <papel> "<instrução>"
 #   scripts/lane.sh sync <slug> [--base main]
-#   scripts/lane.sh rm <slug> [--force] [--drop-db]
+#   scripts/lane.sh rm <slug> [--force] [--drop-db] [--base main]
 #
 # Regras: docs/runbooks/paralelismo-lanes.md. Decisão: ADR-0023.
 set -euo pipefail
@@ -74,6 +74,8 @@ acquire_lock() {
   if command -v flock >/dev/null 2>&1; then
     exec 9>"$LANES_DIR/.lane.lock"
     flock 9
+  else
+    echo "aviso: flock ausente; a criação de lanes não será serializada" >&2
   fi
 }
 
@@ -119,13 +121,20 @@ port_in_use() {
 next_port() {
   local port=3101 lane
   # Portas já reservadas pelas lanes existentes têm prioridade sobre a busca.
-  while IFS= read -r lane; do
-    local reserved
-    reserved="$(env_value "$lane/.env" PORT || true)"
-    if [[ "$reserved" =~ ^[0-9]+$ ]] && [ "$reserved" -ge "$port" ]; then
-      port=$((reserved + 1))
-    fi
-  done < <(git -C "$CANONICAL" worktree list --porcelain | awk '$1 == "worktree" { print $2 }' | tail -n +2)
+  # `${line#worktree }` preserva caminhos com espaço (awk truncaria no $2).
+  while IFS= read -r line; do
+    case "$line" in
+      worktree\ *)
+        lane="${line#worktree }"
+        [ "$lane" = "$CANONICAL" ] && continue
+        local reserved
+        reserved="$(env_value "$lane/.env" PORT || true)"
+        if [[ "$reserved" =~ ^[0-9]+$ ]] && [ "$reserved" -ge "$port" ]; then
+          port=$((reserved + 1))
+        fi
+        ;;
+    esac
+  done < <(git -C "$CANONICAL" worktree list --porcelain)
   while port_in_use "$port"; do
     port=$((port + 1))
   done
@@ -293,6 +302,13 @@ cmd_run() {
     esac
   done
   [ -n "$prompt" ] || die 'informe a instrução entre aspas'
+  case "$agent" in
+    arquiteto | design | developer | testing | security | review | versionamento) ;;
+    build)
+      die "o papel build é interativo; despache um dos sete papéis (build mantém 'ask' para merge)"
+      ;;
+    *) die "papel inválido '$agent': use arquiteto, design, developer, testing, security, review ou versionamento" ;;
+  esac
   local worktree port
   worktree="$(resolve_lane "$slug")"
   port="$(env_value "$worktree/.env" PORT || echo 3101)"
@@ -302,9 +318,18 @@ cmd_run() {
   if [ -n "$title" ]; then
     extra=(--title "$title")
   fi
+  # O processo filho não herda agente SSH nem helper de credencial: sem isso,
+  # `--auto` poderia aprovar um push composto (ex.: `xargs git push`) que a
+  # denylist textual não alcança. Isto reduz a superfície, não é sandbox.
   (
     cd "$worktree"
-    PORT="$port" opencode run --auto --agent "$agent" ${extra[@]+"${extra[@]}"} "$prompt"
+    env -u SSH_AUTH_SOCK -u GIT_ASKPASS -u SSH_ASKPASS \
+      GIT_TERMINAL_PROMPT=0 \
+      GIT_CONFIG_COUNT=1 \
+      GIT_CONFIG_KEY_0=credential.helper \
+      GIT_CONFIG_VALUE_0= \
+      PORT="$port" \
+      opencode run --auto --agent "$agent" ${extra[@]+"${extra[@]}"} "$prompt"
   )
 }
 

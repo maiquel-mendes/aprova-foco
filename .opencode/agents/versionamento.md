@@ -128,6 +128,21 @@ permissions:
   - action: shell
     resource: "*; rm -fr*"
     effect: deny
+  - action: shell
+    resource: "git -C*merge*"
+    effect: deny
+  - action: shell
+    resource: "*&& git merge*"
+    effect: deny
+  - action: shell
+    resource: "*; git merge*"
+    effect: deny
+  - action: shell
+    resource: "*&& git -C*merge*"
+    effect: deny
+  - action: shell
+    resource: "*; git -C*merge*"
+    effect: deny
 ---
 
 Leia `docs/agents/07-versionamento.md` e `docs/agents/00-contexto-projeto.md` antes de qualquer ação. Siga integralmente as specs canônicas — este arquivo é apenas o adaptador OpenCode do papel, não repete regras.

@@ -31,7 +31,10 @@
         { "action": "shell", "resource": "*; rm -rf*", "effect": "deny" },
         { "action": "shell", "resource": "*&& rm -fr*", "effect": "deny" },
         { "action": "shell", "resource": "*; rm -fr*", "effect": "deny" },
-        { "action": "shell", "resource": "git merge*", "effect": "ask" }
+        { "action": "shell", "resource": "git merge*", "effect": "ask" },
+        { "action": "shell", "resource": "git -C*merge*", "effect": "ask" },
+        { "action": "shell", "resource": "*&& git merge*", "effect": "ask" },
+        { "action": "shell", "resource": "*; git merge*", "effect": "ask" }
       ]
     }
   }

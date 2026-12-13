@@ -35,7 +35,7 @@ scripts/lane.sh rm <slug> [--force] [--drop-db] [--base main]
 
 - `new` cria worktree + branch, grava `.env` com `PORT` e `DATABASE_URL` da lane, cria o banco, roda `npm ci` e aplica `drizzle-kit migrate`. A criação é serializada por `flock` para duas lanes não escolherem a mesma porta ou o mesmo banco.
 - `dev` sobe o servidor **daquela** lane na porta dela (`PORT` explícito para o `dev-server.sh`); não derruba o servidor de outra lane.
-- `run` despacha um agente no worktree com `opencode run --auto`; `--agent` aceita `arquiteto`, `design`, `developer`, `testing`, `security`, `review` ou `versionamento`.
+- `run` despacha um agente no worktree com `opencode run --auto`; `--agent` aceita `arquiteto`, `design`, `developer`, `testing`, `security`, `review` ou `versionamento` e **recusa `build`** (o build é a sessão interativa, onde `ask` ainda é confirmação humana). O filho roda sem agente SSH e sem helper de credencial, com `GIT_TERMINAL_PROMPT=0`.
 - `rm` recusa lane com alterações ou branch não mesclada; `--force` assume o risco e `--drop-db` derruba o banco. O caminho da lane é validado e confinado a `LANES_DIR`, então um slug com travessia não alcança o worktree de outra lane.
 
 ## Fluxo de uma entrega
@@ -75,12 +75,12 @@ scripts/lane.sh rm vercel-neon-deploy --drop-db
 | R4 | Migração serializada: duas lanes não alteram `drizzle/` ao mesmo tempo | `lane.sh list` mostra quem está ativo |
 | R5 | Runtime isolado: porta, banco, `.env` e `node_modules` por lane | bootstrap do `lane.sh new` |
 | R6 | Revisor ≠ autor, em sessão separada e read-only | `review` nega `edit`; gate compara `revisor`/`autor` |
-| R7 | Merge em fila, uma branch por vez, rebase antes | `git merge` = `ask`; push negado a agentes |
+| R7 | Merge em fila, uma branch por vez, rebase antes | merge é ato do operador; papéis despachados com `--auto` negam `git merge` e push |
 | R8 | `--auto` só dentro da lane; `deny` vence `--auto` | bloco de negação em todos os papéis, com `deny` depois das permissões |
 | R9 | Lane só é removida limpa e mesclada | `lane.sh rm` recusa sem `--force`; agentes têm `scripts/lane.sh rm` negado |
-| R10 | Push, merge e remoção forçada são do operador; tag é restrita ao `versionamento` | negação de `git push`, `git merge`, `git worktree remove`, `scripts/lane.sh rm`, `dropdb` e `rm -rf`; `git tag` negado nos demais papéis |
+| R10 | Push, merge e remoção forçada são do operador; tag é restrita ao `versionamento` | negação de `git push`, `git merge`, `git worktree remove`, `scripts/lane.sh rm`, `dropdb` e `rm -rf` nos sete papéis (despachados com `--auto`); `build` mantém `merge` como `ask` e `run` recusa `build`; `git tag` negado nos demais papéis |
 
-A negação é textual e cobre comando no início e após `&&`/`;` — não é sandbox. Comandos que apenas mencionam um termo proibido também são barrados (por exemplo, `rg 'dropdb' docs`); nesse caso use leitura de arquivo ou `grep` sobre um padrão que não contenha o termo literal. A garantia real continua sendo que a lane é descartável e o agente não tem credencial de push.
+A negação é textual e cobre comando no início e após `&&`/`;` — não é sandbox. Comandos que apenas mencionam um termo proibido também são barrados (por exemplo, `rg 'dropdb' docs`); nesse caso use leitura de arquivo ou `grep` sobre um padrão que não contenha o termo literal. Para reduzir escapes, `lane.sh run` remove `SSH_AUTH_SOCK`, `GIT_ASKPASS`, `SSH_ASKPASS` e `credential.helper` do filho e desliga o prompt (`GIT_TERMINAL_PROMPT=0`). A garantia real continua sendo que a lane é descartável e o operador não autoriza push sem revisar o diff.
 
 ### Donos dos arquivos globais
 
