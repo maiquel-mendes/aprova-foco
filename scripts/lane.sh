@@ -21,7 +21,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(git -C "$SCRIPT_DIR/.." rev-parse --show-toplevel)"
 # O diretório principal é o primeiro listado por `git worktree list`.
-CANONICAL="$(git -C "$REPO_ROOT" worktree list --porcelain | awk 'NR == 1 && $1 == "worktree" { print $2 }')"
+CANONICAL="$(git -C "$REPO_ROOT" worktree list --porcelain | awk 'NR == 1 && $1 == "worktree" { sub(/^worktree /, ""); print }')"
 LANES_DIR="${LANES_DIR:-$(dirname "$CANONICAL")/$(basename "$CANONICAL")-worktrees}"
 DB_PREFIX="${LANE_DB_PREFIX:-aprovafoco_}"
 
@@ -49,6 +49,32 @@ validate_slug() {
 
 worktree_of() {
   echo "$LANES_DIR/$1"
+}
+
+# Valida o slug e devolve o diretório da lane, garantindo que fica sob LANES_DIR.
+resolve_lane() {
+  local slug="${1:-}"
+  [ -n "$slug" ] || die "informe o slug"
+  validate_slug "$slug"
+  local worktree="$LANES_DIR/$slug"
+  [ -d "$worktree" ] || die "lane '$slug' não existe"
+  local resolved base
+  resolved="$(cd -- "$worktree" && pwd -P)"
+  base="$(cd -- "$LANES_DIR" && pwd -P)"
+  case "$resolved" in
+    "$base"/*) ;;
+    *) die "lane '$slug' resolve fora de $LANES_DIR: $resolved" ;;
+  esac
+  printf '%s\n' "$worktree"
+}
+
+# Serializa a criação de lanes (porta e banco não podem ser escolhidos em paralelo).
+acquire_lock() {
+  mkdir -p "$LANES_DIR"
+  if command -v flock >/dev/null 2>&1; then
+    exec 9>"$LANES_DIR/.lane.lock"
+    flock 9
+  fi
 }
 
 branch_of() {
@@ -142,6 +168,11 @@ cmd_new() {
   done
   [ -n "$slug" ] || die "informe o slug: scripts/lane.sh new <slug>"
   validate_slug "$slug"
+  if [ -n "$port" ]; then
+    [[ "$port" =~ ^[0-9]+$ ]] || die "--port exige um número (ex.: --port 3101)"
+    [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || die "--port fora da faixa 1024-65535: $port"
+  fi
+  acquire_lock
 
   local worktree branch dir_url db_name db_ready=false
   worktree="$(worktree_of "$slug")"
@@ -225,8 +256,7 @@ cmd_list() {
 cmd_env() {
   local slug="${1:?informe o slug}"
   local worktree
-  worktree="$(worktree_of "$slug")"
-  [ -d "$worktree" ] || die "lane '$slug' não existe"
+  worktree="$(resolve_lane "$slug")"
   local port db
   port="$(env_value "$worktree/.env" PORT || echo 3101)"
   db="$(env_value "$worktree/.env" DATABASE_URL || true)"
@@ -237,8 +267,7 @@ cmd_env() {
 cmd_dev() {
   local slug="${1:?informe o slug}"
   local worktree port
-  worktree="$(worktree_of "$slug")"
-  [ -d "$worktree" ] || die "lane '$slug' não existe"
+  worktree="$(resolve_lane "$slug")"
   port="$(env_value "$worktree/.env" PORT || echo 3101)"
   cd "$worktree"
   PORT="$port" exec bash scripts/dev-server.sh
@@ -247,8 +276,7 @@ cmd_dev() {
 cmd_open() {
   local slug="${1:?informe o slug}"
   local worktree
-  worktree="$(worktree_of "$slug")"
-  [ -d "$worktree" ] || die "lane '$slug' não existe"
+  worktree="$(resolve_lane "$slug")"
   cd "$worktree"
   exec opencode .
 }
@@ -261,13 +289,12 @@ cmd_run() {
     case "$1" in
       --agent) agent="${2:?--agent exige um papel}"; shift 2 ;;
       --title) title="${2:?--title exige um texto}"; shift 2 ;;
-      *) prompt="$1"; shift ;;
+      *) prompt="${prompt:+$prompt }$1"; shift ;;
     esac
   done
   [ -n "$prompt" ] || die 'informe a instrução entre aspas'
   local worktree port
-  worktree="$(worktree_of "$slug")"
-  [ -d "$worktree" ] || die "lane '$slug' não existe"
+  worktree="$(resolve_lane "$slug")"
   port="$(env_value "$worktree/.env" PORT || echo 3101)"
   require_cmd opencode
   info "despachando agente '$agent' na lane '$slug'"
@@ -292,32 +319,31 @@ cmd_sync() {
     esac
   done
   local worktree
-  worktree="$(worktree_of "$slug")"
-  [ -d "$worktree" ] || die "lane '$slug' não existe"
+  worktree="$(resolve_lane "$slug")"
   git -C "$worktree" rebase "$base"
 }
 
 cmd_rm() {
   local slug="${1:?informe o slug}"
   shift
-  local force=false drop_db=false
+  local force=false drop_db=false base="main"
   while [ $# -gt 0 ]; do
     case "$1" in
       --force) force=true; shift ;;
       --drop-db) drop_db=true; shift ;;
+      --base) base="${2:?--base exige uma ref}"; shift 2 ;;
       *) die "argumento desconhecido: $1" ;;
     esac
   done
   local worktree db_name dirty branch force_flag=()
-  worktree="$(worktree_of "$slug")"
-  [ -d "$worktree" ] || die "lane '$slug' não existe"
+  worktree="$(resolve_lane "$slug")"
   dirty="$(git -C "$worktree" status --porcelain)"
   if [ -n "$dirty" ] && [ "$force" != true ]; then
     die "lane '$slug' tem alterações não commitadas; use --force após revisar"
   fi
   branch="$(git -C "$worktree" rev-parse --abbrev-ref HEAD)"
-  if [ "$force" != true ] && ! git -C "$CANONICAL" merge-base --is-ancestor "$branch" main 2>/dev/null; then
-    die "lane '$slug' ($branch) não está mesclada em main; use --force após revisar"
+  if [ "$force" != true ] && ! git -C "$CANONICAL" merge-base --is-ancestor "$branch" "$base" 2>/dev/null; then
+    die "lane '$slug' ($branch) não está mesclada em $base; use --force após revisar"
   fi
   if [ "$force" = true ]; then
     force_flag=(--force)

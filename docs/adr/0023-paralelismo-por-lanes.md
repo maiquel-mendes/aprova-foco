@@ -19,7 +19,9 @@ No OpenCode, dois papéis de trabalho (`arquiteto`, `developer` etc.) só aparec
 3. **Papéis utilizáveis como primários e como subagentes** (`mode: all`), para que o seletor da TUI ofereça `arquiteto`, `design`, `developer`, `testing`, `security`, `review` e `versionamento` sem perder a delegação por subagente.
 4. **Automação determinística do bootstrap** em `scripts/lane.sh` (`new`, `list`, `env`, `dev`, `open`, `run`, `sync`, `rm`): cria o worktree e a branch, copia o `.env` reescrevendo `PORT` e `DATABASE_URL`, cria o banco da lane e aplica as migrações; a falha de banco degrada com aviso em vez de abortar a lane.
 5. **Despacho paralelo sem interatividade** com `scripts/lane.sh run <slug> --agent <papel> "<instrução>"`, que executa `opencode run --auto` dentro do worktree. `--auto` só aprova o que não está negado; `deny` continua vencendo.
-6. **Segurança por negação, não por confiança.** Todos os papéis negam `git push`, `git reset --hard`, `git clean -f` e `git worktree remove`; `build` nega os mesmos comandos e pede confirmação para `git merge`. Push, tag de release, merge e remoção de lane são atos do operador.
+6. **Segurança por negação, não por confiança.** Todos os papéis negam `git push` (inclusive `git -C <dir> push`), `git reset --hard`, `git clean`, `git worktree remove`, `scripts/lane.sh rm` (inclusive via `bash scripts/lane.sh rm`), `dropdb` e `rm -rf`; os seis papéis que não são `versionamento` também negam `git tag`. `build` aplica o mesmo bloco e pede confirmação para `git merge`. Push, merge e remoção forçada de lane são atos do operador; a tag fica restrita ao papel `versionamento` e só é publicada quando o operador autoriza o push.
+
+   A denylist é textual: cobre o comando no início e depois de `&&`/`;`, que é como agentes encadeiam shell. Ela **não é um sandbox** — composições exóticas (`xargs`, `sh -c`, subshell) escapam, e comandos que apenas *mencionam* os termos (como `rg 'dropdb' docs`) também são bloqueados. O limite real é outro: o worktree é descartável e o agente não tem credencial de push.
 7. **Governança de arquivos globais.** `docs/adr/README.md`, `drizzle/meta/_journal.json`, `package.json` e `00-contexto-projeto.md` têm um único dono por vez; migração é serializada. As regras operacionais ficam no runbook, não na memória de cada agente.
 
 ## Alternativas consideradas
@@ -39,7 +41,7 @@ No OpenCode, dois papéis de trabalho (`arquiteto`, `developer` etc.) só aparec
 
 ## Estado de implementação
 
-- `scripts/lane.sh` — implementado nesta entrega: `new`, `list`, `env`, `dev`, `open`, `run`, `sync`, `rm`; valida slug, recusa lane suja ou não mesclada e só remove banco com `--drop-db`.
+- `scripts/lane.sh` — implementado nesta entrega: `new`, `list`, `env`, `dev`, `open`, `run`, `sync`, `rm`; valida o slug em todos os subcomandos e confina o caminho a `LANES_DIR`, recusa lane suja ou não mesclada e só remove banco com `--drop-db`.
 - `.opencode/agents/*.md` — `mode: all` e bloco de negação de comandos destrutivos em todos os sete papéis.
 - `opencode.jsonc` — `worktree.directory`, negações e `git merge` como confirmação para `build`.
 - `docs/runbooks/paralelismo-lanes.md` — regras de convivência, donos de arquivos globais e fluxo de merge.

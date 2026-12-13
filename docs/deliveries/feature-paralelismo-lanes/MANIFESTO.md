@@ -20,6 +20,7 @@ arquivos_alterados:
   - opencode.jsonc
   - scripts/lane.sh
   - tests/client/jogos-hub.test.ts
+  - tests/server/question-scale-schema.test.ts
   - tests/tooling/agents-config.test.ts
 verificacoes_executadas:
   - npm run typecheck
@@ -50,7 +51,8 @@ Permitir que vários agentes trabalhem em paralelo no OpenCode sem colidir no me
 ### `.opencode/agents/*.md` (7 arquivos)
 
 - `mode: subagent` → `mode: all` em `arquiteto`, `design`, `developer`, `review`, `security`, `testing` e `versionamento`.
-- Bloco final de permissões negando `git push`, `git reset --hard`, `git clean -f` e `git worktree remove` em todos os papéis. `deny` vence `--auto`, então o despacho assíncrono não abre caminho para push, reset destrutivo ou remoção de lane.
+- Bloco final de permissões negando, em todos os papéis: `git push` (inclusive `git -C <dir> push`), `git reset --hard`, `git clean`, `git worktree remove`, `scripts/lane.sh rm` (inclusive via `bash scripts/lane.sh rm`), `dropdb` e `rm -rf`/`rm -fr`/`rm -Rf`. `git tag` é negado nos seis papéis que não são `versionamento`. `deny` vence `--auto`, então o despacho assíncrono não abre caminho para push, reset destrutivo, remoção de lane ou derrubada de banco.
+- O bloco de negação fica **depois** das permissões que precisa sobrepor; a precedência do OpenCode é a última regra que casa.
 - O adaptador continua sendo uma ponte curta para `docs/agents/0N-<papel>.md`; nenhuma regra foi duplicada.
 
 ### `opencode.jsonc`
@@ -65,8 +67,9 @@ Bootstrap determinístico de uma lane:
 - `new <slug> [--port N] [--type ...] [--base ...]`: worktree + branch + `.env` com `PORT` e `DATABASE_URL` próprios + banco `aprovafoco_<slug>` + `npm ci` + `drizzle-kit migrate`.
 - `list`, `env`, `dev`, `open`, `run`, `sync`, `rm`.
 - `dev` passa a porta da lane explicitamente ao `scripts/dev-server.sh`, que mata apenas a porta recebida — uma lane não derruba o servidor de outra.
-- `run` despacha `opencode run --auto --agent <papel>` dentro do worktree.
-- `rm` recusa lane suja ou com branch não mesclada; banco só cai com `--drop-db`.
+- `run` despacha `opencode run --auto --agent <papel>` dentro do worktree; a instrução aceita vários argumentos e é remontada com espaço.
+- `rm` valida o slug, confina o caminho a `LANES_DIR` (travessia como `x/../outra-lane` é rejeitada), recusa lane suja ou com branch não mesclada — aceita `--base` — e só derruba o banco com `--drop-db`.
+- `new` valida `--port` numérico na faixa 1024-65535 e serializa a criação com `flock` para duas lanes não escolherem a mesma porta ou banco.
 - Falha de Postgres degrada com aviso e instrução de migração, em vez de abortar a lane.
 
 ### `.opencode/commands/nova-entrega.md` (novo)
@@ -88,19 +91,22 @@ Regras operacionais: anatomia da lane, pré-requisitos, comandos, fluxo de entre
 
 ### Testes
 
-- `tests/tooling/agents-config.test.ts` (novo): guarda determinística de que os sete papéis declaram `mode: all`, negam os quatro comandos destrutivos, que `opencode.jsonc` tem `worktree.directory` e `git merge` como `ask` no `build`, que o script existe/é executável/implementa os comandos e que o ADR e o runbook estão publicados.
+- `tests/tooling/agents-config.test.ts` (novo): guarda determinística de que os sete papéis declaram `mode: all`, de que cada comando destrutivo tem `effect: deny` **amarrado ao próprio recurso** (última regra que casa), de que `git tag` só é permitido ao `versionamento`, de que `opencode.jsonc` tem `worktree.directory` e o mesmo bloco no `build` com `git merge` como `ask`, de que o script existe/é executável/implementa os comandos, de que todo subcomando recusa slug com travessia, de que `--port` não numérico falha antes de criar lane, e de que ADR e runbook estão publicados.
 - `tests/client/jogos-hub.test.ts`: recalibra a guarda de tamanho de `src/App.tsx` (459 → 462). A asserção estava vermelha na `main` desde `b1e4a85`, que adicionou 3 linhas ao arquivo sem atualizar a contagem; não tem relação funcional com lanes, mas mantém a suíte verde.
+- `tests/server/question-scale-schema.test.ts`: timeout de 30 s no backfill da migração 0003, que leva ~6-7 s em PGlite e estourava o padrão de 5 s sob carga paralela. Não muda a asserção.
 
 ## Decisões de projeto
 
 1. A unidade de isolamento é a **lane** (worktree + runtime), não o subagente. Subagentes herdam o diretório do pai; dois subagentes no mesmo checkout continuam colidindo. O `default_agent` permanece intocado.
 2. O bootstrap fica no shell script, não em `opencode run --worktree=<nome>`: a TUI cria o worktree, mas não copia `.env`, não reserva porta, não cria banco e não instala dependências.
-3. Segurança por negação: `--auto` só dispensa confirmação do que não foi negado. Push, reset destrutivo, `clean -f`, remoção de worktree e merge continuam exigindo o operador.
+3. Segurança por negação: `--auto` só dispensa confirmação do que não foi negado. Push (`git push` e `git -C … push`), reset destrutivo, `git clean`, remoção de worktree, `scripts/lane.sh rm`, `dropdb`, `rm -rf` e `git tag` (fora do `versionamento`) continuam exigindo o operador. Merge segue `ask`/`deny`.
 4. A `main` não é tocada por agente: o pre-commit já bloqueia commit direto e o merge continua `--no-ff` após parecer aprovado.
+5. O slug é a única chave de caminho: todo subcomando valida o formato e confina o diretório resolvido a `LANES_DIR`, para que um slug com travessia não alcance o worktree de outra lane.
 
 ## Limitações declaradas
 
 - Criar worktree pela TUI (Ctrl+N) não roda o bootstrap da lane; nesse caso é preciso `scripts/lane.sh new` antes de confiar no ambiente.
 - `worktree.strategy` por plugin foi avaliado e adiado: adiciona dependência de `@opencode/plugin` para um ganho que o script entrega hoje.
-- Migrações de lanes diferentes continuam serializadas por convenção (um dono por vez); não há trava distribuída.
+- Migrações de lanes diferentes continuam serializadas por convenção (um dono por vez); não há trava distribuída, apenas `flock` local na criação da lane.
+- O parecer do revisor é read-only: quem grava `REVIEW.md` é o orquestrador, a partir do veredito devolvido pela sessão de revisão.
 - O banco de cada lane é local; sem Postgres acessível, a lane é criada com migrações pendentes.

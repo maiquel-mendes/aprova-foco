@@ -63,13 +63,70 @@ permissions:
     resource: "git push*"
     effect: deny
   - action: shell
+    resource: "*&& git push*"
+    effect: deny
+  - action: shell
+    resource: "*; git push*"
+    effect: deny
+  - action: shell
+    resource: "git -C*push*"
+    effect: deny
+  - action: shell
+    resource: "*&& git -C*push*"
+    effect: deny
+  - action: shell
+    resource: "*; git -C*push*"
+    effect: deny
+  - action: shell
     resource: "git reset --hard*"
     effect: deny
   - action: shell
-    resource: "git clean -f*"
+    resource: "git clean*"
     effect: deny
   - action: shell
     resource: "git worktree remove*"
+    effect: deny
+  - action: shell
+    resource: "scripts/lane.sh rm*"
+    effect: deny
+  - action: shell
+    resource: "bash scripts/lane.sh rm*"
+    effect: deny
+  - action: shell
+    resource: "*&& scripts/lane.sh rm*"
+    effect: deny
+  - action: shell
+    resource: "*; scripts/lane.sh rm*"
+    effect: deny
+  - action: shell
+    resource: "dropdb*"
+    effect: deny
+  - action: shell
+    resource: "*&& dropdb*"
+    effect: deny
+  - action: shell
+    resource: "*; dropdb*"
+    effect: deny
+  - action: shell
+    resource: "rm -rf*"
+    effect: deny
+  - action: shell
+    resource: "rm -fr*"
+    effect: deny
+  - action: shell
+    resource: "rm -Rf*"
+    effect: deny
+  - action: shell
+    resource: "*&& rm -rf*"
+    effect: deny
+  - action: shell
+    resource: "*; rm -rf*"
+    effect: deny
+  - action: shell
+    resource: "*&& rm -fr*"
+    effect: deny
+  - action: shell
+    resource: "*; rm -fr*"
     effect: deny
 ---
 
