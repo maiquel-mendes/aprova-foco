@@ -1,7 +1,6 @@
 ---
 description: Revisor independente e read-only — parecer com veredito por arquivo, sem editar nada
 mode: all
-model: opencode/big-pickle
 permissions:
   - action: edit
     resource: "*"
