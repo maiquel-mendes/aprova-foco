@@ -55,7 +55,8 @@ cd ../aprova-foco-worktrees/vercel-neon-deploy
 npm run typecheck && npm run check && npm test && npm run agent:check
 
 # 5. revisão independente (sessão separada, read-only)
-scripts/lane.sh run vercel-neon-deploy --agent review "<revise 100% do diff main..HEAD>"
+# passe base, manifesto e resumo dos gates para evitar releitura/reexecução
+scripts/lane.sh run vercel-neon-deploy --agent review "Revise 100% do diff main..HEAD. Base: main. Manifesto: docs/deliveries/feature-vercel-neon-deploy/MANIFESTO.md. Gates já executados (não repetir): typecheck/check/test/agent:check verdes. Devolva veredito por arquivo e custo da revisão."
 
 # 6. operador: rebase, merge --no-ff e autorização de push
 scripts/lane.sh sync vercel-neon-deploy
