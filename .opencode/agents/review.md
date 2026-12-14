@@ -1,6 +1,7 @@
 ---
 description: Revisor independente e read-only — parecer com veredito por arquivo, sem editar nada
 mode: all
+model: opencode/big-pickle
 permissions:
   - action: edit
     resource: "*"
@@ -61,21 +62,6 @@ permissions:
     effect: allow
   - action: shell
     resource: "pwd"
-    effect: allow
-  - action: shell
-    resource: "node scripts/agentic-gate.mjs*"
-    effect: allow
-  - action: shell
-    resource: "npm run typecheck"
-    effect: allow
-  - action: shell
-    resource: "npm run check"
-    effect: allow
-  - action: shell
-    resource: "npm test"
-    effect: allow
-  - action: shell
-    resource: "npm run agent:check"
     effect: allow
   # Nega vetores de escrita/execução que passariam pelas allowlists acima.
   - action: shell

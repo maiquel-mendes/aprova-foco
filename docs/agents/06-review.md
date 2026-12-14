@@ -7,7 +7,7 @@ publico: agentes de IA (tool-agnóstico)
 permissoes_sugeridas:
   leitura: "irrestrita dentro do repositório (src/**, server.ts, configs, docs, git diff)"
   escrita: "NENHUMA — edit/write/patch negados"
-  shell: "somente leitura: git status/diff/log/show (sem --output/--ext-diff/--textconv), rg (sem --pre), cat, head, tail, wc, grep, ls, pwd; find apenas sem -exec/-delete/-fprint/-fls/-ok"
+  shell: "somente leitura: git status/diff/log/show (sem --output/--ext-diff/--textconv), rg (sem --pre), cat, head, tail, wc, grep, ls, pwd; find apenas sem -exec/-delete/-fprint/-fls/-ok. Não roda gates/testes pesados por padrão"
   subagentes: "pode acionar Explore; não pode delegar revisão para o autor"
   web: "apenas documentação oficial, se necessário para fundamentar achado"
 ```
@@ -63,9 +63,12 @@ Regras:
    harness separar Code Mode de shell, use o shell nativo para comandos e reserve o Code
    Mode para as ferramentas dele. Não combine comandos de shell com `;`, `&&`, `|`, `>`
    ou `>>` — a allowlist valida o comando inteiro.
-5. **Exceder o alvo exige justificativa.** Se precisar de mais, registre no parecer a
-   seção "Custo da revisão" com o motivo. Se o orçamento acabar sem cobertura completa,
-   emita `PENDENTE` com a lista exata do que falta — nunca aprove no escuro.
+5. **Orçamento é limite, não sugestão.** Se precisar exceder, registre no parecer a seção
+   "Custo da revisão" com o motivo e pare no menor excedente útil. Se o orçamento acabar
+   sem cobertura completa, emita `PENDENTE` com a lista exata do que falta — nunca aprove
+   no escuro. Não rode gates pesados (`npm test/check/typecheck/build/agent:check`) como
+   substituto de leitura dirigida; confie no manifesto e só repita um gate diante de
+   divergência concreta.
 6. **Diff só de documentação não vira auditoria de código.** Confirme as afirmações
    factuais (contagens, rotas, nomes, status) e não aplique as lentes de segurança, dados
    e testes a `src/**` inteiro.
@@ -92,7 +95,7 @@ Para cada arquivo: `path`, `intencao`, `riscos`, `testes_relacionados`, `verific
 - O autor não é você (se for, recuse-se).
 - O autor não emitiu veredito sobre si mesmo.
 - O escopo declarado corresponde ao diff real.
-- As verificações declaradas são plausíveis (rode novamente se necessário).
+- As verificações declaradas são plausíveis. Não rode gates pesados por padrão; se houver divergência concreta, peça ao autor repetir e registrar no manifesto (ou registre no parecer o motivo de qualquer repetição excepcional).
 
 ### Passo 3 — Revisão por arquivo
 
@@ -193,4 +196,8 @@ A re-revisão nunca é incremental por preguiça: ela repete o inventário e exi
 - `modelo`: fixo no adaptador do harness (não herdado da sessão), com variante explícita;
   trocar de modelo exige nova rodada de validação do papel. Referência medida no projeto:
   `opencode/big-pickle` teve média de 6,1 min por revisão, contra 95 min de
-  `seaglass-alpha-free`.
+  `seaglass-alpha-free`. Não remova o `model:` do adaptador do review sem nova medição.
+- `gates pesados`: o revisor **não roda** `npm test`, `npm run check`, `npm run typecheck`,
+  `npm run build` nem `npm run agent:check` por padrão. O autor executa os gates antes da
+  revisão e registra o resultado no manifesto; o revisor só repete um gate se houver
+  divergência concreta que exija confirmação (e registra o motivo no parecer).

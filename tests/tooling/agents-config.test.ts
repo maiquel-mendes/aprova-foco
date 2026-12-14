@@ -137,6 +137,22 @@ describe('adaptadores OpenCode', () => {
     expect(effectFor(rules, 'git diff main..HEAD')).toBe('allow');
   });
 
+  it('fixa o modelo do review e evita gates pesados duplicados', () => {
+    const fm = frontmatter('.opencode/agents/review.md');
+    expect(fm).toContain('model: opencode/big-pickle');
+    const rules = permissions('.opencode/agents/review.md');
+    for (const command of [
+      'npm test',
+      'npm run check',
+      'npm run typecheck',
+      'npm run agent:check',
+      'npm run build',
+      'node scripts/agentic-gate.mjs',
+    ]) {
+      expect(effectFor(rules, command), `review não deve rodar: ${command}`).not.toBe('allow');
+    }
+  });
+
   it('falha se o bloco de negacao for movido para antes de uma regra ampla', () => {
     const rules = permissions('.opencode/agents/arquiteto.md');
     const wideAskIndex = rules.findIndex(
