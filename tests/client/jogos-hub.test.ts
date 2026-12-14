@@ -29,7 +29,8 @@ describe('hub Jogos e Trilha do Concurso (sem navegador)', () => {
     expect(app).not.toContain("id: 'arena'");
     expect(hub).toContain("import { CardGameView } from '../arena/CardGameView';");
     expect(hub).toContain("useState<Game>('arena')");
-    expect(lineCount(app)).toBe(459); // +1: `import type React` split (Biome useImportType)
+    // Guarda de tamanho de App.tsx; recalibrada após b1e4a85 (+3 linhas).
+    expect(lineCount(app)).toBe(462);
   });
 
   it('H4: quatro cards, só o Bingo "em breve" desabilitado e navegação por teclado', () => {

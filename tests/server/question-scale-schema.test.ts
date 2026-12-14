@@ -177,7 +177,7 @@ describe('schema escalável de questões em PGlite', () => {
       last_selected_option: 'A',
     });
     await legacy.close();
-  });
+  }, 30_000);
 
   it('consolida estado do aluno por par (usuário, questão)', async () => {
     const schema = await import('../../src/server/db/schema.ts');

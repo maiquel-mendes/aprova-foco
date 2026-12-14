@@ -8,6 +8,8 @@
 
 Se o código divergir da documentação, **o código prevalece**. Atualize a documentação na mesma entrega e suba-a à revisão como qualquer outra alteração.
 
+Para trabalhar em paralelo sem colidir com outra sessão, use uma lane: `scripts/lane.sh new <slug>`, implemente nela e rode os gates no diretório dela. Regras em `docs/runbooks/paralelismo-lanes.md` (ADR-0023).
+
 ## Regras não negociáveis
 
 - Toda feature de domínio passa por `src/repositories/contracts.ts`; a UI usa `getRepositories()`, `getAuthProvider()` e `apiFetch`. Nunca acesse Drizzle, IndexedDB ou `fetch` com token próprio diretamente.
