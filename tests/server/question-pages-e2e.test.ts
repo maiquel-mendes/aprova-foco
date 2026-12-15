@@ -104,7 +104,7 @@ describe('E2E — páginas de questões (rota → repositório → banco)', () =
   });
 
   afterEach(async () => {
-    await new Promise<void>((resolve) => bundle.wss.close(() => resolve()));
+    if (bundle.wss) await new Promise<void>((resolve) => bundle.wss!.close(() => resolve()));
     bundle.server.closeAllConnections?.();
     await new Promise<void>((resolve) => bundle.server.close(() => resolve()));
   });

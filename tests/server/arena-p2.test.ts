@@ -48,7 +48,7 @@ async function withServer(run: (baseUrl: string) => Promise<void>) {
   try {
     await run(`http://127.0.0.1:${port}`);
   } finally {
-    bundle.wss.close();
+    bundle.wss?.close();
     bundle.server.closeAllConnections?.();
     await new Promise<void>((resolve) => bundle.server.close(() => resolve()));
   }

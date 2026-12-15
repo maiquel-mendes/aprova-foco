@@ -53,6 +53,18 @@ function requestAbortController(res: import('express').Response): AbortControlle
   return controller;
 }
 
+/**
+ * Chat desabilitado em produção serverless (Vercel/Neon) por padrão.
+ * Habilita apenas quando CHAT_ENABLED=true é declarado explicitamente.
+ * Em desenvolvimento local o padrão é ON.
+ */
+export function isChatEnabled(): boolean {
+  if (process.env.VERCEL === '1' || process.env.AWS_LAMBDA_FUNCTION_NAME !== undefined) {
+    return process.env.CHAT_ENABLED === 'true';
+  }
+  return process.env.CHAT_ENABLED !== 'false';
+}
+
 export interface ChatClientMeta {
   ws: WebSocket;
   room: string;
@@ -64,15 +76,18 @@ export interface ChatClientMeta {
 export interface AppServerBundle {
   app: Express;
   server: http.Server;
-  wss: WebSocketServer;
-  wsClients: Set<ChatClientMeta>;
+  /** null quando o chat está desabilitado (serverless/prod por padrão). */
+  wss: WebSocketServer | null;
+  /** null quando o chat está desabilitado (serverless/prod por padrão). */
+  wsClients: Set<ChatClientMeta> | null;
 }
 
 /**
- * Monta HTTP + WebSocket sem efeitos de inicialização (bootstrap, Vite, listen).
- * O entrypoint `server.ts` chama esta factory depois de validar o bootstrap.
+ * Monta apenas o app HTTP (Express + middlewares + rotas, incluindo /api/health)
+ * sem criar WebSocket nem listen. Reutilizável tanto no entrypoint local
+ * (server.ts) quanto no entrypoint serverless (api/index.ts).
  */
-export function createAppServer(): AppServerBundle {
+export function createHttpApp(): Express {
   const app = express();
   app.use(securityHeaders);
 
@@ -113,7 +128,7 @@ export function createAppServer(): AppServerBundle {
   }
 
   // Antes do body parser e do Better Auth: evita desserializar até 4 MB de uma
-  // requisição que será rejeitada por 429, e limita também/login/registro.
+  // requisição que será rejeitada por 429, e limita também login/registro.
   app.use(createRateLimiter(API_RATE_LIMIT_RULES));
 
   // O handler do Better Auth precisa da stream original: mountar antes do body parser.
@@ -181,6 +196,7 @@ export function createAppServer(): AppServerBundle {
       status: 'ok',
       service: 'aprovafoco-api',
       driver: 'postgres',
+      chatEnabled: isChatEnabled(),
     });
   });
 
@@ -500,114 +516,143 @@ export function createAppServer(): AppServerBundle {
     },
   );
 
-  const server = http.createServer(app);
+  return app;
+}
 
-  const ALLOWED_CHAT_ROOMS = new Set(['geral', 'tribunais', 'fiscal', 'policial', 'bancos-ti']);
-  const wsClients = new Set<ChatClientMeta>();
+const ALLOWED_CHAT_ROOMS = new Set(['geral', 'tribunais', 'fiscal', 'policial', 'bancos-ti']);
 
-  function broadcastWsEvent(type: string, payload: unknown, room?: string) {
-    const frame = JSON.stringify({ type, payload });
-    for (const client of wsClients) {
-      if (client.ws.readyState === WebSocket.OPEN && (!room || client.room === room)) {
-        client.ws.send(frame);
-      }
+function broadcastWsEvent(
+  wsClients: Set<ChatClientMeta>,
+  type: string,
+  payload: unknown,
+  room?: string,
+) {
+  const frame = JSON.stringify({ type, payload });
+  for (const client of wsClients) {
+    if (client.ws.readyState === WebSocket.OPEN && (!room || client.room === room)) {
+      client.ws.send(frame);
     }
   }
+}
 
-  function broadcastPresence(room: string) {
-    const onlineInRoom = Array.from(wsClients)
-      .filter((c) => c.room === room)
-      .map((c) => ({ name: c.displayName, level: c.level }));
-    broadcastWsEvent('presence:update', { room, users: onlineInRoom }, room);
+function broadcastPresence(wsClients: Set<ChatClientMeta>, room: string) {
+  const onlineInRoom = Array.from(wsClients)
+    .filter((c) => c.room === room)
+    .map((c) => ({ name: c.displayName, level: c.level }));
+  broadcastWsEvent(wsClients, 'presence:update', { room, users: onlineInRoom }, room);
+}
+
+function attachChatClient(
+  ws: WebSocket,
+  requestUrl: string,
+  principal: AuthPrincipal,
+  wsClients: Set<ChatClientMeta>,
+) {
+  const url = new URL(requestUrl || '/ws', 'http://localhost:3000');
+  const room = url.searchParams.get('room') || 'geral';
+  if (!ALLOWED_CHAT_ROOMS.has(room)) {
+    ws.close(1008, 'Sala inválida.');
+    return;
   }
 
-  function attachChatClient(ws: WebSocket, requestUrl: string, principal: AuthPrincipal) {
-    const url = new URL(requestUrl || '/ws', 'http://localhost:3000');
-    const room = url.searchParams.get('room') || 'geral';
-    if (!ALLOWED_CHAT_ROOMS.has(room)) {
-      ws.close(1008, 'Sala inválida.');
-      return;
-    }
+  const meta: ChatClientMeta = {
+    ws,
+    room,
+    uid: principal.uid,
+    displayName: (principal.name || principal.email?.split('@')[0] || 'Estudante').slice(0, 60),
+    level: Math.max(1, Math.min(1000, principal.level || 1)),
+  };
 
-    const meta: ChatClientMeta = {
-      ws,
-      room,
-      uid: principal.uid,
-      displayName: (principal.name || principal.email?.split('@')[0] || 'Estudante').slice(0, 60),
-      level: Math.max(1, Math.min(1000, principal.level || 1)),
-    };
+  wsClients.add(meta);
+  broadcastPresence(wsClients, meta.room);
 
-    wsClients.add(meta);
-    broadcastPresence(meta.room);
-
-    ws.on('message', (raw) => {
-      try {
-        const parsed = JSON.parse(raw.toString());
-        if (parsed.type === 'room:switch' && typeof parsed.room === 'string') {
-          if (!ALLOWED_CHAT_ROOMS.has(parsed.room)) return;
-          const oldRoom = meta.room;
-          meta.room = parsed.room;
-          broadcastPresence(oldRoom);
-          broadcastPresence(meta.room);
-          return;
-        }
-
-        if (parsed.type === 'chat:send' && parsed.message) {
-          const cleanMsg = String(parsed.message).trim().slice(0, 800);
-          if (!cleanMsg) return;
-
-          // Identidade e nível vêm da sessão, nunca do frame do cliente.
-          const payload = {
-            id: String(parsed.id || `${Date.now()}`),
-            room: meta.room,
-            authorName: meta.displayName,
-            authorLevel: meta.level,
-            message: cleanMsg,
-            createdAt: String(parsed.createdAt || new Date().toISOString()),
-          };
-
-          broadcastWsEvent('chat:new', payload, meta.room);
-        }
-      } catch (err) {
-        console.error('WebSocket message error:', err);
-      }
-    });
-
-    ws.on('close', () => {
-      wsClients.delete(meta);
-      broadcastPresence(meta.room);
-    });
-  }
-
-  const wss = new WebSocketServer({ noServer: true });
-
-  server.on('upgrade', async (request, socket, head) => {
+  ws.on('message', (raw) => {
     try {
-      const pathname = new URL(request.url || '/', 'http://localhost:3000').pathname;
-      if (pathname !== '/ws') return;
-
-      // Websocket com cookie exige allowlist de Origin no handshake.
-      if (!isTrustedOrigin(request.headers.origin, trustedOrigins)) {
-        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-        socket.destroy();
+      const parsed = JSON.parse(raw.toString());
+      if (parsed.type === 'room:switch' && typeof parsed.room === 'string') {
+        if (!ALLOWED_CHAT_ROOMS.has(parsed.room)) return;
+        const oldRoom = meta.room;
+        meta.room = parsed.room;
+        broadcastPresence(wsClients, oldRoom);
+        broadcastPresence(wsClients, meta.room);
         return;
       }
 
-      // O handshake do WebSocket carrega os cookies da sessão do Better Auth.
-      const principal = await resolveSessionPrincipal(request.headers);
-      if (!principal) {
-        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
-        socket.destroy();
-        return;
-      }
+      if (parsed.type === 'chat:send' && parsed.message) {
+        const cleanMsg = String(parsed.message).trim().slice(0, 800);
+        if (!cleanMsg) return;
 
-      wss.handleUpgrade(request, socket, head, (ws) => {
-        attachChatClient(ws, request.url || '/ws', principal);
-      });
-    } catch {
-      socket.destroy();
+        // Identidade e nível vêm da sessão, nunca do frame do cliente.
+        const payload = {
+          id: String(parsed.id || `${Date.now()}`),
+          room: meta.room,
+          authorName: meta.displayName,
+          authorLevel: meta.level,
+          message: cleanMsg,
+          createdAt: String(parsed.createdAt || new Date().toISOString()),
+        };
+
+        broadcastWsEvent(wsClients, 'chat:new', payload, meta.room);
+      }
+    } catch (err) {
+      console.error('WebSocket message error:', err);
     }
   });
 
+  ws.on('close', () => {
+    wsClients.delete(meta);
+    broadcastPresence(wsClients, meta.room);
+  });
+}
+
+/**
+ * Monta HTTP + WebSocket sem efeitos de inicialização (bootstrap, Vite, listen).
+ * O entrypoint `server.ts` chama esta factory depois de validar o bootstrap.
+ * Quando o chat está desabilitado (produção serverless por padrão), o WS não é
+ * anexado e `wss`/`wsClients` vêm como `null`.
+ */
+export function createAppServer(): AppServerBundle {
+  const app = createHttpApp();
+  const server = http.createServer(app);
+
+  let wss: WebSocketServer | null = null;
+  let wsClients: Set<ChatClientMeta> | null = null;
+
+  if (isChatEnabled()) {
+    wsClients = new Set<ChatClientMeta>();
+    wss = new WebSocketServer({ noServer: true });
+
+    server.on('upgrade', async (request, socket, head) => {
+      try {
+        const pathname = new URL(request.url || '/', 'http://localhost:3000').pathname;
+        if (pathname !== '/ws') return;
+
+        // Websocket com cookie exige allowlist de Origin no handshake.
+        const trustedOrigins = getTrustedOrigins();
+        if (!isTrustedOrigin(request.headers.origin, trustedOrigins)) {
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+
+        // O handshake do WebSocket carrega os cookies da sessão do Better Auth.
+        const principal = await resolveSessionPrincipal(request.headers);
+        if (!principal) {
+          socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+
+        wss!.handleUpgrade(request, socket, head, (ws) => {
+          attachChatClient(ws, request.url || '/ws', principal, wsClients!);
+        });
+      } catch {
+        socket.destroy();
+      }
+    });
+  }
+
+  // Quando o chat está desabilitado (serverless por padrão), wss e wsClients
+  // ficam null. Os consumidores locais (server.ts) rodam com chat habilitado.
   return { app, server, wss, wsClients };
 }

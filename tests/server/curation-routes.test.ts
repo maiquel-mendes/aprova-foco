@@ -117,7 +117,7 @@ describe('rotas de curadoria de questões', () => {
   });
 
   const closeServer = async () => {
-    bundle.wss.close();
+    bundle.wss?.close();
     bundle.server.closeAllConnections?.();
     await new Promise<void>((resolve) => bundle.server.close(() => resolve()));
   };

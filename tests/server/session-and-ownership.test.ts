@@ -96,7 +96,7 @@ describe('identidade da sessão e posse de perfil', () => {
   });
 
   afterEach(async () => {
-    bundle.wss.close();
+    bundle.wss?.close();
     bundle.server.closeAllConnections?.();
     await new Promise<void>((resolve) => bundle.server.close(() => resolve()));
   });

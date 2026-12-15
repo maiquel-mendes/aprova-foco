@@ -112,7 +112,7 @@ describe('HTTP — CSRF, sessão e RBAC', () => {
 
   afterEach(async () => {
     for (const ws of sockets) ws.terminate();
-    await new Promise<void>((resolve) => bundle.wss.close(() => resolve()));
+    if (bundle.wss) await new Promise<void>((resolve) => bundle.wss!.close(() => resolve()));
     bundle.server.closeAllConnections?.();
     await new Promise<void>((resolve) => bundle.server.close(() => resolve()));
   });
@@ -222,7 +222,7 @@ describe('WebSocket — handshake e identidade', () => {
 
   afterEach(async () => {
     for (const ws of sockets) ws.terminate();
-    await new Promise<void>((resolve) => bundle.wss.close(() => resolve()));
+    if (bundle.wss) await new Promise<void>((resolve) => bundle.wss!.close(() => resolve()));
     bundle.server.closeAllConnections?.();
     await new Promise<void>((resolve) => bundle.server.close(() => resolve()));
   });

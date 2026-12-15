@@ -181,7 +181,7 @@ describe('rotas da Arena de Cartas', () => {
   });
 
   afterEach(async () => {
-    bundle.wss.close();
+    bundle.wss?.close();
     bundle.server.closeAllConnections?.();
     await new Promise<void>((resolve) => bundle.server.close(() => resolve()));
   });
