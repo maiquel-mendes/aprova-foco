@@ -198,3 +198,53 @@ npx drizzle-kit migrate
 ```
 
 > **Diferenças em relação ao Podman:** dentro do Codespace o host do banco é `db`, não `localhost`. URLs de provedores locais apontam para o próprio container `app-dev`; se quiser usar um serviço vizinho, use o nome do serviço na rede do compose. Google OAuth e `GEMINI_API_KEY` seguem opcionais. O log de dev (`DEV_LOGS`) funciona normalmente porque o container roda com `NODE_ENV` de desenvolvimento.
+
+---
+
+## 8. Deploy MVP Vercel + Neon (serverless)
+
+O AprovaFoco suporta deploy em **Vercel + Neon** sem alterar o código da aplicação nem quebrar o desenvolvimento local (`npm run dev`, `server.ts`, `compose.yaml`, `Containerfile`).
+
+### O que muda no deploy
+
+- **Entrypoint serverless:** `api/index.ts` reutiliza o mesmo app HTTP (`createHttpApp`) do entrypoint local, sem WebSocket, sem `listen` e sem Vite. É um singleton em módulo; o bootstrap do Better Auth é idempotente e seguro a cada cold start.
+- **Pool de banco pequeno:** `src/server/db/client.ts` detecta `VERCEL=1` e monta um pool pg com `max` de `PG_POOL_MAX` (default `1`), `idleTimeoutMillis` de 10 s e `allowExitOnIdle: true` para não exaurir conexões do Neon entre invocações. Em desenvolvimento local o default continua `max 15` e sem `allowExitOnIdle`.
+- **Chat ao vivo desabilitado em produção:** o WebSocket `/ws` é anexado apenas quando `isChatEnabled()` é verdadeiro, que por padrão é `false` quando `VERCEL=1`. O Fórum de Dúvidas segue funcionando normalmente. Para reativar no Vercel, defina `CHAT_ENABLED=true` nas variáveis de ambiente do projeto.
+- **`/api/health`:** expõe `chatEnabled` para que o cliente descubra se o chat está disponível (consulte `src/lib/chat-enabled.ts`).
+
+### Variáveis de ambiente obrigatórias no Vercel
+
+Defina no projeto da Vercel (ou em `.env` para testes locais de build):
+
+| Variável | Valor sugerido | Obrigatória |
+|---|---|---|
+| `DATABASE_URL` | String pooled do Neon com `sslmode=require` | Sim |
+| `AUTH_SECRET` | `openssl rand -hex 32` (≥ 32 chars) | Sim |
+| `AI_PROVIDER_ENCRYPTION_SECRET` | `openssl rand -hex 32` (≥ 32 chars) | Sim (painel de provedores) |
+| `APP_URL` | `https://SEU-PROJETO.vercel.app` | Sim (OAuth/callbacks) |
+| `CORS_ORIGIN` | `https://SEU-PROJETO.vercel.app` | Sim (CORS com credenciais) |
+| `TRUST_PROXY_HOPS` | `1` | Recomendado em Vercel |
+| `CHAT_ENABLED` | `true` apenas se quiser reativar o WS no Vercel | Opcional, default `false` |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth do Google | Opcional |
+
+> **Atenção:** não versione valores reais. `.env*` está no `.gitignore`. Use o painel da Vercel para injetar os secrets.
+
+### Como funciona o roteamento
+
+`vercel.json` redireciona:
+
+- `/api/*` → função serverless `api/index.ts` (Node.js runtime da Vercel)
+- Qualquer outra rota (SPA) → `dist/index.html` (filesystem first; assets servidos normalmente)
+
+O build é `npm run build` (`vite build`) e o output é `dist`.
+
+### Preservação do dev local
+
+Nada do fluxo local muda: `npm run dev` (via `scripts/dev-server.sh` → `tsx server.ts`) continua subindo Express + Vite middleware + WebSocket local na porta 3000, com `compose.yaml` e `Containerfile` intocados. O chat está ON por padrão localmente.
+
+### Boas práticas Neon
+
+- Use o endpoint **pooled** (por `:port` diferente ou `?sslmode=require` no pooled connection string) para não exaurir conexões serverless.
+- `PG_POOL_MAX=1` é suficiente para a maioria das cargas do MVP; aumente só se houver concorrência real entre invocações simultâneas.
+- A rotação de `AI_PROVIDER_ENCRYPTION_SECRET` exige recolher as chaves no painel Admin > Providers (a chave mestra é derivada com SHA-256 desse secret).
+

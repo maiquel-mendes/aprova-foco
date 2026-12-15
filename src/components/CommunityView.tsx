@@ -1,6 +1,7 @@
 import { MessageCircle, MessageSquare, Send, ThumbsUp, Users } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { fetchChatEnabled } from '../lib/chat-enabled.ts';
 import { getRepositories } from '../repositories';
 import type { ChatMessageItem, ForumPostItem, QuestionItem, UserProfile } from '../types';
 import { MedalGrid } from './MedalGrid';
@@ -26,6 +27,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 }) => {
   const repos = getRepositories();
   const [tab, setTab] = useState<'forum' | 'chat'>('forum');
+
+  // Chat: habilitado apenas quando o servidor responde chatEnabled=true
+  // no /api/health (default OFF em produção serverless/Vercel).
+  const [chatEnabled, setChatEnabled] = useState<boolean | null>(null);
 
   // Forum state
   const [posts, setPosts] = useState<ForumPostItem[]>([]);
@@ -68,6 +73,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   useEffect(() => {
     loadForum();
+    void fetchChatEnabled().then(setChatEnabled);
   }, [loadForum]);
 
   const loadChatHistory = useCallback(
@@ -83,6 +89,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   );
 
   useEffect(() => {
+    // Chat só conecta quando o servidor confirmou chatEnabled=true.
+    // Enquanto o status é desconhecido (null) ou desabilitado (false),
+    // não abre WebSocket (fallback seguro para MVP serverless).
+    if (chatEnabled !== true) {
+      setWsConnected(false);
+      return;
+    }
     if (tab !== 'chat') return;
     loadChatHistory(room);
 
@@ -253,11 +266,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           <button
             type="button"
             onClick={() => setTab('chat')}
+            disabled={chatEnabled !== true}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
               tab === 'chat'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300'
+                : chatEnabled !== true
+                  ? 'text-slate-400 dark:text-slate-600 opacity-60 cursor-not-allowed'
+                  : 'text-slate-600 dark:text-slate-300'
             }`}
+            title={
+              chatEnabled === false
+                ? 'Chat ao vivo indisponível no MVP.'
+                : chatEnabled === null
+                  ? 'Verificando disponibilidade do chat...'
+                  : undefined
+            }
           >
             <MessageCircle className="w-3.5 h-3.5" />
             Chat Ao Vivo
@@ -411,6 +434,19 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               ))
             )}
           </div>
+        </div>
+      ) : chatEnabled === false ? (
+        <div className="lg:col-span-12 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-2">
+            Chat Ao Vivo
+          </h3>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Chat ao vivo indisponível no MVP. O Fórum de Dúvidas segue funcionando normalmente.
+          </p>
+        </div>
+      ) : chatEnabled === null ? (
+        <div className="lg:col-span-12 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center">
+          <p className="text-sm text-slate-500 dark:text-slate-400">Carregando status do chat...</p>
         </div>
       ) : (
         <div className="grid lg:grid-cols-12 gap-6">

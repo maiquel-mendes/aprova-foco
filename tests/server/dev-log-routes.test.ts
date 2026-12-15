@@ -81,7 +81,7 @@ describe('rotas de logs de dev', () => {
   afterEach(async () => {
     bundle.server.closeAllConnections?.();
     await new Promise<void>((resolve) => bundle.server.close(() => resolve()));
-    await new Promise<void>((resolve) => bundle.wss.close(() => resolve()));
+    if (bundle.wss) await new Promise<void>((resolve) => bundle.wss!.close(() => resolve()));
     delete process.env.DEV_LOGS;
     delete process.env.DEV_LOG_FILE;
     rmSync(TEST_LOG_FILE, { force: true });
@@ -150,7 +150,7 @@ describe('rotas de logs de dev', () => {
   it('não registra rotas quando DEV_LOGS=false', async () => {
     bundle.server.closeAllConnections?.();
     await new Promise<void>((resolve) => bundle.server.close(() => resolve()));
-    await new Promise<void>((resolve) => bundle.wss.close(() => resolve()));
+    if (bundle.wss) await new Promise<void>((resolve) => bundle.wss!.close(() => resolve()));
 
     process.env.DEV_LOGS = 'false';
     await startApp();
