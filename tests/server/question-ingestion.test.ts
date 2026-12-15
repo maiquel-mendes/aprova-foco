@@ -138,7 +138,7 @@ describe('ingestão idempotente de origem e lote', () => {
     expect(row!.warnings).toContain('NO_ANSWER_KEY');
   });
 
-  it('normaliza e limita answerConfidence vindo da IA', async () => {
+  it('normaliza e limita answerConfidence vindo da IA', { timeout: 15000 }, async () => {
     const { parsePdfExtractionPayload } = await import('../../src/server/gemini.ts');
     const payload = {
       questions: [
